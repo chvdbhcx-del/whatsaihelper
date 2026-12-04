@@ -389,6 +389,7 @@
   try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
   try { const z = Number(localStorage.getItem("zoom")); if (z >= 0.7 && z <= 1.6) document.documentElement.style.zoom = z; } catch {}
 </script>
+<script src="/admin/i18n.js"></script>
 </head>
 <body>
 <nav id="nav">
@@ -405,6 +406,7 @@
   <button class="nav-item" data-view="about" title="О программе"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span class="lbl">О программе</span><span class="badge" id="updBadge" hidden>1</span></button>
   <div class="nav-spacer"></div>
   <button class="nav-item" id="themeBtn" title="Тема"><svg viewBox="0 0 24 24" id="themeIcon"></svg><span class="lbl" id="themeLbl">Тема</span></button>
+  <button class="nav-item" id="langBtn" title="Язык"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="lbl" id="langLbl">Язык</span></button>
   <div class="nav-status" id="navStatus"></div>
 </nav>
 
@@ -453,14 +455,14 @@ function shortTime(t) {
   if (!t) return "";
   const d = new Date(t), n = new Date();
   if (d.toDateString() === n.toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return d.toLocaleDateString("ru-RU", { day:"2-digit", month:"2-digit" });
+  return d.toLocaleDateString(i18n.locale, { day:"2-digit", month:"2-digit" });
 }
 const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const dayLabel = (t) => {
   const d = new Date(t), n = new Date(), y = new Date(Date.now() - 864e5);
   if (d.toDateString() === n.toDateString()) return "Сегодня";
   if (d.toDateString() === y.toDateString()) return "Вчера";
-  return d.toLocaleDateString("ru-RU", { day:"numeric", month:"long" });
+  return d.toLocaleDateString(i18n.locale, { day:"numeric", month:"long" });
 };
 const COLORS = ["#0f8f6f","#2f7dd1","#9b51e0","#d9534f","#e08a00","#16a2b8","#6b8e23","#c2185b"];
 function avatar(name, id) {
@@ -902,7 +904,7 @@ function renderAI(c) {
       $("#aikey").value = "";
       const r = await api("/ai/test", { method:"POST" });
       out.innerHTML = r.ok
-        ? `<div class="pill ok"><span class="dot"></span>Работает, ответ за ${(r.ms / 1000).toFixed(1).replace(".", ",")} с</div><div class="hint" style="margin-top:6px">${esc(r.text)}</div>`
+        ? `<div class="pill ok"><span class="dot"></span>Работает, ответ за ${(r.ms / 1000).toFixed(1).replace(".", ",")} с</div><div class="hint" style="margin-top:6px" data-noi18n>${esc(r.text)}</div>`
         : `<div class="pill bad"><span class="dot"></span>Не работает</div>${r.hint ? `<div style="margin-top:6px">${esc(r.hint)}</div>` : ""}<div class="hint" style="margin-top:4px;word-break:break-word">${esc(r.error)}</div>`;
       refreshStatus();
     } catch (err) { out.textContent = "Ошибка: " + err.message; }
@@ -963,7 +965,7 @@ async function renderStats(c) {
   const s = state.status;
   const sent = s ? s.accounts.reduce((x, a) => x + a.usage.sent, 0) : 0;
   const humans = state.chats.filter((ch) => ch.mode === "human").length;
-  const fmt = (n) => Number(n || 0).toLocaleString("ru-RU");
+  const fmt = (n) => Number(n || 0).toLocaleString(i18n.locale);
   const sec = (ms) => ms ? (ms / 1000).toFixed(1).replace(".", ",") + " с" : "—";
   c.innerHTML = `
     <div class="page">
@@ -1026,7 +1028,7 @@ function renderAbout(c) {
             <div class="row" style="margin:12px 0"><span class="pill ${kind}"><span class="dot"></span>${updText[st] || esc(st)}</span></div>
             ${st === "downloading" ? `<div class="progress" style="margin-bottom:8px"><div style="width:${a.percent || 0}%"></div></div><div class="hint">Версия ${esc(a.version)}: ${a.percent || 0}%</div>` : ""}
             ${st === "error" ? `<div class="hint" style="color:var(--bad);margin-bottom:10px">${esc(a.error || "")}</div>` : ""}
-            ${a.checkedAt ? `<div class="hint">Последняя проверка: ${new Date(a.checkedAt).toLocaleString("ru-RU")}</div>` : ""}
+            ${a.checkedAt ? `<div class="hint">Последняя проверка: ${new Date(a.checkedAt).toLocaleString(i18n.locale)}</div>` : ""}
             <div class="row" style="margin-top:14px">
               ${st === "downloaded" ? '<button class="btn" id="install">Перезапустить и обновить</button>' : `<button class="btn ghost" id="check" ${["checking","downloading","dev"].includes(st) ? "disabled" : ""}>Проверить обновления</button>`}
             </div>
@@ -1153,6 +1155,20 @@ function applyTheme(t) {
     applyTheme(next);
     toast(THEMES[next].name);
     fetch("/admin/api/app/theme", { method:"POST", headers: { "Content-Type":"application/json" }, body: JSON.stringify({ theme: next }) }).catch(() => {});
+  };
+}
+
+// ---------- Язык интерфейса ----------
+{
+  const LANG_NAMES = { ru: "Русский", uk: "Українська", en: "English" };
+  $("#langLbl").textContent = LANG_NAMES[i18n.lang];
+  $("#langBtn").title = { ru: "Язык: русский", uk: "Мова: українська", en: "Language: English" }[i18n.lang] + " (нажмите, чтобы сменить)";
+  // Сообщаем программе для Windows: на этом языке её окна и уведомления
+  fetch("/admin/api/app/lang", { method:"POST", headers: { "Content-Type":"application/json" }, body: JSON.stringify({ lang: i18n.lang }) }).catch(() => {});
+  $("#langBtn").onclick = () => {
+    const next = i18n.LANGS[(i18n.LANGS.indexOf(i18n.lang) + 1) % i18n.LANGS.length];
+    try { localStorage.setItem("lang", next); } catch {}
+    location.reload();
   };
 }
 

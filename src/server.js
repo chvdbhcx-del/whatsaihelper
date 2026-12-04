@@ -70,6 +70,7 @@ function adminAuth(req, res, next) {
 const admin = express.Router();
 admin.use(adminAuth, express.json({ limit: "2mb" }));
 admin.get("/", (_req, res) => res.sendFile(path.join(ROOT, "public", "admin.html")));
+admin.get("/i18n.js", (_req, res) => res.sendFile(path.join(ROOT, "public", "i18n.js")));
 admin.get("/api/chats", (_req, res) => res.json(db.listChats()));
 admin.get("/api/chats/:id", (req, res) => {
   const chat = db.getChat(req.params.id);
@@ -193,6 +194,10 @@ admin.post("/api/app/autostart", (req, res) => {
 });
 admin.post("/api/app/theme", (req, res) => {
   globalThis.__desktop?.setTheme?.(String(req.body?.theme || "system"));
+  res.json({ ok: true });
+});
+admin.post("/api/app/lang", (req, res) => {
+  globalThis.__desktop?.setLang?.(String(req.body?.lang || ""));
   res.json({ ok: true });
 });
 admin.post("/api/app/install", (_req, res) => {
