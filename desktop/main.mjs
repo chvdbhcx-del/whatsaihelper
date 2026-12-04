@@ -11,7 +11,12 @@ import updaterPkg from "electron-updater";
 const { autoUpdater } = updaterPkg;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const TITLE = "ИИ-ассистент WhatsApp";
+// Язык окон и уведомлений: выбранный в панели (файл lang), иначе язык Windows. Переводы общие с панелью
+await import(pathToFileURL(path.join(ROOT, "public", "i18n.js")).href);
+let lang = "ru";
+const t = (text) => globalThis.i18n.translate(text, lang);
+const TITLE_RU = "ИИ-ассистент WhatsApp";
+let TITLE = TITLE_RU;
 
 // Вторая копия программы сразу завершается: иначе она подключила бы те же номера и WhatsApp выбил бы сессию
 if (!app.requestSingleInstanceLock()) {
@@ -52,12 +57,13 @@ async function firstRunWarning(dataDir) {
   const { response } = await dialog.showMessageBox({
     type: "warning",
     title: TITLE,
-    message: "Перед началом работы",
-    detail:
-      "Программа подключается к обычному WhatsApp как WhatsApp Web. Это неофициальный способ: он нарушает условия WhatsApp, и номер могут заблокировать.\n\n" +
-      "Бот отвечает только тем, кто написал вам первым, не делает рассылок и шлёт не больше заданного лимита ответов в день.\n\n" +
+    message: t("Перед началом работы"),
+    detail: [
+      "Программа подключается к обычному WhatsApp как WhatsApp Web. Это неофициальный способ: он нарушает условия WhatsApp, и номер могут заблокировать.",
+      "Бот отвечает только тем, кто написал вам первым, не делает рассылок и шлёт не больше заданного лимита ответов в день.",
       "Если клиент всерьёз спросит, человек ли с ним общается, бот честно ответит, что он виртуальный ассистент, и предложит позвать сотрудника.",
-    buttons: ["Понимаю, продолжить", "Выйти"],
+    ].map(t).join("\n\n"),
+    buttons: [t("Понимаю, продолжить"), t("Выйти")],
     defaultId: 0,
     cancelId: 1,
   });
@@ -84,6 +90,15 @@ function setupUpdates() {
       nativeTheme.themeSource = ["light", "dark"].includes(t) ? t : "system";
       try {
         fs.writeFileSync(path.join(app.getPath("userData"), "theme"), nativeTheme.themeSource);
+      } catch {}
+    },
+    setLang: (l) => {
+      if (!globalThis.i18n.LANGS.includes(l) || l === lang) return;
+      lang = l;
+      TITLE = t(TITLE_RU);
+      win?.setTitle(TITLE);
+      try {
+        fs.writeFileSync(path.join(app.getPath("userData"), "lang"), l);
       } catch {}
     },
     // Автозапуск вместе с Windows: после перезагрузки компьютера бот снова отвечает сам
@@ -168,6 +183,12 @@ app.whenReady().then(async () => {
     const t = fs.readFileSync(path.join(app.getPath("userData"), "theme"), "utf8").trim();
     if (["light", "dark"].includes(t)) nativeTheme.themeSource = t;
   } catch {}
+  let saved = "";
+  try {
+    saved = fs.readFileSync(path.join(app.getPath("userData"), "lang"), "utf8").trim();
+  } catch {}
+  lang = globalThis.i18n.pickLang(saved, app.getLocale());
+  TITLE = t(TITLE_RU);
   const folders = prepareFolders();
   password = folders.password;
   if (!(await firstRunWarning(folders.dataDir))) return app.quit();
@@ -210,14 +231,14 @@ app.whenReady().then(async () => {
       const key = e.category === "message" ? "handoff" : e.category === "ai" ? "ai-error" : e.message.replace(/\d+/g, "#");
       if (Date.now() - (shown.get(key) ?? 0) < 60_000) return;
       shown.set(key, Date.now());
-      const n = new Notification({ title, body: e.message.slice(0, 200) });
+      const n = new Notification({ title: t(title), body: t(e.message).slice(0, 200) });
       n.on("click", () => { if (win) { win.show(); win.focus(); } });
       n.show();
     });
     // Не даём Windows усыпить программу: во сне связь с WhatsApp рвётся, а бот не отвечает
     powerSaveBlocker.start("prevent-app-suspension");
   } catch (e) {
-    dialog.showErrorBox(TITLE, `Не удалось запустить бота:\n${e.stack || e.message}`);
+    dialog.showErrorBox(TITLE, `${t("Не удалось запустить бота:")}\n${e.stack || e.message}`);
     return app.quit();
   }
 
@@ -251,9 +272,9 @@ app.whenReady().then(async () => {
     const choice = dialog.showMessageBoxSync(win, {
       type: "question",
       title: TITLE,
-      message: "Закрыть программу?",
-      detail: "Пока программа закрыта, бот не отвечает клиентам.",
-      buttons: ["Свернуть", "Закрыть"],
+      message: t("Закрыть программу?"),
+      detail: t("Пока программа закрыта, бот не отвечает клиентам."),
+      buttons: [t("Свернуть"), t("Закрыть")],
       defaultId: 0,
       cancelId: 0,
     });
