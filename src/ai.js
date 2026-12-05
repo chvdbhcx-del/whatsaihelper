@@ -38,7 +38,9 @@ const CORE_RULES = `
    При передаче напиши клиенту короткое сообщение, что подключаешь специалиста.
 6. Никогда не проси пароли, коды из SMS и данные банковских карт.
 
-Формат ответа: JSON с полями reply (текст для клиента), handoff (true/false), handoff_reason (коротко для оператора, пустая строка если handoff = false).
+Формат ответа: JSON с полями reply (текст для клиента), handoff (true/false), handoff_reason (коротко для оператора, пустая строка если handoff = false),
+handoff_kind (при handoff = true: no_info — нужного ответа нет в базе знаний; asked_human — клиент сам просит человека; complaint — жалоба или недовольство; sensitive — аккаунт, деньги, возврат, юридическое; other — другое; пустая строка если handoff = false),
+question (если handoff_kind = no_info: вопрос клиента одной короткой фразой, как его стоило бы записать в базу знаний, например «Сколько стоит выезд мастера?»; иначе пустая строка).
 `.trim();
 
 const OUTPUT_SCHEMA = {
@@ -47,8 +49,10 @@ const OUTPUT_SCHEMA = {
     reply: { type: "string" },
     handoff: { type: "boolean" },
     handoff_reason: { type: "string" },
+    handoff_kind: { type: "string", enum: ["", "no_info", "asked_human", "complaint", "sensitive", "other"] },
+    question: { type: "string" },
   },
-  required: ["reply", "handoff", "handoff_reason"],
+  required: ["reply", "handoff", "handoff_reason", "handoff_kind", "question"],
   additionalProperties: false,
 };
 
@@ -101,16 +105,16 @@ const HANDOFF_TEXT = "Сейчас подключу специалиста, он
  * @returns {Promise<{reply: string, handoff: boolean, handoff_reason: string} | null>}
  *   null, если отвечать нечего (например, нет новых сообщений клиента).
  */
-export async function generateReply(history, accountId = "api", directive = null) {
+export async function generateReply(history, accountId = "api", directive = null, chat = null) {
   let hist = history;
-  let extra = "";
+  let extra = context(chat);
   if (directive) {
     // Ответ на выбранное сообщение: переписка до него включительно, остальное — справкой в системной части
     const i = history.findIndex((m) => m.id === directive.messageId);
     if (i >= 0) {
       hist = history.slice(0, i + 1);
       const after = history.slice(i + 1).filter((m) => m.role !== "system");
-      extra = `
+      extra += `
 
 <operator_task>
 Оператор поддержки попросил тебя ответить именно на последнее сообщение клиента в переписке выше. Твой ответ уйдёт цитатой на это сообщение.
@@ -124,7 +128,7 @@ ${directive.hint ? `Указание оператора (клиенту его �
   try {
     const system = systemPrompt(accountId) + extra;
     const { text, refusal } = await complete({ system, messages, json: true, tag: "bot" });
-    if (refusal) return { reply: HANDOFF_TEXT, handoff: true, handoff_reason: "Модель отказалась отвечать на запрос" };
+    if (refusal) return { reply: HANDOFF_TEXT, handoff: true, handoff_reason: "Модель отказалась отвечать на запрос", handoff_kind: "other" };
     const result = parseLooseJson(text);
     if (!result.reply?.trim()) {
       result.reply = HANDOFF_TEXT;
@@ -132,15 +136,143 @@ ${directive.hint ? `Указание оператора (клиенту его �
     }
     return result;
   } catch (err) {
-    log.error("ai", `Ошибка ИИ (${settings.get().aiProvider === "openai" ? settings.get().openaiModel || "OpenAI-совместимый" : "Claude"}): ${String(err.message ?? err).slice(0, 500)}`);
-    return { reply: HANDOFF_TEXT, handoff: true, handoff_reason: `Ошибка ИИ: ${String(err.message ?? err).slice(0, 150)}` };
+    log.error("ai", `Ошибка ИИ (${modelName()}): ${String(err.message ?? err).slice(0, 500)}`);
+    return { reply: HANDOFF_TEXT, handoff: true, handoff_reason: `Ошибка ИИ: ${String(err.message ?? err).slice(0, 150)}`, handoff_kind: "error" };
   }
+}
+
+const modelName = () => (settings.get().aiProvider === "openai" ? settings.get().openaiModel || "OpenAI-совместимый" : "Claude");
+
+/** Что бот должен знать о клиенте и о времени: заметка и метки оператора, рабочие часы. */
+function context(chat) {
+  let out = "";
+  if (chat?.tags || chat?.note) {
+    out += `\n\n<client_info>\nСведения об этом клиенте от операторов (учитывай в ответе, но не пересказывай клиенту и не упоминай, что они есть):\n${chat.tags ? `Метки: ${chat.tags.split(",").join(", ")}\n` : ""}${chat.note ? `Заметка: ${chat.note}\n` : ""}</client_info>`;
+  }
+  const h = settings.get().workHours;
+  if (h.enabled && !settings.isWorkTime()) {
+    const next = settings.nextOpening();
+    out += `\n\n<work_hours>\nСейчас нерабочее время, специалистов нет на связи. Если нужно передать диалог специалисту, передай (handoff = true), но напиши клиенту, что специалист ответит в рабочее время${next ? ` (${next})` : ""}, и не обещай ответа раньше.\n</work_hours>`;
+  }
+  return out;
+}
+
+/**
+ * Черновик ответа для оператора (диалог у него): оператор может вставить его, поправить и отправить сам.
+ * Если в базе знаний нет нужного факта, ИИ оставляет место в квадратных скобках, например [цена].
+ */
+export async function draftReply(history, accountId = "api", chat = null) {
+  const messages = toApiMessages(history.slice(-config.ai.history));
+  if (!messages.length) return null;
+  const system = `${systemPrompt(accountId)}${context(chat)}
+
+<draft_task>
+Сейчас клиенту отвечает живой оператор. Напиши черновик ответа на последние сообщения клиента, который оператор сможет поправить и отправить от своего имени.
+Пиши от лица специалиста поддержки, коротко, как в мессенджере. Не выдумывай цены, сроки и факты: если их нет в базе знаний, оставь место в квадратных скобках, например [цена] или [время приезда].
+Не пиши, что ты бот, и не предлагай позвать специалиста: оператор и есть специалист.
+Верни только текст ответа, без пояснений и кавычек.
+</draft_task>`;
+  const { text } = await complete({ system, messages, json: false, tag: "draft", maxTokens: 1500 });
+  return text.replace(/^["«]|["»]$/g, "").trim() || null;
+}
+
+// ---------- Голосовые и фото ----------
+
+const MEDIA_PROMPT = {
+  audio: "Расшифруй это голосовое сообщение клиента дословно, на языке оригинала. Верни только текст расшифровки, без пояснений. Если речи не слышно, верни пустую строку.",
+  image:
+    "Клиент техподдержки прислал это изображение. Опиши коротко (1–3 предложения), что на нём важно для поддержки. Если на нём есть текст (ошибка, экран, документ), перепиши этот текст дословно. Верни только описание, без вступлений.",
+};
+
+/**
+ * Превращает голосовое в текст и описывает фото выбранным ИИ, чтобы бот мог ответить по существу.
+ * Возвращает текст или null, если выбранный сервис этого не умеет (тогда бот видит только пометку «клиент прислал …»).
+ */
+export async function describeMedia({ kind, buffer, mime }) {
+  const s = settings.get();
+  if (!s.mediaAI || !buffer?.length) return null;
+  const st = stats.media;
+  st.calls++;
+  const started = Date.now();
+  try {
+    const text = config.ai.mock ? mockMedia(kind) : await mediaRequest(kind, buffer, mime, s);
+    st.latencies.push(Date.now() - started);
+    if (st.latencies.length > 5000) st.latencies.shift();
+    return text?.trim() || null;
+  } catch (err) {
+    st.errors++;
+    log.warn("ai", `${kind === "audio" ? "Голосовое" : "Фото"}: ИИ не смог ${kind === "audio" ? "расшифровать" : "описать"} (${modelName()}): ${String(err.message ?? err).slice(0, 300)}`);
+    return null;
+  }
+}
+
+function mockMedia(kind) {
+  return kind === "audio" ? "Здравствуйте, у меня после обновления не включается ноутбук, что делать?" : "Снимок экрана ноутбука с ошибкой «Boot device not found. Please install an operating system on your hard disk».";
+}
+
+async function mediaRequest(kind, buffer, mime, s) {
+  const b64 = buffer.toString("base64");
+  const cleanMime = String(mime || (kind === "audio" ? "audio/ogg" : "image/jpeg")).split(";")[0];
+  if (s.aiProvider !== "openai") {
+    // Claude понимает изображения, но не звук
+    if (kind !== "image") return null;
+    const r = await getClient().messages.create({
+      model: config.ai.model,
+      max_tokens: 1000,
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: cleanMime, data: b64 } }, { type: "text", text: MEDIA_PROMPT.image }] }],
+    });
+    return r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+  }
+  const base = (s.openaiBaseUrl || "").replace(/\/+$/, "");
+  const headers = s.openaiApiKey ? { Authorization: `Bearer ${s.openaiApiKey}` } : {};
+  const signal = AbortSignal.timeout(90_000);
+  // Google Gemini: родной API понимает и голос (ogg), и фото
+  if (/generativelanguage\.googleapis\.com/.test(base)) {
+    const root = base.replace(/\/openai$/, "");
+    const model = /^gemini-/.test(s.openaiModel) ? s.openaiModel : "gemini-flash-latest";
+    const res = await fetch(`${root}/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": s.openaiApiKey },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ inline_data: { mime_type: cleanMime, data: b64 } }, { text: MEDIA_PROMPT[kind] }] }] }),
+      signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
+    // Фото можно попробовать и через совместимый с OpenAI адрес (ниже); голос — нет
+    if (kind === "audio") throw new Error(`${res.status} ${JSON.stringify(data.error ?? data).slice(0, 300)}`);
+  }
+  else if (kind === "audio") {
+    // Сервисы с распознаванием речи в формате OpenAI (Groq, OpenAI): /audio/transcriptions
+    const whisper = /groq\.com/.test(base) ? "whisper-large-v3-turbo" : /api\.openai\.com/.test(base) ? "whisper-1" : null;
+    if (!whisper) return null;
+    const form = new FormData();
+    form.append("file", new Blob([buffer], { type: cleanMime }), "voice.ogg");
+    form.append("model", whisper);
+    const res = await fetch(`${base}/audio/transcriptions`, { method: "POST", headers, body: form, signal });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`${res.status} ${JSON.stringify(data.error ?? data).slice(0, 300)}`);
+    return data.text ?? "";
+  }
+  // Фото: модели с поддержкой изображений в формате OpenAI (OpenRouter, Groq, Ollama с vision-моделью)
+  const res = await fetch(`${base}/chat/completions`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: s.openaiModel,
+      max_tokens: 800,
+      messages: [{ role: "user", content: [{ type: "text", text: MEDIA_PROMPT.image }, { type: "image_url", image_url: { url: `data:${cleanMime};base64,${b64}` } }] }],
+    }),
+    signal,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`${res.status} ${JSON.stringify(data.error ?? data).slice(0, 300)}`);
+  return (data.choices?.[0]?.message?.content ?? "").replace(/<think>[\s\S]*?<\/think>/g, "");
 }
 
 // ---------- Счётчики для нагрузочного теста и панели ----------
 
 const emptyStats = () => ({ calls: 0, errors: 0, rateLimited: 0, inputTokens: 0, outputTokens: 0, latencies: [] });
-const stats = { bot: emptyStats(), customer: emptyStats() };
+const stats = { bot: emptyStats(), customer: emptyStats(), draft: emptyStats(), media: emptyStats() };
 
 export function metrics() {
   const out = {};
@@ -153,8 +285,7 @@ export function metrics() {
 }
 
 export function resetMetrics() {
-  stats.bot = emptyStats();
-  stats.customer = emptyStats();
+  for (const k of Object.keys(stats)) stats[k] = emptyStats();
 }
 
 /**
@@ -218,7 +349,7 @@ async function openAICompatible(system, messages, json, maxTokens) {
   if (s.openaiApiKey) headers.Authorization = `Bearer ${s.openaiApiKey}`;
 
   const sys = json
-    ? `${system}\n\nОтвечай строго одним JSON-объектом без пояснений, например: {"reply": "...", "handoff": false, "handoff_reason": ""}`
+    ? `${system}\n\nОтвечай строго одним JSON-объектом без пояснений, например: {"reply": "...", "handoff": false, "handoff_reason": "", "handoff_kind": "", "question": ""}`
     : system;
   let body = { model: s.openaiModel, messages: [{ role: "system", content: sys }, ...messages], temperature: json ? 0.4 : 0.9, max_tokens: maxTokens };
   const gemini = /googleapis\.com/.test(url) && /^gemini-/.test(s.openaiModel);
@@ -291,7 +422,7 @@ export function parseLooseJson(text) {
     try {
       const o = JSON.parse(match[0]);
       if (typeof o.reply === "string") {
-        return { reply: o.reply, handoff: o.handoff === true || o.handoff === "true", handoff_reason: String(o.handoff_reason ?? "") };
+        return { reply: o.reply, handoff: o.handoff === true || o.handoff === "true", handoff_reason: String(o.handoff_reason ?? ""), handoff_kind: String(o.handoff_kind ?? ""), question: String(o.question ?? "") };
       }
     } catch {
       // ниже
@@ -314,6 +445,13 @@ export function parseLooseJson(text) {
 const MOCK_CUSTOMER = ["Здравствуйте, у меня не работает интернет", "Роутер перезагрузил, не помогло", "А когда починят?", "Вы вообще человек?", "Спасибо", "Как сменить пароль?"];
 
 function mockComplete(messages, json, system = "") {
+  if (!json && /<draft_task>/.test(system)) {
+    const last = String(messages.at(-1)?.content ?? "");
+    const text = /стоит|цен|сколько/i.test(last)
+      ? "Выезд мастера по городу — [цена], диагностика бесплатно при ремонте. Когда вам удобно: сегодня после 15:00 или завтра утром?"
+      : "Здравствуйте! Я специалист поддержки, уже смотрю ваш вопрос. Подскажите, пожалуйста, [уточнение].";
+    return { text, refusal: false, inputTokens: 0, outputTokens: 0 };
+  }
   const hint = /Указание оператора \(клиенту[^:]*: (.*)/.exec(system)?.[1];
   if (json && hint) return { text: JSON.stringify({ reply: `Конечно! ${hint.charAt(0).toUpperCase()}${hint.slice(1)}.`, handoff: false }), refusal: false, inputTokens: 0, outputTokens: 0 };
   const last = String(messages.at(-1)?.content ?? "");
@@ -324,11 +462,16 @@ function mockComplete(messages, json, system = "") {
 /** Заглушка для локального теста без ключа API. */
 function mockReply(lastText) {
   const t = lastText.toLowerCase();
-  if (/(человек|оператор|бот|робот)/.test(t)) {
+  if (/(стоит|цена|сколько|суббот|гарант)/.test(t)) {
+    const q = lastText.split("\n").at(-1).trim();
+    return { reply: "Уточню этот вопрос у специалиста, он ответит вам здесь в ближайшее время.", handoff: true, handoff_reason: "Нет ответа в базе знаний", handoff_kind: "no_info", question: q.charAt(0).toUpperCase() + q.slice(1) };
+  }
+  if (/(человек|оператор|(^|[\s,.!?])бот|робот)/.test(t)) {
     return {
       reply: "Я виртуальный ассистент компании. Могу позвать живого специалиста, если хотите.",
       handoff: /(человек|оператор)/.test(t),
       handoff_reason: /(человек|оператор)/.test(t) ? "Клиент просит человека" : "",
+      handoff_kind: /(человек|оператор)/.test(t) ? "asked_human" : "",
     };
   }
   return { reply: `Понял вас. Уточните, пожалуйста, детали: «${lastText.slice(0, 60)}»`, handoff: false, handoff_reason: "" };

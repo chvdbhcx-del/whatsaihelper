@@ -5,7 +5,8 @@ import express from "express";
 import { config, ROOT } from "./config.js";
 import * as db from "./db.js";
 import * as wa from "./whatsapp.js";
-import { onIncoming, operatorSend, usageToday, resumeBot, botReplyTo, onAccountConnected } from "./bot.js";
+import { onIncoming, operatorSend, usageToday, resumeBot, botReplyTo, onAccountConnected, draftFor, mediaPath } from "./bot.js";
+import { gapGroups, stats } from "./insights.js";
 import { metrics, resetMetrics, testAI, listModels } from "./ai.js";
 import * as settings from "./settings.js";
 import * as waweb from "./waweb.js";
@@ -68,7 +69,7 @@ function adminAuth(req, res, next) {
 }
 
 const admin = express.Router();
-admin.use(adminAuth, express.json({ limit: "2mb" }));
+admin.use(adminAuth, express.json({ limit: "20mb" }));
 admin.get("/", (_req, res) => res.sendFile(path.join(ROOT, "public", "admin.html")));
 admin.get("/api/chats", (_req, res) => res.json(db.listChats()));
 admin.get("/api/chats/:id", (req, res) => {
@@ -118,6 +119,47 @@ admin.post("/api/chats/:id/bot-reply", async (req, res) => {
     res.status(400).json({ error: e.message });
   }
 });
+// Черновик ответа для оператора
+admin.get("/api/chats/:id/draft", async (req, res) => {
+  try {
+    res.json(await draftFor(req.params.id));
+  } catch (e) {
+    log.warn("ai", `Черновик для ${log.maskPhone(req.params.id)} не получен: ${e.message.slice(0, 200)}`);
+    res.status(502).json({ error: e.message });
+  }
+});
+// Заметка и метки клиента
+admin.post("/api/chats/:id/info", (req, res) => {
+  if (!db.getChat(req.params.id)) return res.status(404).json({ error: "Диалог не найден" });
+  db.setChatInfo(req.params.id, { note: req.body?.note, tags: req.body?.tags });
+  res.json({ ok: true, chat: db.getChat(req.params.id) });
+});
+admin.get("/api/tags", (_req, res) => res.json(db.allTags()));
+// Голосовое или фото из переписки
+admin.get("/api/media/:msgId", (req, res) => {
+  const m = db.getMessage(Number(req.params.msgId));
+  const p = m?.media ? mediaPath(m.media) : null;
+  if (!p) return res.sendStatus(404);
+  res.sendFile(p);
+});
+// Выгрузка переписки в текстовый файл
+admin.get("/api/chats/:id/export", (req, res) => {
+  const chat = db.getChat(req.params.id);
+  if (!chat) return res.sendStatus(404);
+  const pad = (n) => String(n).padStart(2, "0");
+  const ts = (t) => { const d = new Date(t); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const who = { customer: chat.name || "Клиент", bot: "Бот", operator: "Оператор" };
+  const jid = chat.wa_id.split("|").pop();
+  const phone = chat.phone ? `+${chat.phone}` : jid.endsWith("@lid") ? "номер скрыт WhatsApp" : `+${jid.split("@")[0]}`;
+  const lines = [`Диалог с ${chat.name || "клиентом"} (${phone})`, chat.tags ? `Метки: ${chat.tags.split(",").join(", ")}` : "", chat.note ? `Заметка: ${chat.note}` : "", `Выгружено ${ts(Date.now())}`, ""].filter((l, i) => l || i === 4);
+  for (const m of db.allMessages(chat.wa_id)) {
+    lines.push(m.role === "system" ? `[${ts(m.created_at)}] — ${m.text}` : `[${ts(m.created_at)}] ${who[m.role] ?? m.role}: ${m.text}`);
+  }
+  const name = `Диалог ${(chat.name || phone).replace(/[\\/:*?"<>|]/g, "")} ${ts(Date.now()).slice(0, 10)}.txt`;
+  res.set("Content-Type", "text/plain; charset=utf-8");
+  res.set("Content-Disposition", `attachment; filename="dialog.txt"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  res.send("\ufeff" + lines.join("\r\n"));
+});
 admin.get("/api/status", (_req, res) => {
   const s = settings.get();
   const web = config.wa.provider === "web";
@@ -135,13 +177,23 @@ admin.get("/api/status", (_req, res) => {
       openaiKeySet: !!s.openaiApiKey,
       replyDelaySeconds: s.replyDelaySeconds,
       fastAI: s.fastAI,
+      mediaAI: s.mediaAI,
+      aiDrafts: s.aiDrafts,
     },
+    reminderMinutes: s.reminderMinutes,
+    workHours: { ...s.workHours, now: settings.isWorkTime(), next: settings.nextOpening() },
+    quickReplies: s.quickReplies,
+    gaps: gapGroups().length,
     aiMock: config.ai.mock,
   });
 });
 admin.post("/api/settings", (req, res) => {
   const s = settings.update(req.body ?? {});
   const b = req.body ?? {};
+  if (b.workHours) log.info("app", s.workHours.enabled ? `Рабочие часы: ${s.workHours.from}–${s.workHours.to}, дни ${s.workHours.days.join(",")}; в рабочее время ${s.workHours.duringWork === "operator" ? "отвечают операторы" : "отвечает бот"}` : "Рабочие часы выключены: бот отвечает всегда");
+  if (b.reminderMinutes !== undefined) log.info("app", s.reminderMinutes ? `Напоминание оператору через ${s.reminderMinutes} мин ожидания` : "Напоминания оператору выключены");
+  if (b.mediaAI !== undefined) log.info("app", `Голосовые и фото: ${s.mediaAI ? "ИИ расшифровывает и описывает" : "не обрабатываются"}`);
+  if (b.aiDrafts !== undefined) log.info("app", `Черновики ИИ для оператора ${s.aiDrafts ? "включены" : "выключены"}`);
   if (b.replyDelaySeconds !== undefined || b.fastAI !== undefined) log.info("app", `Скорость ответа: пауза ${s.replyDelaySeconds} с, быстрый режим ИИ ${s.fastAI ? "включён" : "выключен"}`);
   if (b.aiProvider) log.info("app", `Настройки ИИ: ${b.aiProvider === "anthropic" ? "Claude" : `${s.openaiModel || "модель не задана"} (${s.openaiBaseUrl || "адрес не задан"})`}${b.anthropicApiKey || b.openaiApiKey ? ", ключ обновлён" : ""}`);
   res.json({ ok: true, dailyLimit: s.dailyLimit });
@@ -176,6 +228,68 @@ admin.put("/api/knowledge/file", (req, res) => {
   fs.writeFileSync(p, String(req.body?.text ?? ""));
   log.info("app", `База знаний: сохранён файл ${req.body.name}`);
   res.json({ ok: true });
+});
+
+// ---------- Вопросы без ответа ----------
+admin.get("/api/gaps", (_req, res) => res.json(gapGroups()));
+const GAPS_FILE = "03-otvety-operatorov.md";
+// Ответ на вопрос добавляется в базу знаний (файл «Ответы операторов»), бот сразу начинает им пользоваться
+admin.post("/api/gaps/add", (req, res) => {
+  const ids = (req.body?.ids ?? []).map(Number).filter(Number.isFinite);
+  const question = String(req.body?.question ?? "").trim().slice(0, 500);
+  const answer = String(req.body?.answer ?? "").trim().slice(0, 4000);
+  if (!question || !answer) return res.status(400).json({ error: "Нужны вопрос и ответ" });
+  const p = knowledgePath(GAPS_FILE);
+  const head = fs.existsSync(p) ? fs.readFileSync(p, "utf8").trimEnd() : "# Ответы операторов\n\nВопросы клиентов, на которые бот раньше не знал ответа. Ответы добавлены из панели.";
+  fs.writeFileSync(p, `${head}\n\n## ${question}\n${answer}\n`);
+  db.setGapStatus(ids, "added");
+  log.info("app", `База знаний: добавлен ответ на вопрос (${ids.length} обращ.)`);
+  res.json({ ok: true, file: GAPS_FILE });
+});
+admin.post("/api/gaps/hide", (req, res) => {
+  db.setGapStatus((req.body?.ids ?? []).map(Number).filter(Number.isFinite), "hidden");
+  res.json({ ok: true });
+});
+
+// ---------- Статистика обращений ----------
+admin.get("/api/stats", (req, res) => res.json(stats(Math.min(90, Math.max(1, Number(req.query.days) || 7)))));
+
+// ---------- Резервная копия: настройки, быстрые ответы и база знаний одним файлом ----------
+admin.get("/api/backup", (req, res) => {
+  const files = {};
+  const walk = (dir, prefix) => {
+    if (!fs.existsSync(dir)) return;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isFile() && e.name.endsWith(".md")) files[prefix + e.name] = fs.readFileSync(path.join(dir, e.name), "utf8");
+      else if (e.isDirectory() && !prefix) walk(path.join(dir, e.name), `${e.name}/`);
+    }
+  };
+  walk(config.knowledgeDir, "");
+  const withKeys = req.query.keys === "1";
+  const d = new Date();
+  const name = `whatsapp-assistant-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.json`;
+  log.info("app", `Сохранена резервная копия настроек и базы знаний${withKeys ? " (с ключами ИИ)" : ""}`);
+  res.set("Content-Disposition", `attachment; filename="${name}"`);
+  res.json({ app: "whatsapp-ai-assistant", version: globalThis.__desktop?.version ?? null, createdAt: d.toISOString(), settings: settings.exportable(withKeys), knowledge: files });
+});
+admin.post("/api/backup", (req, res) => {
+  const b = req.body ?? {};
+  if (b.app !== "whatsapp-ai-assistant") return res.status(400).json({ error: "Это не файл резервной копии ИИ-ассистента" });
+  try {
+    settings.restore(b.settings);
+    let n = 0;
+    for (const [name, text] of Object.entries(b.knowledge ?? {})) {
+      const p = knowledgePath(name);
+      if (!p || typeof text !== "string") continue;
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, text);
+      n++;
+    }
+    log.info("app", `Восстановлено из резервной копии от ${String(b.createdAt ?? "").slice(0, 10)}: настройки и файлов базы знаний ${n}`);
+    res.json({ ok: true, files: n, keys: !!(b.settings?.anthropicApiKey || b.settings?.openaiApiKey) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
 });
 
 // ---------- Программа для Windows: версия и обновления ----------

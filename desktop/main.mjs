@@ -201,13 +201,14 @@ app.whenReady().then(async () => {
     const titleOf = (e) => {
       if (e.category === "whatsapp" && e.level !== "info") return e.level === "error" ? "WhatsApp: нужна помощь" : "WhatsApp: проблема с подключением";
       if (e.category === "message" && /^Передано оператору/.test(e.message)) return "Клиент ждёт оператора";
+      if (e.category === "message" && /^Клиент(ы)? жд(ёт|ут) оператора/.test(e.message)) return "Напоминание: клиент ждёт ответа";
       if (e.category === "ai" && e.level === "error" && /^Ошибка ИИ/.test(e.message)) return "ИИ не отвечает: клиенты ждут оператора";
       return null;
     };
     logm.onEntry((e) => {
       const title = titleOf(e);
       if (!title || !Notification.isSupported()) return;
-      const key = e.category === "message" ? "handoff" : e.category === "ai" ? "ai-error" : e.message.replace(/\d+/g, "#");
+      const key = e.category === "message" ? (/^Клиент/.test(e.message) ? "reminder" : "handoff") : e.category === "ai" ? "ai-error" : e.message.replace(/\d+/g, "#");
       if (Date.now() - (shown.get(key) ?? 0) < 60_000) return;
       shown.set(key, Date.now());
       const n = new Notification({ title, body: e.message.slice(0, 200) });
