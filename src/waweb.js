@@ -18,6 +18,7 @@ import pino from "pino";
 import QRCode from "qrcode";
 import makeWASocket, {
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   isJidGroup,
   isJidBroadcast,
@@ -215,7 +216,19 @@ class Session {
         this.lastKeys.set(jid, m.key);
         // Если WhatsApp прислал скрытый id (…@lid), настоящий номер клиента иногда приходит отдельно
         const pn = [jid, alt].find((j) => j && isPnUser(j));
-        onMessage({ account: this.accountId, id: m.key.id, from: jid, name: m.pushName, text, phone: pn ? jidNormalizedUser(pn).split("@")[0] : null, stale: age > MAX_AGE_MS });
+        const msg = { account: this.accountId, id: m.key.id, from: jid, name: m.pushName, text, phone: pn ? jidNormalizedUser(pn).split("@")[0] : null, stale: age > MAX_AGE_MS };
+        const media = mediaOf(m.message);
+        if (!media) {
+          onMessage(msg);
+          continue;
+        }
+        // Голосовое или фото: скачиваем, чтобы ИИ его расшифровал или описал, а оператор мог послушать и посмотреть
+        downloadMediaMessage(m, "buffer", {}, { logger, reuploadRequest: sock.updateMediaMessage })
+          .then((buffer) => onMessage({ ...msg, media: { ...media, buffer } }))
+          .catch((e) => {
+            log.warn("whatsapp", `Номер «${this.accountId}»: не удалось скачать вложение: ${e.message}`);
+            onMessage(msg);
+          });
       }
     });
   }
@@ -262,6 +275,19 @@ function extractText(msg) {
   if (inner.locationMessage) return "[клиент прислал геолокацию]";
   if (inner.stickerMessage) return "[стикер]";
   if (inner.contactMessage) return "[клиент прислал контакт]";
+  return null;
+}
+
+const MAX_MEDIA = 16 * 1024 * 1024;
+
+/** Голосовые и фото, которые стоит скачать (видео и документы не скачиваем). */
+function mediaOf(msg) {
+  if (!msg) return null;
+  const inner = msg.ephemeralMessage?.message ?? msg.viewOnceMessage?.message ?? msg.viewOnceMessageV2?.message ?? msg;
+  const a = inner.audioMessage;
+  if (a && Number(a.fileLength ?? 0) <= MAX_MEDIA) return { kind: "audio", mime: a.mimetype || "audio/ogg", ext: "ogg" };
+  const i = inner.imageMessage;
+  if (i && Number(i.fileLength ?? 0) <= MAX_MEDIA) return { kind: "image", mime: i.mimetype || "image/jpeg", ext: /png/.test(i.mimetype ?? "") ? "png" : /webp/.test(i.mimetype ?? "") ? "webp" : "jpg", caption: i.caption || "" };
   return null;
 }
 

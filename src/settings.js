@@ -74,7 +74,61 @@ export function get() {
     replyDelaySeconds: Number.isFinite(current.replyDelaySeconds) ? current.replyDelaySeconds : process.env.REPLY_DEBOUNCE_SECONDS !== undefined ? Number(process.env.REPLY_DEBOUNCE_SECONDS) : 2,
     // Быстрый режим: модели, которые «размышляют» перед ответом, отвечают без долгих размышлений
     fastAI: current.fastAI ?? true,
+    // Понимать голосовые и фото: расшифровка и описание через выбранный ИИ
+    mediaAI: current.mediaAI ?? true,
+    // Черновик ответа для оператора, когда диалог у него
+    aiDrafts: current.aiDrafts ?? true,
+    // Через сколько минут ожидания напомнить оператору (0 — не напоминать)
+    reminderMinutes: Number.isFinite(current.reminderMinutes) ? current.reminderMinutes : 10,
+    workHours: normalizeHours(current.workHours),
+    quickReplies: Array.isArray(current.quickReplies) ? current.quickReplies : DEFAULT_QUICK,
   };
+}
+
+const DEFAULT_QUICK = [
+  { key: "привет", text: "Здравствуйте! Меня зовут …, я специалист поддержки. Слушаю вас." },
+  { key: "спасибо", text: "Спасибо за обращение! Если появятся вопросы, пишите сюда в любое время." },
+];
+
+/** График работы: дни недели 1–7 (Пн–Вс), время «ЧЧ:ММ». Бот по умолчанию отвечает всегда. */
+function normalizeHours(h = {}) {
+  const time = (v, d) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? String(v) : d);
+  const days = Array.isArray(h.days) ? [...new Set(h.days.map(Number).filter((d) => d >= 1 && d <= 7))].sort() : [1, 2, 3, 4, 5];
+  return {
+    enabled: h.enabled === true,
+    days,
+    from: time(h.from, "09:00"),
+    to: time(h.to, "18:00"),
+    // В рабочее время: bot — бот отвечает сам; operator — отвечают только операторы, бот работает в нерабочее время
+    duringWork: h.duringWork === "operator" ? "operator" : "bot",
+  };
+}
+
+/** Рабочее ли сейчас время. Если график не включён, время всегда «рабочее». */
+export function isWorkTime(at = new Date()) {
+  const h = get().workHours;
+  if (!h.enabled) return true;
+  const day = at.getDay() || 7;
+  const mins = at.getHours() * 60 + at.getMinutes();
+  const [f, t] = [h.from, h.to].map((x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3)));
+  if (!h.days.includes(day)) return false;
+  return f <= t ? mins >= f && mins < t : mins >= f || mins < t; // график через полночь
+}
+
+const DAY_NAMES = ["", "понедельник", "вторник", "среду", "четверг", "пятницу", "субботу", "воскресенье"];
+
+/** Когда начнётся рабочее время, по-человечески: «сегодня в 09:00», «завтра в 09:00», «в понедельник в 09:00». */
+export function nextOpening(at = new Date()) {
+  const h = get().workHours;
+  if (!h.enabled || !h.days.length) return null;
+  for (let i = 0; i < 8; i++) {
+    const d = new Date(at);
+    d.setDate(d.getDate() + i);
+    d.setHours(Number(h.from.slice(0, 2)), Number(h.from.slice(3)), 0, 0);
+    if (d <= at || !h.days.includes(d.getDay() || 7)) continue;
+    return `${i === 0 ? "сегодня" : i === 1 ? "завтра" : "в " + DAY_NAMES[d.getDay() || 7]} в ${h.from}`;
+  }
+  return null;
 }
 
 // ---------- Номера WhatsApp (режим QR) ----------
@@ -152,6 +206,40 @@ export function update(patch) {
     if (Number.isFinite(n) && n >= 0 && n <= 30) next.replyDelaySeconds = n;
   }
   if (typeof patch.fastAI === "boolean") next.fastAI = patch.fastAI;
+  if (typeof patch.mediaAI === "boolean") next.mediaAI = patch.mediaAI;
+  if (typeof patch.aiDrafts === "boolean") next.aiDrafts = patch.aiDrafts;
+  if (patch.reminderMinutes !== undefined) {
+    const n = Math.floor(Number(patch.reminderMinutes));
+    if (Number.isFinite(n) && n >= 0 && n <= 240) next.reminderMinutes = n;
+  }
+  if (patch.workHours && typeof patch.workHours === "object") next.workHours = normalizeHours({ ...normalizeHours(current.workHours), ...patch.workHours });
+  if (Array.isArray(patch.quickReplies)) {
+    next.quickReplies = patch.quickReplies
+      .map((q) => ({ key: String(q?.key ?? "").trim().replace(/^\/+/, "").replace(/\s+/g, "-").slice(0, 30), text: String(q?.text ?? "").trim().slice(0, 2000) }))
+      .filter((q) => q.key && q.text)
+      .slice(0, 100);
+  }
   save(next);
   return get();
+}
+
+// ---------- Резервная копия ----------
+
+/** Настройки для файла резервной копии. Ключи ИИ — только если попросили (файл тогда нужно хранить бережно). */
+export function exportable(withKeys) {
+  const o = { ...current };
+  delete o.removedPhones;
+  if (!withKeys) for (const f of SECRET_FIELDS) delete o[f];
+  o.accounts = (o.accounts ?? []).map(({ id, name, dailyLimit }) => ({ id, name, dailyLimit }));
+  return o;
+}
+
+/** Восстановление из копии: номера WhatsApp не трогаем (их всё равно нужно подключать по QR заново). */
+export function restore(o) {
+  if (!o || typeof o !== "object") throw new Error("Файл не похож на резервную копию");
+  const allowed = ["aiProvider", "openaiBaseUrl", "openaiModel", "dailyLimit", "replyDelaySeconds", "fastAI", "mediaAI", "aiDrafts", "reminderMinutes", "workHours", "quickReplies", ...SECRET_FIELDS];
+  const patch = {};
+  for (const k of allowed) if (o[k] !== undefined) patch[k] = o[k];
+  for (const f of SECRET_FIELDS) if (typeof patch[f] === "string" && patch[f].startsWith(ENC)) delete patch[f]; // зашифрованный ключ с другого компьютера не расшифровать
+  update(patch);
 }
