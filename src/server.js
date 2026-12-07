@@ -185,6 +185,7 @@ admin.get("/api/status", (_req, res) => {
     quickReplies: s.quickReplies,
     gaps: gapGroups().length,
     aiMock: config.ai.mock,
+    humanPauseMinutes: config.humanPauseMs / 60000,
   });
 });
 admin.post("/api/settings", (req, res) => {
