@@ -193,6 +193,64 @@
     });
   };
 
+  // ---- «Входящие»: Hivo WA asks every loaded account for its chats that need an answer
+  const store = () => {
+    if (window.__hvrStore && window.__hvrStore.Chat) return window.__hvrStore;
+    try {
+      const coll = window.require && window.require('WAWebCollections');
+      let cmd = null; try { cmd = window.require('WAWebCmd'); } catch (e) { cmd = null; }
+      if (coll && coll.Chat) { window.__hvrStore = { Chat: coll.Chat, Msg: coll.Msg, Cmd: cmd && (cmd.Cmd || cmd) }; return window.__hvrStore; }
+    } catch (e) { /* not ready */ }
+    return null;
+  };
+  const models = (c) => (c && (c.getModelsArray ? c.getModelsArray() : c._models || c.models)) || [];
+  const MEDIA = { image: 'Фото', video: 'Видео', document: 'Файл', ptt: 'Голосовое', audio: 'Аудио', sticker: 'Стикер', location: 'Место', vcard: 'Контакт' };
+  const OPEN = new Set(['new', 'work', 'wait']);
+  const metaOf = (key, name) => meta.chats[key] || meta.chats['n:' + name] || null;
+  const row = (key, name, unread, last, t, m) => ({
+    key, name: name.slice(0, 80), unread, last: norm(last).slice(0, 90), t,
+    status: (m && m.status) || '', labels: ((m && m.labels) || []).map((n) => ({ name: n, color: labelColor(n) })), note: !!(m && m.note),
+  });
+  window.__hvInboxScan = () => {
+    const st = store(); const out = [];
+    if (st) {
+      for (const chat of models(st.Chat)) {
+        if (!chat || !chat.id || chat.isNewsletter || chat.isBroadcast || chat.archive) continue;
+        const key = String(chat.id._serialized || chat.id);
+        const name = norm(chat.formattedTitle || chat.name || (chat.contact && (chat.contact.name || chat.contact.pushname)) || '') || ('+' + (chat.id.user || ''));
+        const m = metaOf(key, name);
+        const unread = Math.max(0, chat.unreadCount || 0);
+        if (!unread && !(m && (OPEN.has(m.status) || m.labels.length))) continue;
+        const lm = models(chat.msgs).filter((x) => x && x.id && !x.isNotification).pop();
+        const last = lm ? (lm.type === 'chat' ? lm.body : (MEDIA[lm.type] || 'Вложение') + (lm.caption ? ': ' + lm.caption : '')) : '';
+        out.push(row(key, name, unread, (lm && lm.id.fromMe ? 'Вы: ' : '') + (last || ''), chat.t || 0, m));
+      }
+    } else {
+      // the preview page (no WhatsApp store): its list
+      rows().forEach((r, i) => {
+        const name = rowName(r); const m = metaOf('n:' + name, name);
+        const unread = Number((r.querySelector('.cnt') || {}).textContent) || 0;
+        if (!unread && !(m && (OPEN.has(m.status) || m.labels.length))) return;
+        out.push(row('n:' + name, name, unread, (r.querySelector('.msg') || {}).textContent || '', Math.floor(Date.now() / 1000) - i * 1700, m));
+      });
+    }
+    out.sort((a, b) => b.t - a.t);
+    return out.slice(0, 60);
+  };
+  window.__hvOpenChat = (key) => {
+    const st = store();
+    const chat = st && !key.startsWith('n:') && st.Chat.get && st.Chat.get(key);
+    if (chat && st.Cmd) {
+      try { st.Cmd.openChatBottom({ chat }); return true; } catch (e) { try { st.Cmd.openChatBottom(chat); return true; } catch (e2) { /* below */ } }
+    }
+    const name = key.startsWith('n:') ? key.slice(2) : ((meta.chats[key] || {}).name || '');
+    const r = name && rows().find((x) => rowName(x) === name);
+    if (!r) return false;
+    const t = r.querySelector('[role="gridcell"], .nm') || r;
+    for (const type of ['mousedown', 'mouseup', 'click']) t.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    return true;
+  };
+
   let queued = false;
   const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { drawStrip(); drawList(); } catch (e) { /* the page is changing */ } }); };
   new MutationObserver(draw).observe(document.documentElement, { childList: true, subtree: true, characterData: true });

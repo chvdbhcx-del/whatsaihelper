@@ -5,6 +5,9 @@ const out = process.argv[2] || 'shots'; fs.mkdirSync(out, { recursive: true });
 const ALL = {
   'tpl-3-chat-light': { s: 'main', scheme: 'light', slash: true, dpr: 2 }, 'tpl-4-chat-dark': { s: 'main', scheme: 'dark', slash: true, dpr: 2 },
   'tpl-1-settings-light': { s: 'settings', scheme: 'light', el: '#tpl', dpr: 2 }, 'tpl-2-edit-dark': { s: 'settings', scheme: 'dark', el: '#tpl', click: 'pane:#tplAdd', dpr: 2 },
+  // «Входящие»
+  'in-1-light': { s: 'inpage', scheme: 'light', dpr: 2 }, 'in-2-dark': { s: 'inpage', scheme: 'dark', dpr: 2 },
+  'in-3-filter-light': { s: 'inpage', scheme: 'light', click: 'pane:.in-f >> nth=2', dpr: 2 }, 'in-4-empty-light': { s: 'inpage-inempty', scheme: 'light', dpr: 2 },
   // Метки, статусы, заметки (src/labels.js)
   'lb-1-chat-light': { s: 'main', scheme: 'light', dpr: 2 }, 'lb-2-chat-dark': { s: 'main', scheme: 'dark', dpr: 2 },
   'lb-3-status-light': { s: 'main', scheme: 'light', dpr: 2, lbclick: '#hv-lb span' }, 'lb-4-labels-dark': { s: 'main', scheme: 'dark', dpr: 2, lbclick: '#hv-lb span >> nth=1' },
