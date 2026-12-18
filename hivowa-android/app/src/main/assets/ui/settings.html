@@ -59,6 +59,13 @@
       <button class="row link ripple" id="tplAdd"><span class="ic" data-icon="plus"></span>Добавить шаблон</button>
     </section>
 
+    <section class="card" style="--i:1" id="sort">
+      <h2 data-icon="sort">Сортировка чатов</h2>
+      <p class="hint">Hivo WA показывает список чатов WhatsApp в вашем порядке: правила работают сверху вниз, а внутри одинаковых чатов порядок по времени последнего сообщения. Статусы и метки ставятся в полосе под заголовком чата. В самом списке есть кнопка «Как в WhatsApp», а при поиске всегда показывается обычный список WhatsApp.</p>
+      <label class="row sw"><span><b>Сортировать список чатов</b><small id="sortNote">Включено.</small></span><input type="checkbox" id="sortOn"><i></i></label>
+      <div id="sortRules" role="list" aria-label="Правила сортировки"></div>
+    </section>
+
     <section class="card" style="--i:1" id="night">
       <h2 data-icon="moon">Автоответ в нерабочее время</h2>
       <p class="hint">Если клиент пишет в личный чат в нерабочие часы, а Hivo WA у вас не на экране, ему один раз за ночь уходит ваш готовый текст. Без ИИ и без ключа. Группы и каналы не трогает, первым никому не пишет.</p>
@@ -386,6 +393,7 @@
   <script src="templates.js"></script>
   <script src="inbox.js"></script>
   <script src="night.js"></script>
+  <script src="sort.js"></script>
   <script src="broadcast.js"></script>
 </body>
 </html>

@@ -296,7 +296,7 @@ class Hub(val app: HivoApp) {
     fun guardScript(a: Account) = guardTemplate
         .replace("__FILES_OFF__", if (store.settings.files == FilesMode.OFF) "true" else "false")
         .replace("__MEDIA__", mediaJson(a)) + "\n;" + motionScript + "\n;" + phoneScript + "\n;" +
-        templatesScript.replace("__TPL__", templates.toString()) + "\n;" + labelsScript
+        templatesScript.replace("__TPL__", templates.toString()) + "\n;" + labelsScript.replace("__SORT__", sort.toString())
 
     /** One pane at a time on a phone screen (assets/phone.js); top frame only. */
     private val phoneScript by lazy { asset("phone.js") }
@@ -338,6 +338,30 @@ class Hub(val app: HivoApp) {
             p.web?.evaluateJavascript(js, null)
         }
         return clean
+    }
+
+    // ---------- «Сортировка чатов» (the settings card hivowa/ui/sort.js; labels.js draws the list) ----------
+
+    private val sortFile = android.util.AtomicFile(java.io.File(app.filesDir, "sort.json"))
+    /** {enabled, rules:[{id, on}]}, the same as the Windows app's store.sort. */
+    var sort: JSONObject = normalizeSort(runCatching { JSONObject(String(sortFile.readFully())) }.getOrDefault(JSONObject()))
+        private set
+
+    fun setSort(c: JSONObject): JSONObject {
+        sort = normalizeSort(c)
+        val out = sortFile.startWrite()
+        try {
+            out.write(sort.toString().toByteArray())
+            sortFile.finishWrite(out)
+        } catch (_: Exception) {
+            sortFile.failWrite(out)
+        }
+        val js = "window.__hvSortSet && window.__hvSortSet($sort);"
+        for (p in pages.values) {
+            p.installGuard()
+            p.web?.evaluateJavascript(js, null)
+        }
+        return sort
     }
 
     /** What the guard script reports to WhatsApp for navigator.permissions: «granted», «denied» or «prompt». */
@@ -671,6 +695,24 @@ class Hub(val app: HivoApp) {
     }
 
     companion object {
+        /** pinned: WhatsApp's pinned first; unread; status: Новый → В работе → Ждёт клиента; labels; done to the end. */
+        val SORT_RULES = listOf("pinned" to true, "unread" to true, "status" to true, "labels" to false, "done" to true)
+
+        /** Known rules only, each once, in the user's order; a rule they never saw goes at the end with its default. */
+        fun normalizeSort(c: JSONObject): JSONObject {
+            val known = SORT_RULES.toMap()
+            val rules = JSONArray()
+            val seen = HashSet<String>()
+            val arr = c.optJSONArray("rules")
+            for (i in 0 until (arr?.length() ?: 0)) {
+                val r = arr!!.optJSONObject(i) ?: continue
+                val id = r.optString("id")
+                if (id in known && seen.add(id)) rules.put(JSONObject().put("id", id).put("on", r.optBoolean("on")))
+            }
+            for ((id, on) in SORT_RULES) if (seen.add(id)) rules.put(JSONObject().put("id", id).put("on", on))
+            return JSONObject().put("enabled", c.optBoolean("enabled", true)).put("rules", rules)
+        }
+
         const val TEMPLATES_MAX = 200
         const val TEMPLATE_TEXT_MAX = 4000
         const val CH_MESSAGES = "messages"

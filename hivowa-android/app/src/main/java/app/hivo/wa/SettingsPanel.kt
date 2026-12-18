@@ -180,6 +180,8 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
                     "tpl_get" -> answer(true, hub.templates.toString())
                     "tpl_set" -> answer(true, hub.setTemplates(args.optJSONArray("list") ?: org.json.JSONArray()).toString())
                     "inbox_get" -> hub.inbox.get { answer(true, it.toString()) }
+                    "sort_get" -> answer(true, hub.sort.toString())
+                    "sort_set" -> answer(true, hub.setSort(args.optJSONObject("config") ?: JSONObject()).toString())
                     "px_get" -> answer(true, hub.proxy.view().toString())
                     "px_set" -> {
                         val err = hub.setProxy(args.optString("text"))
