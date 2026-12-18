@@ -127,6 +127,20 @@ function seed(H) {
         const st = await p.evaluate(() => window.__hvBc.state().list.slice(4, 6).map((x) => x.status + ":" + x.acc));
         checks.push(["broadcast step", JSON.stringify(st)]);
         checks.push(["sent (a1)", JSON.stringify(await fr.evaluate(() => window.__sent.slice(-1)))]);
+        // защиты мультиаккаунта: куки страницы раздельные, уведомление другого аккаунта — баннер
+        await p.click("[data-id=a2]");
+        await p.waitForTimeout(1500);
+        const f2 = p.frame({ name: "hv:a2" });
+        await fr.evaluate(() => { document.cookie = "wa_x=one; path=/"; });
+        await f2.evaluate(() => { document.cookie = "wa_x=two; path=/"; });
+        checks.push(["cookies a1|a2|real", [await fr.evaluate(() => document.cookie), await f2.evaluate(() => document.cookie), await p.evaluate(() => document.cookie)].join(" | ")]);
+        await fr.evaluate(() => new Notification("Алексей К.", { body: "А можно в субботу?" }));
+        await p.waitForTimeout(300);
+        await p.screenshot({ path: `${OUT}/25-banner-light.png` });
+        checks.push(["banner", await p.evaluate(() => !document.getElementById("banner").hidden && document.getElementById("banner").textContent)]);
+        await p.click("#banner");
+        await p.waitForTimeout(600);
+        checks.push(["banner → account", await p.evaluate(() => document.querySelector(".tile.on").dataset.id)]);
         checks.push(["detect", JSON.stringify(await p.evaluate(() => ["sk-ant-api03-xyz", "AIzaSyABC123456", "gsk_abcdefgh", "sk-proj-abc12345", "sk-0123456789abcdef0123456789abcdef"].map((k) => window.__hvAi.detect(k)[0])))]);
         checks.push(["parseLoose", JSON.stringify(await p.evaluate(() => [window.__hvAi.parseLoose('Вот: {"reply":"Да","handoff":false}'), window.__hvAi.parseLoose("Просто текст")]))]);
         checks.push(["toWa", await p.evaluate(() => window.__hvBc.toWa(window.__hvBc.render("Привет, **{имя}**! __Скидка__ ~~10~~", "")))]);

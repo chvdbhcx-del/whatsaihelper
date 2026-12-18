@@ -385,7 +385,18 @@
       markLayout();
     });
   }
+  // Экран входа WhatsApp (QR, вход по номеру) шире iPhone: только на нём уменьшаем страницу, чтобы
+  // ничего не обрезалось (как экран входа в Hovi Space).
+  function fitLogin() {
+    var root = document.documentElement;
+    var loggedIn = !!document.getElementById("side") || !!document.getElementById("pane-side");
+    if (loggedIn) { if (root.style.zoom) root.style.zoom = ""; return; }
+    root.style.zoom = "";
+    var w = root.scrollWidth;
+    if (w > window.innerWidth + 2) root.style.zoom = String(Math.max(0.6, (window.innerWidth / w) * 0.97));
+  }
   function start() {
+    setInterval(fitLogin, 700);
     new MutationObserver(queueLayout).observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", queueLayout);
     markLayout();

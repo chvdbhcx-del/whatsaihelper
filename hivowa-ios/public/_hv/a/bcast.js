@@ -261,6 +261,7 @@
     save(); H.renderSheet();
   }
   H.ext.bcast = {
+    flush: function () { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(B)); } catch (e) {} },
     render: renderSheet, click: click, change: change,
     open: function () { importNote = ""; },
     tile: function () { return { icon: ICON, label: "Рассылка", on: live(), warn: B.phase === "paused" && !!B.stop && B.stop !== "Остановлена вами." }; },

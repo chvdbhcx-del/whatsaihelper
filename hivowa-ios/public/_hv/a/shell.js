@@ -44,12 +44,14 @@
   }
   var S = load();
   var saveTimer = 0;
+  function saveNow() {
+    clearTimeout(saveTimer);
+    if (S.journal.length > 300) S.journal.length = 300;
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  }
   function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () {
-      if (S.journal.length > 300) S.journal.length = 300;
-      try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
-    }, 200);
+    saveTimer = setTimeout(saveNow, 200);
   }
   var live = {}; // id → { frame, used, patrol, patrolAt, need }
   // Модули оболочки (ai.js — ИИ-ответы, ночной автоответ, шаблоны; bcast.js — рассылка) регистрируются
@@ -65,6 +67,10 @@
   window.__hvHost = {
     settings: function () { return S.repeat; },
     layout: function (id, d) { chatOpen(id, d && d.chat); },
+    /** Ссылка из WhatsApp: открываем в Safari (или в приложении), а не во фрейме аккаунта. */
+    open: function (id, url) { if (/^(https?:|mailto:|tel:)/i.test(url)) window.open(url, "_blank", "noopener"); },
+    /** Уведомление WhatsApp из аккаунта: баннер сверху, если это не открытый сейчас аккаунт. */
+    notify: function (id, n) { banner(id, n); },
     sort: function () { return EXT.sort && EXT.sort.cfg ? EXT.sort.cfg() : { enabled: false, rules: [] }; },
     templates: function () { return EXT.tpl && EXT.tpl.list ? EXT.tpl.list() : []; },
     onAt: function (id) {
@@ -548,6 +554,45 @@
     } catch (e) {}
   }
 
+  // ---------- баннер о новом сообщении в другом аккаунте (как в Hovi Space) ----------
+  var bannerTimer = 0;
+  function banner(id, n) {
+    var a = acc(id);
+    if (!a || (id === S.active && !document.hidden)) return;
+    var el = $("banner");
+    el.innerHTML = '<span class="av" style="background:' + esc(a.color) + '">' + esc(initials(a.name)) + '</span><div><b>' + esc(n.title || "WhatsApp") + "</b><small>" + esc(a.name) + " · " + esc(String(n.body || "").slice(0, 120)) + "</small></div>";
+    el.dataset.id = id;
+    el.dataset.nid = n.nid || "";
+    el.hidden = false;
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(function () { el.hidden = true; }, 5000);
+  }
+  $("banner").addEventListener("click", function () {
+    var el = $("banner"), id = el.dataset.id, nid = el.dataset.nid;
+    el.hidden = true;
+    if (!acc(id)) return;
+    closeSheet();
+    show(id);
+    if (nid) whenReady(id, function (w) { if (w.__hvNotifClick) w.__hvNotifClick(nid); }, 30000);
+  });
+
+  // ---------- клавиатура: iPhone сдвигает всё приложение вверх и не всегда возвращает ----------
+  if (window.visualViewport) {
+    var vv = window.visualViewport;
+    var fit = function () {
+      var kb = window.innerHeight - vv.height > 120;
+      document.body.classList.toggle("kb", kb);
+      if (!kb && (window.scrollY || document.documentElement.scrollTop)) window.scrollTo(0, 0);
+    };
+    document.addEventListener("focusout", function () { setTimeout(function () { if (!document.body.classList.contains("kb")) window.scrollTo(0, 0); }, 120); });
+    vv.addEventListener("resize", fit);
+    fit();
+  }
+
+  function flushAll() {
+    saveNow();
+    Object.keys(EXT).forEach(function (k) { if (EXT[k].flush) try { EXT[k].flush(); } catch (e) {} });
+  }
   window.__hvShell = {
     S: S, save: save, acc: acc, win: win, wake: wake, live: live, ext: EXT, keeps: keeps, show: show, renderTabs: function () { renderTabs(); },
     awake: function (id) { var l = live[id]; return !!(l && l.frame); },
@@ -560,6 +605,11 @@
   function boot() {
   renderStrip();
   show(S.active);
+  // «Не усыплять» — такие аккаунты загружаются сразу
+  S.accounts.forEach(function (a) { if (a.pinned && a.id !== S.active) wake(a.id); });
+  // iPhone может закрыть приложение в любой момент: сохраняем сразу, не дожидаясь паузы
+  window.addEventListener("pagehide", function () { flushAll(); });
+  document.addEventListener("visibilitychange", function () { if (document.hidden) flushAll(); });
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "visible" && S.active) {
       var w = win(S.active);

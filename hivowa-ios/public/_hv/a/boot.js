@@ -213,10 +213,126 @@
     var beacon = g.navigator.sendBeacon.bind(g.navigator);
     g.navigator.sendBeacon = function (url, data) { return beacon(map(url) || url, data); };
   }
-  // Service Worker один на весь адрес и захватил бы оболочку и все аккаунты: не регистрируем.
+  // Service Worker один на весь адрес и захватил бы оболочку и все аккаунты: не регистрируем,
+  // а если какой-то уже стоит (старый вход), снимаем его.
   if (g.navigator && g.navigator.serviceWorker) {
     try {
       g.navigator.serviceWorker.register = function () { return new Promise(function () {}); };
+      if (isPage && g.navigator.serviceWorker.getRegistrations) {
+        g.navigator.serviceWorker.getRegistrations().then(function (l) { l.forEach(function (r) { r.unregister(); }); }, function () {});
+      }
     } catch (e) {}
   }
+  if (!isPage) return;
+
+  // ---- куки, которые пишет сама страница: свои у каждого аккаунта ----
+  // На один адрес куки общие, поэтому страница видит и пишет их под меткой аккаунта (hv_<id>_имя).
+  // Вход в WhatsApp в куках не хранится (он в IndexedDB, уже отдельной для аккаунта).
+  try {
+    var CK = "hv_" + acc + "_";
+    var cd = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+    Object.defineProperty(document, "cookie", {
+      configurable: true,
+      get: function () {
+        return cd.get.call(document).split(/;\s*/).filter(Boolean).map(function (c) {
+          return c.indexOf(CK) === 0 ? c.slice(CK.length) : /^hv[_=]/.test(c) ? null : c;
+        }).filter(function (c) { return c !== null; }).join("; ");
+      },
+      set: function (v) { cd.set.call(document, CK + String(v).replace(/^\s+/, "")); },
+    });
+  } catch (e) {}
+
+  // ---- ссылки наружу открываются в Safari, а не внутри фрейма аккаунта ----
+  var wo = window.open;
+  window.open = function (u) {
+    try {
+      var h = window.parent.__hvHost;
+      var s = String(u || "");
+      if (h && h.open && s && !/^(about:|javascript:)/i.test(s)) { h.open(acc, new URL(s, location.href).href); return null; }
+    } catch (e) {}
+    return wo.apply(window, arguments);
+  };
+  document.addEventListener("click", function (e) {
+    var a = e.target && e.target.closest && e.target.closest("a[href]");
+    if (!a || e.defaultPrevented) return;
+    var url;
+    try { url = new URL(a.getAttribute("href"), location.href); } catch (x) { return; }
+    var out = url.host !== location.host || a.target === "_blank";
+    if (!out || !/^(https?:|mailto:|tel:)$/.test(url.protocol)) return;
+    try { if (window.parent.__hvHost && window.parent.__hvHost.open) { e.preventDefault(); window.parent.__hvHost.open(acc, url.href); } } catch (x) {}
+  });
+
+  // ---- уведомления WhatsApp → баннер в оболочке и счётчики (как в Hovi Space) ----
+  var recent = {}, order = [], seq = 0;
+  function N(title, opts) {
+    var self = this;
+    this.title = String(title || ""); this.body = String((opts && opts.body) || ""); this.tag = (opts && opts.tag) || ""; this.data = opts && opts.data;
+    this.onclick = this.onclose = this.onerror = this.onshow = null; this._click = [];
+    var nid = "n" + (++seq);
+    recent[nid] = this; order.push(nid);
+    if (order.length > 50) delete recent[order.shift()];
+    try { var h = window.parent.__hvHost; if (h && h.notify) h.notify(acc, { title: this.title, body: this.body, nid: nid }); } catch (e) {}
+    setTimeout(function () { if (typeof self.onshow === "function") self.onshow({ type: "show" }); }, 0);
+  }
+  N.prototype.close = function () {};
+  N.prototype.addEventListener = function (t, f) { if (t === "click" && typeof f === "function") this._click.push(f); };
+  N.prototype.removeEventListener = function (t, f) { if (t === "click") this._click = this._click.filter(function (x) { return x !== f; }); };
+  N.prototype.dispatchEvent = function () { return true; };
+  N.permission = "granted";
+  N.maxActions = 0;
+  N.requestPermission = function (cb) { if (typeof cb === "function") cb("granted"); return Promise.resolve("granted"); };
+  try { Object.defineProperty(window, "Notification", { value: N, configurable: true, writable: true }); } catch (e) {}
+  if (navigator.permissions && navigator.permissions.query) {
+    var pq = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = function (d) {
+      if (d && d.name === "notifications") return Promise.resolve({ state: "granted", name: "notifications", onchange: null, addEventListener: function () {}, removeEventListener: function () {} });
+      return pq(d);
+    };
+  }
+  /** Нажали на баннер в оболочке: как нажатие на уведомление — WhatsApp сам открывает чат. */
+  window.__hvNotifClick = function (nid) {
+    var n = recent[nid];
+    if (!n) return false;
+    var ev = { type: "click", preventDefault: function () {} };
+    try { if (typeof n.onclick === "function") n.onclick.call(n, ev); } catch (e) {}
+    n._click.forEach(function (f) { try { f.call(n, ev); } catch (e) {} });
+    return true;
+  };
+
+  // ---- iPhone: без лупы и меню по долгому нажатию на кнопках, без задержки нажатий и без увеличения в полях ----
+  function iosCss() {
+    if (document.getElementById("hv-ios")) return;
+    var st = document.createElement("style");
+    st.id = "hv-ios";
+    st.textContent = "button,[role=button],a,img,#pane-side [role=listitem],#pane-side [role=row]{-webkit-touch-callout:none}" +
+      "button,[role=button],#pane-side [role=listitem],#pane-side [role=row]{-webkit-user-select:none;user-select:none}" +
+      "html{touch-action:manipulation;-webkit-text-size-adjust:100%}" +
+      "input,textarea,[contenteditable=true]{font-size:max(16px,1em)!important}";
+    (document.head || document.documentElement).appendChild(st);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", iosCss);
+  else iosCss();
+
+  // Долгое нажатие на чате или сообщении = правый клик WhatsApp (его меню: закрепить, архив, ответить…):
+  // Safari на iPhone сам такого события не присылает.
+  var lp = 0, lpX = 0, lpY = 0, lpFired = false;
+  var LP_SEL = '#pane-side [role="listitem"], #pane-side [role="row"], #main [role="row"], #main [data-id]';
+  document.addEventListener("touchstart", function (e) {
+    lpFired = false;
+    var row = e.target.closest && e.target.closest(LP_SEL);
+    if (!row || e.touches.length !== 1) return;
+    var t = e.touches[0];
+    lpX = t.clientX; lpY = t.clientY;
+    clearTimeout(lp);
+    lp = setTimeout(function () {
+      lpFired = true;
+      e.target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: lpX, clientY: lpY, button: 2 }));
+    }, 480);
+  }, { passive: true, capture: true });
+  document.addEventListener("touchmove", function (e) {
+    var t = e.touches[0];
+    if (t && (Math.abs(t.clientX - lpX) > 8 || Math.abs(t.clientY - lpY) > 8)) clearTimeout(lp);
+  }, { passive: true, capture: true });
+  document.addEventListener("touchend", function (e) { clearTimeout(lp); if (lpFired) { e.preventDefault(); lpFired = false; } }, { capture: true });
+  document.addEventListener("touchcancel", function () { clearTimeout(lp); }, { capture: true });
 })();

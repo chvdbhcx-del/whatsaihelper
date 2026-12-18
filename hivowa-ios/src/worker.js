@@ -98,6 +98,9 @@ async function relay(request, url) {
   }
 }
 
+const NO_SW = "self.addEventListener('install',()=>self.skipWaiting());" +
+  "self.addEventListener('activate',e=>e.waitUntil(self.registration.unregister()));";
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -115,6 +118,11 @@ export default {
       if (url.pathname !== "/") return Response.redirect(`${url.origin}/`, 302);
       const shell = await env.ASSETS.fetch(new URL("/_hv/a/shell.html", url.origin));
       return new Response(shell.body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+    }
+    // Service Worker WhatsApp захватил бы весь адрес (оболочку и все аккаунты): вместо него — тот,
+    // что сразу удаляет себя (как в Hovi Space).
+    if (request.headers.get("sec-fetch-dest") === "serviceworker") {
+      return new Response(NO_SW, { headers: { "content-type": "text/javascript", "cache-control": "no-store" } });
     }
     return proxy(request, env, url);
   },

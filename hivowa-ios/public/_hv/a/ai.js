@@ -668,6 +668,7 @@
 
   // ---------- регистрация в оболочке ----------
   H.ext.ai = {
+    flush: function () { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(A)); } catch (e) {} },
     render: renderAi, click: aiClick, change: aiChange, input: aiInput,
     open: function () { testNote = null; keyDraft = null; },
     tile: function () {
