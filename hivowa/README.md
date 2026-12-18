@@ -4,8 +4,8 @@
 Из линейки Hivo: тот же подход, что у Hivogram (Tauri 2, WebView2), та же полоса аккаунтов, сон
 неактивных аккаунтов и облачные обновления.
 
-Скачать: [последний выпуск](https://github.com/chvdbhcx-del/maxpatcher/releases/latest), файл
-`HivoWA-<версия>-windows-x64-setup.exe` (на той же странице лежит и [версия для Android](../hivomax-android/)). Установка — для текущего пользователя, без прав администратора.
+Скачать: [выпуски Hivo WA](https://github.com/chvdbhcx-del/whatsaihelper/releases?q=hivowa-v&expanded=true), файл
+`HivoWA-<версия>-windows-x64-setup.exe` (на той же странице лежит и [версия для Android](../hivowa-android/)). Установка — для текущего пользователя, без прав администратора.
 Установщик не подписан: если SmartScreen предупредит, нажмите **Подробнее → Выполнить в любом случае**.
 
 ![Hivo WA: аккаунты слева, открыт «Работа»](docs/screens/main.png)
