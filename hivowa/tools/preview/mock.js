@@ -92,6 +92,12 @@ var AI_MODELS = {
     broadcast_open: () => { Object.assign(H().state, { panel_open: true, panel_broadcast: true, panel_ai: false, panel_repeat: false }); },
     ai_open: () => { Object.assign(H().state, { panel_open: true, panel_broadcast: false, panel_ai: true, panel_repeat: false }); },
     repeat_open: () => { Object.assign(H().state, { panel_open: true, panel_broadcast: false, panel_ai: false, panel_repeat: true }); },
+    tpl_get: () => structuredClone(H().tpl || (H().tpl = [
+      { title: 'доставка', text: '{имя|Здравствуйте}, доставка по городу — 300 ₽, бесплатно от 5000 ₽. Самовывоз: ул. Садовая, 12.' },
+      { title: 'реквизиты', text: 'Реквизиты для оплаты: ИП Соколова А. В., ИНН 7700000000, р/с 40802810000000000000.' },
+      { title: 'часы', text: 'Мы работаем пн–сб с 9:00 до 20:00, в воскресенье выходной.' },
+    ])),
+    tpl_set: ({ list }) => { H().tpl = structuredClone(list); return structuredClone(list); },
     rp_get: () => structuredClone(H().rp),
     rp_set: ({ config }) => { const r = H().rp; r.config = { ...config, accounts: r.config.accounts }; rpSync(); return structuredClone(r); },
     rp_account: ({ id, on }) => { const r = H().rp; r.config.accounts = on ? [...new Set([...r.config.accounts, id])] : r.config.accounts.filter((x) => x !== id); rpSync(); },

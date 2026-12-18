@@ -40,6 +40,19 @@
       <button class="row ai-go ripple" id="aiGo"><span class="ai-go-ic" data-icon="bot"></span><span><b>ИИ-автоответчик</b><small id="aiGoNote">Выключен</small></span><span class="ai-go-open">Открыть</span></button>
     </section>
 
+    <section class="card" style="--i:1" id="tpl">
+      <h2 data-icon="doc">Шаблоны ответов</h2>
+      <p class="hint">Готовые ответы для всех аккаунтов. В чате WhatsApp наберите <b>/</b> в начале поля ввода, выберите шаблон стрелками или мышью и нажмите Enter. <b>{имя}</b> заменится именем собеседника, <b>{дата}</b> и <b>{время}</b> — сегодняшней датой и временем.</p>
+      <div id="tplList" role="list" aria-label="Шаблоны"></div>
+      <p class="empty" id="tplNone">Шаблонов пока нет.</p>
+      <div class="tpl-form" id="tplForm" hidden>
+        <label class="ai-field"><span>Название</span><input type="text" class="net-field ai-plain" id="tplTitle" maxlength="80" placeholder="Доставка"></label>
+        <label class="ai-field"><span>Текст</span><textarea id="tplText" rows="3" maxlength="4000" placeholder="{имя|Здравствуйте}, доставка по городу — 300 ₽, бесплатно от 5000 ₽."></textarea></label>
+        <div class="net-line"><button class="btn ripple" id="tplSave">Сохранить</button><button class="btn ghost ripple" id="tplCancel">Отмена</button></div>
+      </div>
+      <button class="row link ripple" id="tplAdd"><span class="ic" data-icon="plus"></span>Добавить шаблон</button>
+    </section>
+
     <section class="card" style="--i:1" id="night">
       <h2 data-icon="moon">Автоответ в нерабочее время</h2>
       <p class="hint">Если клиент пишет в личный чат в нерабочие часы, а вас нет в Hivo WA, ему один раз за ночь уходит ваш готовый текст. Без ИИ и без ключа. Группы и каналы не трогает, первым никому не пишет.</p>
@@ -355,6 +368,7 @@
   <script src="net.js"></script>
   <script src="autoreply.js"></script>
   <script src="repeat.js"></script>
+  <script src="templates.js"></script>
   <script src="night.js"></script>
 </body>
 </html>

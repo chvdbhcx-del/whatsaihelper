@@ -77,7 +77,11 @@ const ASK_HEIGHT: f64 = 184.0;
 #[cfg_attr(not(windows), allow(dead_code))]
 const MAX_ORIGINS: &[&str] = &["https://web.whatsapp.com"];
 /// Entry / exit animations for the WhatsApp page (shared with the Android app).
-const MOTION_SCRIPT: &str = include_str!("../ui/motion.js");
+/// «/» templates in the message field (src/templates.js), the list put in at start.
+const TEMPLATES_SCRIPT: &str = include_str!("templates.js");
+/// Most templates kept, and the longest text.
+const TEMPLATES_MAX: usize = 200;
+const TEMPLATE_TEXT_MAX: usize = 4000;
 const RAIL_WIDTH: f64 = 72.0;
 const ACCOUNT_PREFIX: &str = "acc-";
 const MAX_ACCOUNTS: usize = 30;
@@ -175,6 +179,67 @@ struct Store {
     /// follow it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     net: Option<Net>,
+    /// Шаблоны ответов: «/» in the message field of any account.
+    #[serde(default)]
+    templates: Vec<Template>,
+}
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+struct Template {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    text: String,
+}
+
+fn templates_script<R: Runtime>(app: &AppHandle<R>) -> String {
+    let list = app.state::<State>().store.lock().unwrap().templates.clone();
+    TEMPLATES_SCRIPT.replace(
+        "__TPL__",
+        &serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()),
+    )
+}
+
+#[tauri::command(async)]
+fn tpl_get<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<Vec<Template>, String> {
+    from_ui(&webview)?;
+    Ok(app.state::<State>().store.lock().unwrap().templates.clone())
+}
+
+/// Saves the templates and hands them to every loaded account page at once.
+#[tauri::command(async)]
+fn tpl_set<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    list: Vec<Template>,
+) -> Result<Vec<Template>, String> {
+    from_ui(&webview)?;
+    let list: Vec<Template> = list
+        .into_iter()
+        .map(|t| Template {
+            title: t.title.trim().chars().take(80).collect(),
+            text: t.text.trim().chars().take(TEMPLATE_TEXT_MAX).collect(),
+        })
+        .filter(|t| !t.text.is_empty())
+        .take(TEMPLATES_MAX)
+        .collect();
+    let ids: Vec<String> = {
+        let state = app.state::<State>();
+        let mut store = state.store.lock().unwrap();
+        store.templates = list.clone();
+        save_store(&app, &store);
+        store.accounts.iter().map(|a| a.id.clone()).collect()
+    };
+    let js = format!(
+        "window.__hvTplSet && window.__hvTplSet({});",
+        serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+    );
+    for id in ids {
+        if let Some(w) = app.get_webview(&label_of(&id)) {
+            let _ = w.eval(&js);
+        }
+    }
+    Ok(list)
 }
 
 /// What only lives while the app runs.
@@ -1091,8 +1156,8 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
     let media = account_media(app, id);
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         .initialization_script_for_all_frames(guard::init_script(settings.files, &media))
-        // Smooth transitions for what WhatsApp shows without one (ui/motion.js); top frame only.
-        .initialization_script(MOTION_SCRIPT)
+        // «/» templates in the message field (src/templates.js); top frame only.
+        .initialization_script(templates_script(app))
         .initialization_script_for_all_frames(if proxied { NO_WEBTRANSPORT } else { "" })
         .on_permission_request(|webview, kind| permission(&webview, kind))
         .on_download(|webview, event| match event {
@@ -3073,6 +3138,8 @@ pub fn main() {
             rp_set,
             rp_account,
             rp_chat,
+            tpl_get,
+            tpl_set,
             settings_set,
             check_sleeping_now,
             downloads_open,
@@ -3235,6 +3302,7 @@ mod tests {
             },
             media_v: 1,
             net: None,
+            templates: vec![],
         };
         let mut l = HashMap::new();
         l.insert("a".to_string(), live(false, 5000, now));
