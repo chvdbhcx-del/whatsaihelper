@@ -9,4 +9,6 @@
     <color name="sep">#478696A0</color>
     <color name="accent">#00A884</color>
     <color name="badge_muted">#8696A0</color>
+    <!-- Hivo family honey (brand-honey in Hivogram design tokens) -->
+    <color name="honey">#E0861A</color>
 </resources>
