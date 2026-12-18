@@ -3,7 +3,7 @@
 //! in this app, slowly and with limits.
 //!
 //! How a message is sent: the account's own WhatsApp page does what a person does by hand
-//! (broadcast.js): types the number into the chat search, presses «Найти по номеру» (web WhatsApp opens
+//! (broadcast.js): opens web.whatsapp.com/send?phone=<номер> (WhatsApp opens
 //! the chat with that person; nothing is added to contacts), puts the text into the message field
 //! as a normal new message and presses send. Results come back through the page title, because
 //! the WhatsApp pages have no IPC.
@@ -724,10 +724,10 @@ fn outcome(res: &StepResult) -> Outcome {
         "logged_out" => Outcome::AccountOff("аккаунт не вошёл в WhatsApp".into()),
         "no_page" => Outcome::AccountOff("страница аккаунта не загрузилась".into()),
         "no_search" => Outcome::AccountOff(format!(
-            "на странице WhatsApp не нашлось поле поиска чатов (страница не загрузилась, нет связи через прокси или WhatsApp изменил вид){}",
+            "страница WhatsApp не загрузилась (нет связи через прокси или WhatsApp изменил вид){}",
             quote(&res.text)
         )),
-        "no_button" => Outcome::Failed("WhatsApp не предложил «Найти по номеру»".into()),
+        "no_button" => Outcome::Failed("WhatsApp не открыл чат по номеру".into()),
         "chat_not_opened" => Outcome::Failed(format!("чат не открылся{}", quote(&res.text))),
         "no_composer" => {
             Outcome::Failed("в чате нет поля ввода (человек, вероятно, запретил писать ему)".into())
@@ -747,7 +747,9 @@ fn outcome(res: &StepResult) -> Outcome {
             "WhatsApp не принял фото или документ{}",
             quote(&res.text)
         )),
-        "upload_timeout" => Outcome::Failed("фото или документ не успели загрузиться в WhatsApp".into()),
+        "upload_timeout" => {
+            Outcome::Failed("фото или документ не успели загрузиться в WhatsApp".into())
+        }
         "timeout" => Outcome::Unknown("нет ответа от страницы, проверьте чат вручную".into()),
         other => {
             if matches!(res.phase.as_str(), "sent" | "settle") {
