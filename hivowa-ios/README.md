@@ -64,10 +64,11 @@ iPhone, с теми же модулями, что в Windows-версии (`hivo
 
 1. В Cloudflare: **My Profile → API Tokens → Create Token → шаблон «Edit Cloudflare Workers»**.
    Скопируйте токен. Account ID — на главной странице Workers & Pages справа.
-2. В GitHub: **Settings → Secrets and variables → Actions → New repository secret**, три секрета:
+2. В GitHub: **Settings → Secrets and variables → Actions → New repository secret**, два секрета:
    - `CLOUDFLARE_API_TOKEN` — токен из шага 1;
-   - `CLOUDFLARE_ACCOUNT_ID` — Account ID;
-   - `HIVOWA_APP_PASSWORD` — пароль, которым будете входить в Hivo WA.
+   - `CLOUDFLARE_ACCOUNT_ID` — Account ID.
+   Пароля для входа нет: Hivo WA открывается по адресу сразу. Если захотите пароль, задайте его
+   в Cloudflare: `npx wrangler secret put APP_PASSWORD` (или Worker → Settings → Variables and Secrets).
 3. **Actions → «Hivo WA iPhone: выложить на Cloudflare» → Run workflow**.
 4. Адрес будет вида `https://hivowa.<ваш-поддомен>.workers.dev` (виден в Cloudflare и в журнале запуска).
 
@@ -77,13 +78,12 @@ iPhone, с теми же модулями, что в Windows-версии (`hivo
 cd hivowa-ios
 npm install
 npx wrangler login
-npx wrangler secret put APP_PASSWORD
 npx wrangler deploy
 ```
 
 ## На iPhone
 
-1. Откройте адрес в Safari, введите пароль.
+1. Откройте адрес в Safari (если задан пароль, введите его).
 2. «Поделиться» → «На экран „Домой“». Дальше открывайте Hivo WA с иконки.
 3. «Добавить первый аккаунт», название и цвет. Вход в WhatsApp: на странице входа выберите **«Войти по номеру телефона»**, введите номер и
    введите показанный код на телефоне с этим WhatsApp: **Настройки → Связанные устройства →
