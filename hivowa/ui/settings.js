@@ -613,6 +613,7 @@ async function runIntent(intent, solo) {
   let stay = false;
   if (intent.startsWith('remove:')) await askRemove(intent.slice(7));
   else if (intent === 'install') stay = await installNow();
+  else if (intent === 'switch') { await window.hvSwitcher(solo); return; }
   else if (intent === 'add') { stay = true; if (window.hvOpenAdd) window.hvOpenAdd(); else window.hvAddPending = true; }
   else if (intent.startsWith('notice:') || intent.startsWith('error:')) {
     const err = intent.startsWith('error:');

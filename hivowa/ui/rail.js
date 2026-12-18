@@ -358,3 +358,8 @@ invoke('state_get').then((s) => {
   render();
   if (!snap.accounts.length) invoke('account_add');
 });
+
+// Ctrl+K in the rail: the account finder opens in the panel (the rail is too narrow for it)
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') { e.preventDefault(); invoke('panel_open', { intent: 'switch' }); }
+}, true);

@@ -2,7 +2,7 @@
 // Windows notifications count only private chats, not groups, communities or channels. WhatsApp's
 // own page is not changed: its title «(N) WhatsApp» (which Hivo WA reads for the counter) gets the
 // number of private chats with unread messages, and notifications of group chats are not shown.
-// Injected into every account page at start (main.rs); __PERSONAL__ is this account's setting,
+// Injected into every account page at start (main.rs) with this account's setting;
 // window.__hvPersonalSet(on) changes it at once.
 (() => {
   if (window.top !== window || window.__hvPersonalOn !== undefined) return;
