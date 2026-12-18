@@ -37,6 +37,7 @@ mod media;
 mod net;
 mod night;
 mod pool;
+mod remind;
 mod repeat;
 mod update;
 mod wg;
@@ -205,6 +206,9 @@ struct Store {
     /// working copy in the page): for the backup file, and to give a fresh profile its data back.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     meta: BTreeMap<String, serde_json::Value>,
+    /// Напоминания по чату already shown (remind.rs): "<account>|<chat>|<at>" → when
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    told: BTreeMap<String, u64>,
 }
 
 /// The chat list's order: rules applied top to bottom, then the time of the last message.
@@ -1890,6 +1894,45 @@ fn on_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) {
     }
     if previous != Some(n) || checking {
         notify_changed(app);
+    }
+}
+
+/// Напоминания по чату: a due reminder of any account becomes a notification, once (remind.rs).
+fn remind_tick<R: Runtime>(app: &AppHandle<R>) {
+    let now = now_secs() * 1000;
+    let shown: Vec<(String, String)> = {
+        let state = app.state::<State>();
+        let mut store = state.store.lock().unwrap();
+        let due = remind::due(&store.meta, &store.told, now);
+        if due.is_empty() {
+            return;
+        }
+        let mut shown = Vec::new();
+        for d in due {
+            let account = store
+                .accounts
+                .iter()
+                .find(|a| a.id == d.account)
+                .map(|a| a.name.clone())
+                .unwrap_or_default();
+            let title = format!(
+                "Напоминание · {}",
+                if d.chat.is_empty() { &account } else { &d.chat }
+            );
+            let body = if d.text.is_empty() {
+                format!("Пора вернуться к чату ({account})")
+            } else {
+                format!("{} ({account})", d.text)
+            };
+            store.told.insert(d.key, now);
+            shown.push((title, body));
+        }
+        remind::prune(&mut store.told, now);
+        save_store(app, &store);
+        shown
+    };
+    for (title, body) in shown {
+        let _ = app.notification().builder().title(title).body(body).show();
     }
 }
 
@@ -3846,6 +3889,37 @@ fn bc_import<R: Runtime>(
     broadcast::import(&app, &text)
 }
 
+/// «Из своих чатов»: the labels and statuses that have numbered chats, with their count.
+#[tauri::command(async)]
+fn bc_chat_filters<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+) -> Result<Vec<(String, usize)>, String> {
+    from_ui(&webview)?;
+    let state = app.state::<State>();
+    let store = state.store.lock().unwrap();
+    Ok(broadcast::chat_filters(&store.meta))
+}
+
+/// «Из своих чатов»: adds the people of the chats with this label or status to the list.
+#[tauri::command(async)]
+fn bc_from_chats<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    filter: String,
+) -> Result<broadcast::Imported, String> {
+    from_ui(&webview)?;
+    let text = {
+        let state = app.state::<State>();
+        let store = state.store.lock().unwrap();
+        broadcast::from_chats(&store.meta, &filter)
+    };
+    if text.is_empty() {
+        return Err("В чатах с такой меткой или статусом нет номеров".into());
+    }
+    broadcast::import(&app, &text)
+}
+
 #[tauri::command(async)]
 fn bc_configure<R: Runtime>(
     webview: Webview<R>,
@@ -4150,6 +4224,7 @@ pub fn main() {
             std::thread::spawn(move || loop {
                 std::thread::sleep(Duration::from_secs(10));
                 sleep_tick(&h, false);
+                remind_tick(&h);
             });
 
             // «Пул VPN и прокси»: exits change when due, checked once a minute.
@@ -4228,6 +4303,8 @@ pub fn main() {
             privacy_open,
             bc_get,
             bc_import,
+            bc_chat_filters,
+            bc_from_chats,
             bc_configure,
             bc_clear,
             bc_start,
@@ -4483,6 +4560,7 @@ mod tests {
             templates: vec![],
             sort: SortConfig::default(),
             meta: BTreeMap::new(),
+            told: BTreeMap::new(),
         };
         let mut l = HashMap::new();
         l.insert("a".to_string(), live(false, 5000, now));
