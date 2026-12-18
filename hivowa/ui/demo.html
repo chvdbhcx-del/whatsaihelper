@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Демо</title>
+<style>
+  /* WhatsApp Web palette (light / dark) */
+  :root { --bg:#fff; --side:#fff; --hdr:#f0f2f5; --fg:#111b21; --mut:#667781; --line:#e9edef; --sel:#f0f2f5; --me:#d9fdd3; --chatbg:#efeae2; --acc:#25d366; --accfg:#fff; --green:#008069; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111b21; --side:#111b21; --hdr:#202c33; --fg:#e9edef; --mut:#8696a0; --line:#222d34; --sel:#2a3942; --me:#005c4b; --chatbg:#0b141a; --acc:#00a884; --accfg:#111b21; --green:#00a884; } }
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; display:flex; font:14px/1.35 "Segoe UI", Roboto, system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  aside { width:330px; flex:none; background:var(--side); border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  .search { margin:8px 12px 10px; padding:9px 14px; border-radius:8px; background:var(--sel); color:var(--mut); }
+  .side-h { height:59px; display:flex; align-items:center; padding:0 16px; font-size:22px; font-weight:700; color:var(--fg); }
+  @media (prefers-color-scheme: light) { .side-h { color:var(--green); } }
+  .chat { display:flex; gap:12px; padding:10px 14px; margin:0 8px; border-radius:10px; cursor:default; }
+  .chat.on { background:var(--sel); }
+  .av { flex:none; width:49px; height:49px; border-radius:50%; display:grid; place-items:center; color:#fff; font-weight:600; }
+  .mid { flex:1; min-width:0; }
+  .row { display:flex; justify-content:space-between; gap:8px; }
+  .nm { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tm { color:var(--mut); font-size:12px; flex:none; }
+  .msg { color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cnt { flex:none; min-width:20px; padding:0 6px; height:20px; border-radius:10px; background:var(--acc); color:var(--accfg); font-weight:600; font-size:12px; line-height:20px; text-align:center; }
+  main { flex:1; display:flex; flex-direction:column; background:var(--chatbg); }
+  header { height:59px; flex:none; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--hdr); border-left:1px solid var(--line); }
+  header .av { width:40px; height:40px; }
+  header small { display:block; color:var(--mut); font-size:12px; }
+  .msgs { flex:1; padding:20px 7%; display:flex; flex-direction:column; justify-content:flex-end; gap:4px; }
+  .b { max-width:62%; padding:6px 9px 6px; border-radius:7.5px; background:var(--side); box-shadow:0 1px .5px rgba(11,20,26,.13); }
+  @media (prefers-color-scheme: dark) { .b { background:#202c33; } }
+  .b.me { align-self:flex-end; background:var(--me); }
+  .b i { display:block; text-align:right; font-style:normal; font-size:11px; color:var(--mut); }
+  footer { flex:none; padding:10px 16px; background:var(--hdr); color:var(--mut); }
+  /* interactive demo: the same class names as web.whatsapp.com, so motion.js animates it like WhatsApp */
+  .msgs { overflow:hidden; }
+  .messageWrapper { display:flex; }
+  .messageWrapper--out { justify-content:flex-end; }
+  .messageWrapper .b { cursor:default; }
+  .sticker { font-size:64px; line-height:1; padding:4px; }
+  .chat:hover:not(.on) { background:color-mix(in srgb, var(--sel) 60%, transparent); }
+  footer { display:flex; align-items:center; gap:8px; padding:5px 16px; }
+  footer #input { background:var(--bg); border-radius:8px; padding:9px 12px !important; }
+  @media (prefers-color-scheme: dark) { footer #input { background:#2a3942; } }
+  footer #input { flex:1; border:0; outline:0; background:none; color:var(--fg); font:inherit; padding:6px 0; white-space:pre-wrap; }
+  footer #input:empty::before { content:attr(aria-label); color:var(--mut); }
+  footer button { border:0; background:none; font-size:20px; width:34px; height:34px; border-radius:50%; cursor:pointer; color:var(--mut); }
+  footer button:hover { background:var(--sel); }
+  .actionsMenu { position:fixed; z-index:10; min-width:190px; padding:6px; border-radius:14px; background:var(--side); box-shadow:0 8px 30px rgba(0,0,0,.22); }
+  .actionsMenuItem { display:block; width:100%; text-align:left; border:0; background:none; color:var(--fg); font:inherit; padding:8px 12px; border-radius:9px; cursor:pointer; }
+  .actionsMenuItem:hover { background:var(--sel); }
+  .actionsMenuItem--danger { color:#e53935; }
+  .emojisMenu { position:fixed; z-index:10; right:9%; bottom:70px; display:grid; grid-template-columns:repeat(6, 40px); gap:2px; padding:8px; border-radius:16px; background:var(--side); box-shadow:0 8px 30px rgba(0,0,0,.22); }
+  .emojisMenu button { border:0; background:none; font-size:24px; height:40px; border-radius:10px; cursor:pointer; }
+  .emojisMenu button:hover { background:var(--sel); }
+  .backdrop { position:fixed; inset:0; z-index:20; background:rgba(0,0,0,.4); display:grid; place-items:center; }
+  .modal { width:340px; padding:20px 22px 14px; border-radius:18px; background:var(--side); }
+  .modal b { display:block; font-size:16px; margin-bottom:6px; }
+  .modal p { margin:0 0 14px; color:var(--mut); }
+  .modalActions { display:flex; justify-content:flex-end; gap:6px; }
+  .modalActions button { border:0; border-radius:10px; padding:8px 14px; font:inherit; font-weight:600; cursor:pointer; background:var(--sel); color:var(--fg); }
+  .modalActions .actionsMenuItem--danger { background:#e53935; color:#fff; }
+  .messageWrapper--selection .b { outline:2px solid var(--acc); }
+  .selection { background:color-mix(in srgb, var(--acc) 14%, transparent); border-radius:12px; }
+  /* Hivo WA: auto-repeat strip above the composer (src/repeat.js draws it in web.whatsapp.com) */
+  .hv-rp { flex:none; display:flex; align-items:center; gap:10px; padding:7px 16px; background:var(--hdr); border-top:1px solid var(--line); font-size:13px; color:var(--mut); }
+  .hv-rp svg { flex:none; width:18px; height:18px; fill:none; stroke:var(--green); stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .hv-rp span { flex:1; min-width:0; }
+  .hv-rp b { color:var(--fg); font-weight:500; }
+  .hv-rp button { flex:none; border:0; background:none; font:inherit; font-weight:500; color:var(--green); padding:5px 10px; border-radius:16px; cursor:pointer; }
+  .hv-rp button:hover { background:var(--sel); }
+  .hv-rp button.q { color:var(--mut); }
+  .b .rp-tag { display:inline-block; float:none; font-size:11px; color:var(--mut); margin-right:4px; }
+  .demo { position:fixed; left:12px; bottom:12px; right:auto; top:auto; padding:3px 9px; border-radius:8px; background:rgba(0,0,0,.55); color:#fff; font-size:11px; }
+</style>
+</head>
+<body>
+<aside><div class="side-h">Чаты</div><div class="search">Поиск или новый чат</div><div id="list"></div></aside>
+<main>
+  <header id="head"></header>
+  <div class="msgs" id="msgs"></div>
+  <footer><div id="input" contenteditable="true" role="textbox" aria-label="Сообщение"></div><button id="emoji" title="Эмодзи и стикеры" aria-label="Эмодзи и стикеры">🙂</button><button id="send" title="Отправить" aria-label="Отправить">➤</button></footer>
+</main>
+<div class="demo">демо-данные</div>
+<script>window.__hvMotionDemo = true;</script>
+<script src="motion.js"></script>
+<script src="demo.js"></script>
+</body>
+</html>

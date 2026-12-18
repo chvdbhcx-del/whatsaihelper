@@ -1,0 +1,25 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Hivo WA preview</title>
+<style>html,body{margin:0;height:100%;overflow:hidden}body{display:flex;background:#000}
+#rail{width:72px;border:0;flex:none;height:100%}#pane{flex:1;border:0;height:100%}
+#ask{position:fixed;top:12px;right:12px;width:min(400px,calc(100% - 96px));height:184px;border:0;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.28)}</style></head>
+<body><iframe id="rail" src="/ui/index.html"></iframe><iframe id="pane"></iframe><iframe id="ask" hidden></iframe>
+<script>
+// Window shell = what main.rs does natively: rail webview at x=0..72, account webview or settings panel to the right.
+const pane = document.getElementById('pane');
+function sync(s) {
+  const want = s.panel_open ? '/ui/settings.html' : s.active ? '/ui/demo.html#' + s.active : 'about:blank';
+  if (pane.dataset.src !== want) {
+    pane.dataset.src = want;
+    // an intent from the rail (remove / install / message) rides on the panel's URL, as in main.rs
+    const i = window.__HV.intent; window.__HV.intent = null;
+    pane.src = i && s.panel_open ? want + '#intent=' + encodeURIComponent(i) : want;
+  }
+  document.title = (() => { const n = s.accounts.reduce((t, a) => t + a.unread, 0); return n ? `(${n}) Hivo WA` : 'Hivo WA'; })();
+}
+window.__HV.onchange = sync; sync(window.__HV.state);
+// the microphone / camera prompt: main.rs builds the `ask` webview while prompts are open
+const ask = document.getElementById('ask');
+function syncAsk() { const on = window.__HV.asks.length > 0; if (on && ask.hidden) { ask.hidden = false; ask.src = '/ui/ask.html'; } else if (!on) { ask.hidden = true; ask.removeAttribute('src'); } }
+window.__HV.listeners.push({ ev: 'asks', cb: syncAsk }); syncAsk();
+</script></body></html>

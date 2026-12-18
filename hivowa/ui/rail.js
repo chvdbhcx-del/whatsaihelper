@@ -1,0 +1,340 @@
+// Account rail (Web A folders sidebar look, as in Hivogram). Talks to the app only via IPC;
+// the WhatsApp pages themselves are native webviews to the right of it.
+const { invoke } = window.__TAURI__.core;
+const { listen, emit } = window.__TAURI__.event;
+
+const list = document.getElementById('list');
+const pill = document.getElementById('pill');
+const upd = document.getElementById('update');
+const settingsBtn = document.getElementById('settings');
+const bcastBtn = document.getElementById('bcast');
+const aiBtn = document.getElementById('aiBtn');
+const rpBtn = document.getElementById('rpBtn');
+let snap = { accounts: [], active: null, panel_open: false };
+let dragId = null;
+let pendingReveal = null; // id of a tile moved with Alt+↑/↓: scroll it into view on the next render
+
+document.querySelector('#add .f-icon').innerHTML = hvIcon('plus');
+upd.querySelector('.f-icon').innerHTML = hvIcon('up');
+settingsBtn.querySelector('.f-icon').innerHTML = hvIcon('gear');
+bcastBtn.querySelector('.f-icon').innerHTML = hvIcon('send');
+aiBtn.querySelector('.f-icon').innerHTML = hvIcon('bot');
+rpBtn.querySelector('.f-icon').innerHTML = hvIcon('repeat');
+document.querySelectorAll('.ripple').forEach(hvRipple);
+
+function fmtTime(sec) {
+  if (!sec) return '';
+  const d = new Date(sec * 1000);
+  return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+}
+
+function tile(a) {
+  const b = document.createElement('button');
+  b.className = 'folder acct ripple';
+  b.setAttribute('role', 'tab');
+  b.dataset.id = a.id;
+  b.draggable = true;
+  const av = document.createElement('span');
+  av.className = 'avatar';
+  av.setAttribute('aria-hidden', 'true');
+  av.style.setProperty('--c', a.color);
+  av.textContent = hvInitials(a.name);
+  av.dataset.len = [...av.textContent].length;
+  const icon = document.createElement('span');
+  icon.className = 'f-icon';
+  icon.append(av);
+  const title = document.createElement('span');
+  title.className = 'f-title';
+  title.setAttribute('aria-hidden', 'true');
+  title.textContent = a.name;
+  b.append(icon, title);
+  hvRipple(b);
+  b.addEventListener('click', () => invoke('account_select', { id: b.dataset.id }));
+  b.addEventListener('contextmenu', (e) => { e.preventDefault(); invoke('account_menu', { id: b.dataset.id }); });
+  b.addEventListener('dragstart', (e) => { dragId = b.dataset.id; b.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+  b.addEventListener('dragend', () => { dragId = null; b.classList.remove('dragging'); clearOver(); });
+  b.addEventListener('dragover', (e) => {
+    if (!dragId || dragId === b.dataset.id) return;
+    e.preventDefault();
+    clearOver();
+    const r = b.getBoundingClientRect();
+    b.classList.add(e.clientY > r.top + r.height / 2 ? 'over-after' : 'over');
+  });
+  b.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (!dragId) return;
+    const ids = snap.accounts.map((x) => x.id).filter((x) => x !== dragId);
+    let to = ids.indexOf(b.dataset.id);
+    if (b.classList.contains('over-after')) to += 1;
+    clearOver();
+    invoke('account_move', { id: dragId, to });
+  });
+  return b;
+}
+
+function clearOver() { list.querySelectorAll('.over, .over-after').forEach((x) => x.classList.remove('over', 'over-after')); }
+
+const unreadWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'непрочитанное' : 'непрочитанных');
+
+function update(b, a, i) {
+  b.classList.toggle('active', a.id === snap.active && !snap.panel_open);
+  b.classList.toggle('asleep', a.asleep && !a.checking);
+  b.classList.toggle('checking', a.checking);
+  b.querySelector('.avatar').style.setProperty('--c', a.color);
+  const ini = hvInitials(a.name);
+  b.querySelector('.avatar').firstChild.nodeValue = ini;
+  b.querySelector('.avatar').dataset.len = [...ini].length;
+  b.querySelector('.f-title').textContent = a.name;
+  const state = a.checking ? 'Проверяется…' : a.asleep ? `Спит${a.checked_at ? ' · проверено в ' + fmtTime(a.checked_at) : ''}` : '';
+  b.title = [a.name, a.unread ? `${a.unread} ${unreadWord(a.unread)}` : '', state, a.ai ? `Автоответчик: ${a.ai.note}` : a.keep_awake && snap.settings?.sleep ? 'Не усыплять' : '', a.net_now && a.net_now.kind === 'proxy' ? `Прокси: ${a.net_now.label}` : a.net_now && a.net_now.kind === 'wg' ? `WireGuard: ${a.net_now.label}` : '', 'Правый клик — меню · порядок: перетаскивание или Alt+↑/↓'].filter(Boolean).join('\n');
+  b.setAttribute('aria-selected', String(b.classList.contains('active')));
+  b.setAttribute('aria-posinset', String(i + 1));
+  b.setAttribute('aria-setsize', String(snap.accounts.length));
+  b.setAttribute('aria-label', [a.name, a.unread ? `${a.unread} ${unreadWord(a.unread)}` : '', a.checking ? 'проверяется' : a.asleep ? 'спит' : '', a.ai ? (a.ai.paused ? 'автоответчик на паузе' : 'автоответчик включён') : a.keep_awake && snap.settings?.sleep ? 'не усыплять' : ''].filter(Boolean).join(', '));
+  const icon = b.querySelector('.f-icon');
+  let badge = icon.querySelector('.badge:not(.leaving)');
+  if (a.unread) {
+    if (!badge) { badge = document.createElement('span'); badge.className = 'badge'; badge.setAttribute('aria-hidden', 'true'); icon.append(badge); }
+    const text = a.unread > 99 ? '99+' : String(a.unread);
+    // a changed count bumps once, so new messages are noticed without a full re-pop
+    if (badge.textContent && badge.textContent !== text && !hvReduced()) {
+      badge.animate([{ scale: '1' }, { scale: '1.22' }, { scale: '1' }], { duration: 260, easing: 'cubic-bezier(0.25, 1, 0.5, 1)' });
+    }
+    badge.classList.toggle('wide', a.unread > 99);
+    badge.textContent = text;
+  } else popOut(badge);
+  let moon = icon.querySelector('.mark.moon:not(.leaving)');
+  if (a.asleep && !a.checking) {
+    if (!moon) { moon = document.createElement('span'); moon.className = 'mark moon'; moon.setAttribute('aria-hidden', 'true'); moon.innerHTML = hvIcon('moon'); icon.append(moon); }
+  } else popOut(moon);
+  let pin = icon.querySelector('.mark.pin:not(.leaving)');
+  if (a.keep_awake && snap.settings?.sleep && !a.ai) {
+    if (!pin) { pin = document.createElement('span'); pin.className = 'mark pin'; pin.setAttribute('aria-hidden', 'true'); pin.innerHTML = hvIcon('bolt'); icon.append(pin); }
+  } else popOut(pin);
+  // the AI auto-reply answers here (the account stays awake for it); grey while paused
+  let bot = icon.querySelector('.mark.ai:not(.leaving)');
+  if (a.ai) {
+    if (!bot) { bot = document.createElement('span'); bot.className = 'mark ai'; bot.setAttribute('aria-hidden', 'true'); bot.innerHTML = hvIcon('bot'); icon.append(bot); }
+    bot.classList.toggle('paused', !!a.ai.paused);
+  } else popOut(bot);
+}
+
+// badges and marks shrink away instead of vanishing
+function popOut(el) {
+  if (!el || el.classList.contains('leaving')) return;
+  hvLeave(el, 'leaving', 200).then(() => el.remove());
+}
+
+function render() {
+  // keep existing tiles (no re-animation), add new, drop removed, reorder
+  const focused = document.activeElement;
+  const tilesNow = () => [...list.querySelectorAll('.acct:not(.leaving)')];
+  const slide = hvFlip(tilesNow); // reordered tiles glide to their new places
+  const have = new Map(tilesNow().map((el) => [el.dataset.id, el]));
+  let prev = pill;
+  for (const [i, a] of snap.accounts.entries()) {
+    let b = have.get(a.id);
+    if (!b) b = tile(a);
+    have.delete(a.id);
+    if (prev.nextSibling !== b) prev.after(b);
+    update(b, a, i);
+    prev = b;
+  }
+  // a removed account's tile shrinks away, then the tiles below move up
+  have.forEach((el) => {
+    el.classList.add('leaving');
+    el.inert = true;
+    hvLeave(el, 'leaving', 260).then(() => { const up = hvFlip(tilesNow); el.remove(); up(); movePill(); });
+  });
+  slide();
+  // moving a node in the DOM drops its focus: give it back (keyboard reorder keeps the tile focused)
+  if (focused?.classList?.contains('acct') && focused.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+  // only a keyboard reorder reveals the tile: ordinary pushes (unread etc.) must not pull a wheel-scrolled list back
+  if (pendingReveal && focused?.dataset?.id === pendingReveal) { focused.scrollIntoView({ block: 'nearest' }); pendingReveal = null; updateFade(); }
+  // roving tabindex: one Tab stop for the whole list (focused tile, else active, else first)
+  const tiles = tilesNow();
+  const cur = tiles.find((t) => t === document.activeElement) || tiles.find((t) => t.dataset.id === snap.active) || tiles[0];
+  tiles.forEach((t) => { t.tabIndex = t === cur ? 0 : -1; });
+  const inSettings = snap.panel_open && !snap.panel_broadcast && !snap.panel_ai && !snap.panel_repeat;
+  const inBcast = snap.panel_open && !!snap.panel_broadcast;
+  const inAi = snap.panel_open && !!snap.panel_ai;
+  settingsBtn.classList.toggle('active', inSettings);
+  settingsBtn.setAttribute('aria-pressed', String(inSettings));
+  bcastBtn.classList.toggle('active', inBcast);
+  bcastBtn.setAttribute('aria-pressed', String(inBcast));
+  bcastBtn.classList.toggle('live', !!snap.broadcasting);
+  bcastBtn.title = snap.broadcasting ? 'Рассылка по базе — идёт отправка' : 'Рассылка по базе';
+  bcastBtn.setAttribute('aria-label', bcastBtn.title);
+  // «ИИ-ответы»: a small dot — green while the bot answers somewhere, grey when all its accounts are paused
+  aiBtn.classList.toggle('active', inAi);
+  aiBtn.setAttribute('aria-pressed', String(inAi));
+  const bots = snap.accounts.filter((a) => a.ai);
+  const aiState = !bots.length ? 'off' : bots.some((a) => !a.ai.paused) ? 'on' : 'paused';
+  aiBtn.dataset.state = aiState;
+  aiBtn.title = { off: 'ИИ-автоответчик — выключен', on: `ИИ-автоответчик — отвечает (${bots.filter((a) => !a.ai.paused).length})`, paused: 'ИИ-автоответчик — на паузе' }[aiState];
+  aiBtn.setAttribute('aria-label', aiBtn.title);
+  // «Повтор»: green dot while auto-repeat is on, a count of chats waiting for their repeat
+  const inRp = snap.panel_open && !!snap.panel_repeat;
+  rpBtn.classList.toggle('active', inRp);
+  rpBtn.setAttribute('aria-pressed', String(inRp));
+  const rp = snap.repeat || { on: false, waiting: 0 };
+  rpBtn.dataset.state = rp.on ? 'on' : 'off';
+  rpBtn.title = rp.on ? `Авто-повтор — включён, ждут повтора: ${rp.waiting}` : 'Авто-повтор — выключен';
+  rpBtn.setAttribute('aria-label', rpBtn.title);
+  settingsBtn.setAttribute('aria-disabled', String(snap.panel_open && !snap.accounts.length));
+  document.getElementById('add').classList.toggle('cta', !snap.accounts.length);
+  const u = snap.update;
+  if (u && upd.hidden && !hvReduced()) upd.animate([{ opacity: 0, scale: '0.6' }, { opacity: 1, scale: '1' }], { duration: 260, easing: 'cubic-bezier(0.25, 1, 0.5, 1)' });
+  upd.hidden = !u;
+  if (u && !installBusy) {
+    upd.title = `Установить ${u.version} (сборка ${u.build})`;
+    upd.setAttribute('aria-label', `Установить обновление ${u.version}`);
+  }
+  movePill();
+}
+
+let pillFor = null;
+function movePill() {
+  const act = list.querySelector('.acct.active');
+  updateFade();
+  if (!act) { pill.classList.remove('on'); pillFor = null; return; }
+  if (act.dataset.id !== pillFor) { pillFor = act.dataset.id; act.scrollIntoView({ block: 'nearest' }); }
+  pill.style.height = act.offsetHeight + 'px';
+  pill.style.transform = `translateY(${act.offsetTop}px)`;
+  pill.classList.add('on');
+}
+
+const moreAbove = document.getElementById('moreAbove');
+const moreBelow = document.getElementById('moreBelow');
+moreAbove.innerHTML = hvIcon('up');
+moreBelow.innerHTML = hvIcon('down');
+let unreadAbove = null, unreadBelow = null;
+function updateFade() {
+  list.classList.toggle('more-below', list.scrollTop + list.clientHeight < list.scrollHeight - 1);
+  list.classList.toggle('more-above', list.scrollTop > 0);
+  // unread accounts scrolled (mostly) out of view: show a chip at that edge so the counts are never lost
+  const r = list.getBoundingClientRect();
+  let above = null, below = null, aboveAsleep = true, belowAsleep = true;
+  for (const t of list.querySelectorAll('.acct')) {
+    if (!t.querySelector('.badge')) continue;
+    const b = t.getBoundingClientRect();
+    const asleep = t.classList.contains('asleep');
+    if (b.top + 24 < r.top) { above = t; aboveAsleep &&= asleep; }
+    if (b.bottom - 24 > r.bottom) { if (!below) below = t; belowAsleep &&= asleep; }
+  }
+  unreadAbove = above; unreadBelow = below;
+  // clear band under each chip, so it sits on plain rail background, not on a half-faded tile
+  list.classList.toggle('chip-below', !!below);
+  list.classList.toggle('chip-above', !!above);
+  moreAbove.hidden = !above; moreAbove.classList.toggle('muted', !!above && aboveAsleep);
+  moreBelow.hidden = !below; moreBelow.classList.toggle('muted', !!below && belowAsleep);
+}
+list.addEventListener('scroll', updateFade, { passive: true });
+const reveal = (t) => t?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+for (const chip of [moreAbove, moreBelow]) chip.addEventListener('mousedown', (e) => e.preventDefault()); // don't take focus
+moreAbove.addEventListener('click', () => reveal(unreadAbove));
+moreBelow.addEventListener('click', () => reveal(unreadBelow));
+// arrows move focus only (manual activation: selecting would wake the account)
+list.addEventListener('keydown', (e) => {
+  const tiles = [...list.querySelectorAll('.acct:not(.leaving)')];
+  const i = tiles.indexOf(document.activeElement);
+  if (i < 0 || !tiles.length) return;
+  // Alt+Up/Down reorders: the keyboard path when 'Выше'/'Ниже' are hidden in a narrow settings pane
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    e.preventDefault();
+    const id = tiles[i].dataset.id;
+    const ids = snap.accounts.map((x) => x.id);
+    const k = ids.indexOf(id) + (e.key === 'ArrowUp' ? -1 : 1);
+    if (k >= 0 && k < ids.length) { pendingReveal = id; invoke('account_move', { id, to: k }); }
+    return;
+  }
+  let j;
+  if (e.key === 'ArrowDown') j = (i + 1) % tiles.length;
+  else if (e.key === 'ArrowUp') j = (i - 1 + tiles.length) % tiles.length;
+  else if (e.key === 'Home') j = 0;
+  else if (e.key === 'End') j = tiles.length - 1;
+  else return;
+  e.preventDefault();
+  tiles.forEach((t) => { t.tabIndex = t === tiles[j] ? 0 : -1; });
+  tiles[j].focus();
+  tiles[j].scrollIntoView({ block: 'nearest' });
+});
+
+// errors and dialogs open in the settings panel: the strip is too narrow for them
+const say = (intent) => invoke('panel_open', { intent }).catch(() => {});
+// a new account: name and network (proxy, WireGuard) first, in the panel, before WhatsApp's sign-in
+document.getElementById('add').addEventListener('click', () => say('add'));
+settingsBtn.addEventListener('click', () => {
+  // with no accounts the settings panel is the empty screen: closing it would leave a blank pane
+  if (snap.panel_open && !snap.accounts.length) return;
+  invoke(snap.panel_open && !snap.panel_broadcast && !snap.panel_ai && !snap.panel_repeat ? 'panel_close' : 'panel_open', {});
+});
+bcastBtn.addEventListener('click', () => {
+  if (snap.panel_open && snap.panel_broadcast) {
+    if (snap.accounts.length) invoke('panel_close');
+    else invoke('panel_open', {});
+    return;
+  }
+  invoke('broadcast_open');
+});
+aiBtn.addEventListener('click', () => {
+  if (snap.panel_open && snap.panel_ai) {
+    if (snap.accounts.length) invoke('panel_close');
+    else invoke('panel_open', {});
+    return;
+  }
+  invoke('ai_open');
+});
+rpBtn.addEventListener('click', () => {
+  if (snap.panel_open && snap.panel_repeat) {
+    if (snap.accounts.length) invoke('panel_close');
+    else invoke('panel_open', {});
+    return;
+  }
+  invoke('repeat_open');
+});
+// The download state is shared with the settings page through the 'install-busy' event,
+// so both controls agree and the update cannot be started twice.
+let installBusy = false;
+function setInstallBusy(on) {
+  installBusy = !!on;
+  if (installBusy) upd.setAttribute('aria-disabled', 'true'); else upd.removeAttribute('aria-disabled');
+  upd.querySelector('.f-title').textContent = installBusy ? 'Загрузка…' : 'Установить';
+  upd.setAttribute('aria-label', installBusy ? 'Загрузка обновления…' : snap.update ? `Установить обновление ${snap.update.version}` : 'Установить обновление');
+  if (installBusy) upd.setAttribute('aria-busy', 'true'); else upd.removeAttribute('aria-busy');
+  upd.title = installBusy ? 'Загрузка обновления…'
+    : snap.update ? `Установить ${snap.update.version} (сборка ${snap.update.build})` : '';
+}
+// the install dialog and progress live in the settings panel (it tells this tile through 'install-busy')
+upd.addEventListener('click', () => {
+  if (installBusy || !snap.update) return;
+  say('install');
+});
+// the update tile pulses 3 times only; returning to the window reminds again, at most once an hour
+let lastPulse = Date.now();
+window.addEventListener('focus', () => {
+  if (upd.hidden || installBusy || Date.now() - lastPulse < 3600e3) return;
+  lastPulse = Date.now();
+  upd.classList.toggle('again'); // switching the animation name restarts it
+});
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('resize', movePill);
+
+listen('state', (e) => {
+  const had = snap.accounts.length;
+  snap = e.payload;
+  render();
+  // the last account was removed from the rail menu: show the settings empty screen, not a blank pane
+  if (had && !snap.accounts.length && !snap.panel_open) invoke('panel_open', {});
+});
+listen('install-busy', (e) => setInstallBusy(e.payload));
+listen('notice', (e) => { if (!snap.panel_open) say('notice:' + String(e.payload).replace('«Обновить»', '«Установить»')); });
+listen('menu', ({ payload: { action, id } }) => {
+  if (action === 'remove' && snap.accounts.some((x) => x.id === id)) say('remove:' + id);
+});
+
+invoke('state_get').then((s) => {
+  snap = s;
+  render();
+  if (!snap.accounts.length) invoke('account_add');
+});

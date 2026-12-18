@@ -1,0 +1,3217 @@
+// Hivo Max: several Max (web.max.ru) accounts in one window.
+//
+// web.max.ru forbids being framed (X-Frame-Options: DENY, frame-ancestors 'none'), so unlike
+// Hivogram (one iframe per account) every account here is a native child webview of the main
+// window. Each account has its own browsing-data profile (cookies, localStorage, IndexedDB,
+// Cache Storage, Service Workers): on Windows a WebView2 named profile inside the app's data
+// directory (`profile_identifier`), elsewhere a separate data directory. Profiles live on disk
+// and survive restarts, so the session stays signed in after a reboot.
+//
+// Only our two local pages get IPC: the rail (left strip) and the settings panel. The Max pages
+// are remote and have no capability. The app itself never reads the user's files, and the Max
+// pages get as little of the device as a messenger can work with (see guard.rs).
+//
+// Calls (media.rs): Max calls work right in the page (WebRTC). Microphone, camera and screen
+// sharing are allowed, refused or asked per account; Hivo Max shows its own prompt above the page
+// (the `ask` webview) and Settings → «Звонки и микрофон» says where to switch them on.
+//
+// Network (net.rs, wg.rs): the whole app and, if needed, each account separately goes online
+// straight, through a proxy (SOCKS5 / HTTP, with a login) or through WireGuard (a tunnel inside the
+// app: no driver, no admin rights). A proxied browser only knows a local SOCKS5 port of ours. A proxy
+// is set for a whole WebView2 browser, so an account with a setting of its own gets a browser of its
+// own; its profile moves there with the sign-in. Calls go through the proxy too: WebRTC may only use
+// the proxy (TURN over TCP, which Max offers), and WebTransport is off in proxied pages.
+//
+// Sleep mode (as in Hivogram, docs/ARCHITECTURE.md «Спящий режим»): only the active account, the
+// last few used ones and accounts marked «Не усыплять» stay loaded; the rest are unloaded
+// (about:blank) and woken in the background in turns to refresh their unread counters.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod ai;
+mod autoreply;
+mod broadcast;
+mod guard;
+mod media;
+mod net;
+mod night;
+mod update;
+mod wg;
+
+use guard::FilesMode;
+use media::{Access, Ask, Device, Media};
+use net::Net;
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+use tauri::{
+    menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder},
+    webview::{
+        DownloadEvent, NewWindowResponse, PermissionKind, PermissionResponse, WebviewBuilder,
+    },
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Runtime, Url, Webview, WebviewUrl,
+    WindowEvent,
+};
+use tauri_plugin_notification::NotificationExt;
+
+const APP_NAME: &str = "Hivo Max";
+const MAX_URL: &str = "https://web.max.ru/";
+const BLANK: &str = "about:blank";
+const RAIL_LABEL: &str = "rail";
+const PANEL_LABEL: &str = "panel";
+/// Hivo Max's own microphone / camera prompt, above the Max page.
+const ASK_LABEL: &str = "ask";
+const ASK_WIDTH: f64 = 400.0;
+const ASK_HEIGHT: f64 = 184.0;
+/// Where Max asks for the microphone and camera (the profile keeps the choice per origin).
+#[cfg_attr(not(windows), allow(dead_code))]
+const MAX_ORIGINS: &[&str] = &["https://web.max.ru", "https://max.ru"];
+/// Entry / exit animations for the Max page (shared with the Android app).
+const MOTION_SCRIPT: &str = include_str!("../ui/motion.js");
+const RAIL_WIDTH: f64 = 72.0;
+const ACCOUNT_PREFIX: &str = "acc-";
+const MAX_ACCOUNTS: usize = 30;
+/// How long a sleeping account stays loaded for a background check.
+const CHECK_SECS: u64 = 75;
+/// Sleeping accounts checked per cycle.
+const CHECK_BATCH: usize = 2;
+
+/// Hosts a Max page may navigate to inside its own webview (sign-in, CDN, VK ID).
+/// Anything else opens in the system browser.
+const ALLOWED_HOSTS: &[&str] = &[
+    "max.ru",
+    "oneme.ru",
+    "vk.ru",
+    "vk.com",
+    "vkontakte.ru",
+    "ok.ru",
+    "okcdn.ru",
+    "mycdn.me",
+    "vkuser.net",
+    "userapi.com",
+    "mail.ru",
+    "gosuslugi.ru",
+];
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Account {
+    /// 32 hex chars = the 16-byte profile identifier.
+    id: String,
+    name: String,
+    color: String,
+    /// Never put to sleep.
+    #[serde(default)]
+    keep_awake: bool,
+    /// Microphone, camera and screen sharing for calls.
+    #[serde(default)]
+    media: Media,
+    /// Its own network (proxy, WireGuard, or straight while the app uses a proxy); `None` = as the
+    /// app. Never sent to our pages as it is (passwords, keys), only `net::View`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    net: Option<Net>,
+    /// Its data is in a WebView2 browser of its own (`own_root`); else in the shared one. Differs
+    /// from `wants_own` until the profile has moved (place_profile).
+    #[serde(default, alias = "wg_home")]
+    own_home: bool,
+    /// A WireGuard config from the first test build: becomes `net`.
+    #[serde(default, rename = "wg", skip_serializing)]
+    legacy_wg: Option<String>,
+}
+
+/// Settings shared by all accounts.
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+struct Settings {
+    files: FilesMode,
+    sleep: bool,
+    /// Last used accounts kept loaded besides the active one.
+    keep_recent: u32,
+    /// An account not used for this long falls asleep.
+    sleep_after_min: u32,
+    /// Sleeping accounts are checked this often.
+    check_every_min: u32,
+    /// Page zoom for every Max page, percent.
+    zoom: u32,
+    notifications: bool,
+    autostart: bool,
+    /// With a proxy or WireGuard, calls go straight (the computer's IP) instead of only through the
+    /// proxy. For when calls through the proxy do not connect. Applies after a restart.
+    calls_direct: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            files: FilesMode::Picker,
+            sleep: true,
+            keep_recent: 3,
+            sleep_after_min: 10,
+            check_every_min: 10,
+            zoom: 100,
+            notifications: true,
+            autostart: false,
+            calls_direct: false,
+        }
+    }
+}
+
+impl Settings {
+    fn clamp(mut self) -> Self {
+        self.keep_recent = self.keep_recent.min(20);
+        self.sleep_after_min = self.sleep_after_min.clamp(1, 24 * 60);
+        self.check_every_min = self.check_every_min.clamp(2, 24 * 60);
+        self.zoom = self.zoom.clamp(50, 200);
+        self
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Store {
+    accounts: Vec<Account>,
+    active: Option<String>,
+    #[serde(default)]
+    settings: Settings,
+    /// 1 = microphone / camera defaults moved from «Спрашивать» to «Разрешить» (0.1.5).
+    #[serde(default)]
+    media_v: u32,
+    /// The network of the whole app (`None` = straight). Accounts without a setting of their own
+    /// follow it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    net: Option<Net>,
+}
+
+/// What only lives while the app runs.
+struct Live {
+    /// When the user last had it open (or it was loaded at start); `None` = not in this run.
+    last_used: Option<Instant>,
+    asleep: bool,
+    /// Loaded for a background check until then.
+    wake_until: Option<Instant>,
+    last_check: Option<Instant>,
+    /// Wall-clock time of the last fresh unread counter (shown as «проверено в …»).
+    checked_at: Option<u64>,
+    /// The page plays sound (a call, a voice message): it is not put to sleep meanwhile.
+    audio: bool,
+    /// The broadcast sends from this account: kept loaded until it stops.
+    broadcast: bool,
+    /// The AI auto-reply answers in this account: kept loaded while it is on (autoreply.rs).
+    autoreply: bool,
+}
+
+#[derive(Default)]
+struct State {
+    store: Mutex<Store>,
+    unread: Mutex<HashMap<String, u32>>,
+    live: Mutex<HashMap<String, Live>>,
+    update: Mutex<Option<update::Update>>,
+    panel_open: Mutex<bool>,
+    /// The panel shows «Рассылка по базе» (the rail button) instead of the settings.
+    panel_broadcast: Mutex<bool>,
+    /// The panel shows «ИИ-автоответчик» (the rail's «ИИ-ответы») instead of the settings.
+    panel_ai: Mutex<bool>,
+    /// The page shown in the content area last time (an account's label or the panel), so that a
+    /// newly shown one plays its entry animation once.
+    shown: Mutex<Option<String>>,
+    last_cycle: Mutex<Option<Instant>>,
+    /// One webview is built at a time, so two clicks never build the same label twice.
+    building: Mutex<()>,
+    /// Open microphone / camera prompts, oldest first.
+    asks: Mutex<Vec<Ask>>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    ask_seq: AtomicU64,
+    /// Рассылка по базе (broadcast.rs).
+    broadcast: broadcast::Engine,
+    /// ИИ-автоответчик (autoreply.rs).
+    autoreply: autoreply::Engine,
+    /// Account → who drives its page now ("broadcast" / "autoreply"): never both at once.
+    page_jobs: Mutex<HashMap<String, &'static str>>,
+    /// The network changed, but WebView2 still holds the account's profile: it moves at the next
+    /// start of the app.
+    net_restart: Mutex<std::collections::HashSet<String>>,
+    /// Fixed for the run: the shared browser goes through `net::APP_LANE` (the app had a proxy or
+    /// WireGuard when it started), and how its calls go.
+    root: Mutex<Root>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct Root {
+    /// the local port of the shared browser's proxy, if it has one
+    port: Option<u16>,
+    calls_direct: bool,
+}
+
+#[derive(Clone, Serialize)]
+struct AccountView {
+    id: String,
+    name: String,
+    color: String,
+    unread: u32,
+    keep_awake: bool,
+    asleep: bool,
+    checking: bool,
+    checked_at: Option<u64>,
+    media: Media,
+    /// Sound is playing (a call in progress).
+    audio: bool,
+    /// Its own network setting (`None` = as the app), without passwords or keys.
+    net: Option<net::View>,
+    /// What it uses now.
+    net_now: net::View,
+    /// The profile still has to move for a network change: the account stays closed till then.
+    net_waiting: bool,
+    /// ...and it can only move after a restart of Hivo Max.
+    net_restart: bool,
+    /// The AI auto-reply in this account (`None` = off).
+    ai: Option<autoreply::Badge>,
+}
+
+#[derive(Clone, Serialize)]
+struct Snapshot {
+    accounts: Vec<AccountView>,
+    active: Option<String>,
+    update: Option<update::Update>,
+    settings: Settings,
+    panel_open: bool,
+    panel_broadcast: bool,
+    panel_ai: bool,
+    /// A broadcast is sending (trial or full run).
+    broadcasting: bool,
+    /// The network of the whole app.
+    app_net: net::View,
+    /// How calls go in this run (the setting applies after a restart).
+    calls_direct_now: bool,
+    version: String,
+    build: u64,
+}
+
+const COLORS: &[&str] = &[
+    "#f7891f", "#e5574d", "#7b61ff", "#2a9df4", "#22b07d", "#d1499b", "#00a7b5", "#8a6a4f",
+];
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
+
+// ---------- storage ----------
+
+fn store_path<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
+    app.path()
+        .app_data_dir()
+        .expect("no app data dir")
+        .join("accounts.json")
+}
+
+/// Shared WebView2 data directory; named profiles live inside it (Windows).
+fn webview_root<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
+    app.path()
+        .app_local_data_dir()
+        .expect("no app local data dir")
+        .join("webview")
+}
+
+/// Per-account data directory on systems without WebView2 profiles.
+#[cfg(not(windows))]
+fn profile_dir<R: Runtime>(app: &AppHandle<R>, id: &str) -> PathBuf {
+    app.path()
+        .app_local_data_dir()
+        .expect("no app local data dir")
+        .join("profiles")
+        .join(id)
+}
+
+/// Accounts with a network of their own (Windows): a WebView2 browser of their own, since a proxy
+/// is set for a whole browser. The account's named profile lives inside it,
+/// `EBWebView/WV2Profile_<id>`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn own_root<R: Runtime>(app: &AppHandle<R>, id: &str) -> PathBuf {
+    let base = app
+        .path()
+        .app_local_data_dir()
+        .expect("no app local data dir");
+    let dir = base.join("net").join(id);
+    // the first test build kept them in wg\<id>
+    let old = base.join("wg").join(id);
+    if !dir.exists() && old.exists() {
+        let _ = std::fs::create_dir_all(base.join("net"));
+        let _ = std::fs::rename(&old, &dir);
+    }
+    dir
+}
+
+/// What the account uses now: its own setting, else the app's.
+fn effective(store: &Store, a: &Account) -> Net {
+    a.net
+        .clone()
+        .or_else(|| store.net.clone())
+        .unwrap_or(Net::Direct)
+}
+
+/// Whether the account needs a browser of its own. The shared browser goes through the app's lane
+/// when the app started with a proxy, else straight: an account that differs from that has its own.
+fn wants_own(store: &Store, a: &Account, root: Root) -> bool {
+    if root.port.is_some() {
+        a.net.is_some()
+    } else {
+        !effective(store, a).is_direct()
+    }
+}
+
+fn root<R: Runtime>(app: &AppHandle<R>) -> Root {
+    *app.state::<State>().root.lock().unwrap()
+}
+
+/// WebView2's arguments for a browser: wry's own, and for a proxied one its local port and calls
+/// only through the proxy (TURN over TCP), unless the user let calls go straight.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn browser_args(port: Option<u16>, calls_direct: bool) -> String {
+    let mut a = String::from("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection");
+    if let Some(port) = port {
+        a.push_str(&format!(" --proxy-server=socks5://127.0.0.1:{port}"));
+        a.push_str(if calls_direct {
+            " --force-webrtc-ip-handling-policy=default_public_interface_only"
+        } else {
+            " --force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+        });
+    }
+    a
+}
+
+/// In a proxied page: Max's call signalling would use WebTransport (QUIC over UDP), which no proxy
+/// carries. Without it Max uses its WebSocket, which goes through the proxy.
+const NO_WEBTRANSPORT: &str = "try{Object.defineProperty(window,'WebTransport',{value:undefined,writable:false,configurable:false})}catch(e){}";
+
+/// Moves a named profile from one WebView2 data directory to another (same disk: a rename). With
+/// `with_key` the target also gets the source's «Local State», which holds the key the saved
+/// sign-in (cookies) is encrypted with, so the account stays signed in. Fails while a browser still
+/// has the profile open.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn move_profile(
+    from: &std::path::Path,
+    to: &std::path::Path,
+    id: &str,
+    with_key: bool,
+) -> std::io::Result<()> {
+    let from_eb = from.join("EBWebView");
+    let to_eb = to.join("EBWebView");
+    let src = from_eb.join(format!("WV2Profile_{id}"));
+    std::fs::create_dir_all(&to_eb)?;
+    if with_key {
+        let key = from_eb.join("Local State");
+        if key.exists() {
+            std::fs::copy(&key, to_eb.join("Local State"))?;
+        }
+    }
+    if !src.exists() {
+        return Ok(()); // a new account: nothing to move yet
+    }
+    let dst = to_eb.join(format!("WV2Profile_{id}"));
+    if dst.exists() {
+        std::fs::remove_dir_all(&dst)?;
+    }
+    std::fs::rename(&src, &dst)
+}
+
+/// Brings the account's data to where its network setting wants it: the shared browser, or a
+/// browser of its own. Only while the account has no webview. True when the data is in place.
+#[cfg(windows)]
+fn place_profile<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    let root = root(app);
+    let (want, home) = {
+        let state = app.state::<State>();
+        let store = state.store.lock().unwrap();
+        match store.accounts.iter().find(|a| a.id == id) {
+            Some(a) => (wants_own(&store, a, root), a.own_home),
+            None => return false,
+        }
+    };
+    if want == home {
+        return true;
+    }
+    let own = own_root(app, id);
+    let moved = if want {
+        move_profile(&webview_root(app), &own, id, true)
+    } else {
+        move_profile(&own, &webview_root(app), id, false).map(|_| {
+            let _ = std::fs::remove_dir_all(&own);
+        })
+    };
+    if let Err(e) = &moved {
+        eprintln!("network: profile of {id} not moved yet: {e}");
+        return false;
+    }
+    let state = app.state::<State>();
+    let mut store = state.store.lock().unwrap();
+    if let Some(a) = store.accounts.iter_mut().find(|a| a.id == id) {
+        a.own_home = want;
+    }
+    save_store(app, &store);
+    true
+}
+
+/// Elsewhere every account already has a data directory of its own.
+#[cfg(not(windows))]
+fn place_profile<R: Runtime>(_app: &AppHandle<R>, _id: &str) -> bool {
+    true
+}
+
+fn load_store<R: Runtime>(app: &AppHandle<R>) -> Store {
+    let path = store_path(app);
+    let read =
+        |p: &PathBuf| -> Option<Store> { serde_json::from_slice(&std::fs::read(p).ok()?).ok() };
+    let mut store = read(&path)
+        .or_else(|| read(&path.with_extension("json.bak")))
+        .unwrap_or_default();
+    store.settings = store.settings.clone().clamp();
+    let mut changed = migrate_media(&mut store);
+    for a in &mut store.accounts {
+        if let Some(conf) = a.legacy_wg.take() {
+            a.net.get_or_insert(Net::Wg { conf });
+            changed = true;
+        }
+    }
+    if changed {
+        save_store(app, &store);
+    }
+    store
+}
+
+/// 0.1.4 asked before every call, and Max showed its own «Разрешите доступ к микрофону в
+/// настройках браузера» on top: calls now just work; «Запретить» stays as chosen.
+/// Returns true if something changed.
+fn migrate_media(store: &mut Store) -> bool {
+    if store.media_v >= 1 {
+        return false;
+    }
+    for a in &mut store.accounts {
+        for d in [Device::Mic, Device::Camera] {
+            if a.media.get(d) == Access::Ask {
+                a.media.set(d, Access::Allow);
+            }
+        }
+    }
+    store.media_v = 1;
+    !store.accounts.is_empty()
+}
+
+fn save_store<R: Runtime>(app: &AppHandle<R>, store: &Store) {
+    let path = store_path(app);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let Ok(data) = serde_json::to_vec_pretty(store) else {
+        return;
+    };
+    // Write to a temp file, keep the previous copy as .bak, then swap.
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, &data).is_err() {
+        return;
+    }
+    if path.exists() {
+        let _ = std::fs::copy(&path, path.with_extension("json.bak"));
+    }
+    let _ = std::fs::rename(&tmp, &path);
+}
+
+fn new_id() -> String {
+    let mut bytes = [0u8; 16];
+    if getrandom::getrandom(&mut bytes).is_err() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        bytes = (nanos ^ ((std::process::id() as u128) << 64)).to_le_bytes();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn id_bytes(id: &str) -> Option<[u8; 16]> {
+    if id.len() != 32 {
+        return None;
+    }
+    let mut out = [0u8; 16];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(id.get(i * 2..i * 2 + 2)?, 16).ok()?;
+    }
+    Some(out)
+}
+
+fn settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
+    app.state::<State>().store.lock().unwrap().settings.clone()
+}
+
+// ---------- webviews ----------
+
+/// Demo mode for screenshots (`HIVOMAX_DEMO=1`): accounts show a local demo page with made-up
+/// chats instead of web.max.ru, nothing goes to the network.
+fn demo() -> bool {
+    std::env::var("HIVOMAX_DEMO").is_ok_and(|v| v == "1")
+}
+
+/// The page an awake account shows.
+fn account_url<R: Runtime>(app: &AppHandle<R>, id: &str) -> Url {
+    if demo() {
+        if let Some(Ok(mut u)) = app.get_webview(RAIL_LABEL).map(|w| w.url()) {
+            u.set_path("/demo.html");
+            u.set_fragment(Some(id));
+            return u;
+        }
+    }
+    MAX_URL.parse().expect("valid url")
+}
+
+fn label_of(id: &str) -> String {
+    format!("{ACCOUNT_PREFIX}{id}")
+}
+
+/// Schemes a page may navigate to inside the webview.
+fn page_scheme(url: &Url) -> bool {
+    matches!(
+        url.scheme(),
+        "http" | "https" | "about" | "blob" | "data" | "tauri"
+    )
+}
+
+fn host_allowed(url: &Url) -> bool {
+    match url.scheme() {
+        "http" | "https" => {}
+        // about:blank, blob:, data: and the like stay inside the page.
+        _ => return true,
+    }
+    let Some(host) = url.host_str() else {
+        return true;
+    };
+    ALLOWED_HOSTS
+        .iter()
+        .any(|h| host == *h || host.ends_with(&format!(".{h}")))
+}
+
+/// web.max.ru itself: the messenger, not a link that belongs in the browser.
+fn is_web_max(url: &Url) -> bool {
+    url.scheme() == "https" && url.host_str() == Some("web.max.ru")
+}
+
+/// A request from an account's page to open Max in a new window: switches to that account
+/// in the main window and, for a deep link (a chat), opens it there.
+fn open_in_app<R: Runtime>(app: &AppHandle<R>, id: &str, url: Url) {
+    let app = app.clone();
+    let id = id.to_string();
+    // Called from a WebView2 event: never touch webviews from inside it.
+    std::thread::spawn(move || {
+        if let Some(w) = app.get_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        let known = app
+            .state::<State>()
+            .store
+            .lock()
+            .unwrap()
+            .accounts
+            .iter()
+            .any(|a| a.id == id);
+        if !known {
+            return;
+        }
+        select(&app, &id);
+        if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+            if let Some(webview) = app.get_webview(&label_of(&id)) {
+                if webview.url().ok().as_ref() != Some(&url) {
+                    let _ = webview.navigate(url);
+                }
+            }
+        }
+    });
+}
+
+/// Opens a link in the default browser. Only http(s), so a page cannot launch programs.
+fn open_external(url: &Url) {
+    if !matches!(url.scheme(), "http" | "https") {
+        return;
+    }
+    let s = url.as_str().to_string();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &s])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(&s).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&s).spawn();
+    }
+}
+
+/// "(3) MAX", "MAX (3)" → 3.
+fn parse_unread(title: &str) -> u32 {
+    if let Some(start) = title.find('(') {
+        if let Some(end) = title[start + 1..].find(')') {
+            let inner: String = title[start + 1..start + 1 + end]
+                .chars()
+                .filter(|c| c.is_ascii_digit())
+                .collect();
+            if let Ok(n) = inner.parse() {
+                return n;
+            }
+        }
+    }
+    0
+}
+
+fn window_size<R: Runtime>(app: &AppHandle<R>) -> Option<LogicalSize<f64>> {
+    let window = app.get_window("main")?;
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let size = window.inner_size().ok()?.to_logical::<f64>(scale);
+    (size.width >= 1.0 && size.height >= 1.0).then_some(size)
+}
+
+fn content_bounds<R: Runtime>(app: &AppHandle<R>) -> (LogicalPosition<f64>, LogicalSize<f64>) {
+    let size = window_size(app).unwrap_or(LogicalSize::new(1280.0, 820.0));
+    (
+        LogicalPosition::new(RAIL_WIDTH, 0.0),
+        LogicalSize::new((size.width - RAIL_WIDTH).max(100.0), size.height.max(100.0)),
+    )
+}
+
+fn layout<R: Runtime>(app: &AppHandle<R>) {
+    let Some(size) = window_size(app) else {
+        return; // minimized
+    };
+    if let Some(rail) = app.get_webview(RAIL_LABEL) {
+        let _ = rail.set_position(LogicalPosition::new(0.0, 0.0));
+        let _ = rail.set_size(LogicalSize::new(RAIL_WIDTH, size.height));
+    }
+    let (pos, sz) = content_bounds(app);
+    for (label, webview) in app.webviews() {
+        if label.starts_with(ACCOUNT_PREFIX) || label == PANEL_LABEL {
+            let _ = webview.set_position(pos);
+            let _ = webview.set_size(sz);
+        } else if label == ASK_LABEL {
+            let (p, s) = ask_bounds(pos, sz);
+            let _ = webview.set_position(p);
+            let _ = webview.set_size(s);
+        }
+    }
+}
+
+/// The prompt sits in the top right corner of the Max page, like a browser's.
+fn ask_bounds(
+    pos: LogicalPosition<f64>,
+    size: LogicalSize<f64>,
+) -> (LogicalPosition<f64>, LogicalSize<f64>) {
+    let w = ASK_WIDTH.min((size.width - 24.0).max(200.0));
+    let h = ASK_HEIGHT.min(size.height.max(120.0));
+    (
+        LogicalPosition::new(pos.x + (size.width - w - 12.0).max(0.0), pos.y + 12.0),
+        LogicalSize::new(w, h),
+    )
+}
+
+fn local_page<R: Runtime>(app: &AppHandle<R>, label: &str, page: &str) -> WebviewBuilder<R> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut b = WebviewBuilder::new(label, WebviewUrl::App(page.into()))
+        .disable_drag_drop_handler()
+        // «Проверить микрофон / камеру» in the settings page; nothing else of ours needs devices.
+        .on_permission_request(|webview, kind| match kind {
+            PermissionKind::Microphone | PermissionKind::Camera
+                if webview.label() == PANEL_LABEL =>
+            {
+                PermissionResponse::Allow
+            }
+            PermissionKind::Microphone | PermissionKind::Camera => PermissionResponse::Deny,
+            _ => PermissionResponse::Default,
+        });
+    // Same WebView2 environment (and so the same arguments) as the accounts that follow the app's
+    // network; accounts with a network of their own have browsers of their own.
+    #[cfg(windows)]
+    {
+        let root = root(app);
+        b = b
+            .data_directory(webview_root(app))
+            .additional_browser_args(&browser_args(root.port, root.calls_direct));
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+    b
+}
+
+fn permission<R: Runtime>(webview: &Webview<R>, kind: PermissionKind) -> PermissionResponse {
+    let app = webview.app_handle();
+    if kind == PermissionKind::Notifications && !settings(app).notifications {
+        return PermissionResponse::Deny;
+    }
+    let id = webview
+        .label()
+        .strip_prefix(ACCOUNT_PREFIX)
+        .unwrap_or_default();
+    guard::permission(kind, &account_media(app, id))
+}
+
+fn account_media<R: Runtime>(app: &AppHandle<R>, id: &str) -> Media {
+    app.state::<State>()
+        .store
+        .lock()
+        .unwrap()
+        .accounts
+        .iter()
+        .find(|a| a.id == id)
+        .map(|a| a.media)
+        .unwrap_or_default()
+}
+
+// ---------- calls: microphone / camera prompt ----------
+
+/// Our WebView2 handler asks here what to do with a microphone / camera request of account `id`.
+#[cfg(windows)]
+fn media_decide<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+    device: Device,
+    origin: &str,
+) -> media::win::Decision {
+    use media::win::Decision;
+    // Only Max itself (web.max.ru and its call frames), never a page it linked to.
+    let trusted = Url::parse(origin)
+        .ok()
+        .is_some_and(|u| u.scheme() == "https" && host_allowed(&u));
+    if !trusted {
+        return Decision::Deny;
+    }
+    match account_media(app, id).get(device) {
+        Access::Allow => Decision::Allow,
+        Access::Block => {
+            ask_push(app, id, device, true, false, false);
+            Decision::Deny
+        }
+        Access::Ask => Decision::Wait(ask_push(app, id, device, false, false, false)),
+    }
+}
+
+/// The page could not get a device although the account allows it (guard.rs waits a few seconds
+/// first, so a fallback that Max's call code tries next, such as another microphone, is not
+/// reported). Only when Windows' own privacy switch is off does the hint say Windows refused;
+/// otherwise the device is busy, missing or held by another program (Krisp, another call app),
+/// and the hint says that. `media-ok` (the page got the device after all) takes the hint away.
+#[cfg(windows)]
+fn media_error<R: Runtime>(app: &AppHandle<R>, id: &str, source: &str, text: &str) {
+    let trusted = Url::parse(source)
+        .ok()
+        .is_some_and(|u| u.scheme() == "https" && host_allowed(&u));
+    if !trusted {
+        return;
+    }
+    let mut parts = text.split(':').skip(1);
+    let (Some(what), Some(dev)) = (parts.next(), parts.next()) else {
+        return;
+    };
+    let device = match dev {
+        "camera" => Device::Camera,
+        _ => Device::Mic,
+    };
+    match what {
+        "media-ok" => hints_drop(app, id, device),
+        "media-error" if account_media(app, id).get(device) == Access::Allow => {
+            let busy = !privacy::denied(device);
+            ask_push(app, id, device, false, true, busy);
+        }
+        _ => {}
+    }
+}
+
+/// Takes away the Windows / busy hints of one account and device.
+#[cfg(windows)]
+fn hints_drop<R: Runtime>(app: &AppHandle<R>, id: &str, device: Device) {
+    let state = app.state::<State>();
+    let changed = {
+        let mut asks = state.asks.lock().unwrap();
+        let n = asks.len();
+        asks.retain(|a| !(a.system && a.account == id && a.device == device));
+        asks.len() != n
+    };
+    if changed {
+        asks_changed(app);
+    }
+}
+
+/// Windows' own privacy switches, as Settings → Privacy → Microphone / Camera keeps them.
+#[cfg(windows)]
+mod privacy {
+    use super::Device;
+    use winreg::{
+        enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
+        RegKey, HKEY,
+    };
+
+    const STORE: &str =
+        r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+
+    fn deny(root: HKEY, path: &str) -> bool {
+        RegKey::predef(root)
+            .open_subkey(path)
+            .and_then(|k| k.get_value::<String, _>("Value"))
+            .is_ok_and(|v| v.eq_ignore_ascii_case("Deny"))
+    }
+
+    /// True when Windows turns the device off for desktop apps: for the whole computer, for this
+    /// user, or «Разрешить классическим приложениям доступ».
+    pub fn denied(device: Device) -> bool {
+        let base = format!(
+            r"{STORE}\{}",
+            match device {
+                Device::Mic => "microphone",
+                Device::Camera => "webcam",
+            }
+        );
+        deny(HKEY_LOCAL_MACHINE, &base)
+            || deny(HKEY_CURRENT_USER, &base)
+            || deny(HKEY_CURRENT_USER, &format!(r"{base}\NonPackaged"))
+    }
+}
+
+/// Puts the account's microphone / camera choice where the page sees it at once: its WebView2
+/// profile and `navigator.permissions` (guard.rs).
+fn apply_media<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let Some(w) = app.get_webview(&label_of(id)) else {
+        return;
+    };
+    let media = account_media(app, id);
+    let _ = w.eval(format!(
+        "window.__hvMedia && window.__hvMedia({})",
+        media::page_state(&media)
+    ));
+    #[cfg(windows)]
+    let _ = w.with_webview(move |pw| {
+        if let Ok(core) = unsafe { pw.controller().CoreWebView2() } {
+            media::win::sync_profile(&core, MAX_ORIGINS, &media);
+        }
+    });
+}
+
+/// Adds a prompt (or, for a refused request, a hint) and shows the prompt view. Returns its id.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn ask_push<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+    device: Device,
+    blocked: bool,
+    system: bool,
+    busy: bool,
+) -> u64 {
+    let state = app.state::<State>();
+    let (name, color) = state
+        .store
+        .lock()
+        .unwrap()
+        .accounts
+        .iter()
+        .find(|a| a.id == id)
+        .map(|a| (a.name.clone(), a.color.clone()))
+        .unwrap_or_default();
+    let seq = state.ask_seq.fetch_add(1, Ordering::Relaxed) + 1;
+    {
+        let mut asks = state.asks.lock().unwrap();
+        // One hint per account and device is enough.
+        if (blocked || system)
+            && asks.iter().any(|a| {
+                a.blocked == blocked
+                    && a.system == system
+                    && a.busy == busy
+                    && a.account == id
+                    && a.device == device
+            })
+        {
+            return seq;
+        }
+        // A newer system hint replaces the older one (busy ↔ Windows refused).
+        if system {
+            asks.retain(|a| !(a.system && a.account == id && a.device == device));
+        }
+        asks.push(Ask {
+            id: seq,
+            account: id.to_string(),
+            name,
+            color,
+            device,
+            blocked,
+            system,
+            busy,
+        });
+    }
+    asks_changed(app);
+    seq
+}
+
+/// Shows or removes the prompt view to match the open prompts.
+fn asks_changed<R: Runtime>(app: &AppHandle<R>) {
+    let asks = app.state::<State>().asks.lock().unwrap().clone();
+    if asks.is_empty() {
+        if let Some(w) = app.get_webview(ASK_LABEL) {
+            let _ = w.close();
+        }
+        return;
+    }
+    if app.get_webview(ASK_LABEL).is_some() {
+        let _ = app.emit_to(ASK_LABEL, "asks", asks);
+        return;
+    }
+    // Built off the current thread: this may run inside a WebView2 event, and building a webview
+    // there would wait for the very thread it blocks. Built anew each time, so it is above every
+    // Max page (they are created later, on demand).
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<State>();
+        let _building = state.building.lock().unwrap();
+        if app.get_webview(ASK_LABEL).is_some() {
+            return;
+        }
+        let Some(window) = app.get_window("main") else {
+            return;
+        };
+        let (pos, size) = content_bounds(&app);
+        let (p, s) = ask_bounds(pos, size);
+        if let Ok(w) = window.add_child(local_page(&app, ASK_LABEL, "ask.html"), p, s) {
+            let _ = w.set_focus();
+        }
+    });
+}
+
+/// Drops the prompts of an account whose page went away (asleep, reloaded, removed).
+fn asks_drop_account<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let state = app.state::<State>();
+    let dropped: Vec<u64> = {
+        let mut asks = state.asks.lock().unwrap();
+        let ids = asks
+            .iter()
+            .filter(|a| a.account == id)
+            .map(|a| a.id)
+            .collect();
+        asks.retain(|a| a.account != id);
+        ids
+    };
+    if !dropped.is_empty() {
+        finish_requests(app, dropped, false);
+        asks_changed(app);
+    }
+}
+
+/// Answers the waiting WebView2 requests (on the UI thread, where they live).
+#[cfg_attr(not(windows), allow(unused_variables))]
+fn finish_requests<R: Runtime>(app: &AppHandle<R>, ids: Vec<u64>, allow: bool) {
+    #[cfg(windows)]
+    let _ = app.run_on_main_thread(move || {
+        for id in ids {
+            media::win::answer(id, allow);
+        }
+    });
+}
+
+/// Registers an account in the live table. A sleeping account gets no webview until it wakes.
+fn ensure_live<R: Runtime>(app: &AppHandle<R>, id: &str, asleep: bool) {
+    app.state::<State>()
+        .live
+        .lock()
+        .unwrap()
+        .entry(id.to_string())
+        .or_insert(Live {
+            last_used: (!asleep).then(Instant::now),
+            asleep,
+            wake_until: None,
+            last_check: None,
+            checked_at: None,
+            audio: false,
+            broadcast: false,
+            autoreply: false,
+        });
+}
+
+/// Builds the account's webview on first load. Sleeping accounts are only registered.
+fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: bool, asleep: bool) {
+    ensure_live(app, id, asleep);
+    if asleep {
+        return;
+    }
+    let label = label_of(id);
+    let state = app.state::<State>();
+    let _building = state.building.lock().unwrap();
+    if app.get_webview(&label).is_some() {
+        return;
+    }
+    let Some(window) = app.get_window("main") else {
+        return;
+    };
+    // A proxy or WireGuard: the account goes online only through it. If it cannot start or the
+    // profile cannot move yet, the account stays closed rather than going online without it.
+    let root = root(app);
+    let (eff, own) = {
+        let state = app.state::<State>();
+        let store = state.store.lock().unwrap();
+        match store.accounts.iter().find(|a| a.id == id) {
+            Some(a) => (effective(&store, a), wants_own(&store, a, root)),
+            None => return,
+        }
+    };
+    if !place_profile(app, id) {
+        return;
+    }
+    let rt = tauri::async_runtime::handle();
+    // its own lane (Windows: when it has a browser of its own; elsewhere every account has one)
+    let own_lane = if cfg!(windows) { own } else { !eff.is_direct() };
+    let lane_port = if own_lane && !demo() {
+        match net::set_lane(rt.inner(), id, Some(&eff)) {
+            Ok(port) => Some(port),
+            Err(e) => {
+                eprintln!("network: {id}: {e}");
+                return;
+            }
+        }
+    } else {
+        None
+    };
+    let proxied = lane_port.is_some() || (cfg!(windows) && !own && root.port.is_some());
+    let url = account_url(app, id);
+    let settings = settings(app);
+    let media = account_media(app, id);
+    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
+        .initialization_script_for_all_frames(guard::init_script(settings.files, &media))
+        // Smooth transitions for what Max shows without one (ui/motion.js); top frame only.
+        .initialization_script(MOTION_SCRIPT)
+        .initialization_script_for_all_frames(if proxied { NO_WEBTRANSPORT } else { "" })
+        .on_permission_request(|webview, kind| permission(&webview, kind))
+        .on_download(|webview, event| match event {
+            DownloadEvent::Requested { destination, .. } => {
+                match download_target(webview.app_handle(), destination) {
+                    Some(path) => {
+                        *destination = path;
+                        true
+                    }
+                    None => false,
+                }
+            }
+            _ => true,
+        })
+        // HTML5 drag-and-drop of files into a chat, like in a browser.
+        .disable_drag_drop_handler()
+        .on_navigation(|url| {
+            if !page_scheme(url) {
+                // max://, ms-…: and other app links would start another program (the
+                // desktop MAX app) next to Hivo Max.
+                false
+            } else if demo() || host_allowed(url) {
+                true
+            } else {
+                open_external(url);
+                false
+            }
+        })
+        .on_new_window({
+            let app = app.clone();
+            let id = id.to_string();
+            move |url, _features| {
+                if is_web_max(&url) {
+                    // The Max page asks for another Max window (a click on its notification,
+                    // «open in new tab»): show this account in the app instead of a second
+                    // Max in a browser / popup window.
+                    open_in_app(&app, &id, url);
+                    NewWindowResponse::Deny
+                } else if url.scheme() == "https"
+                    && host_allowed(&url)
+                    && url.host_str().is_some_and(|h| !h.ends_with("max.ru"))
+                {
+                    // VK ID / Gosuslugi sign-in popups: same profile, inside the app.
+                    NewWindowResponse::Allow
+                } else {
+                    open_external(&url);
+                    NewWindowResponse::Deny
+                }
+            }
+        })
+        .on_document_title_changed({
+            let id = id.to_string();
+            move |webview: Webview<R>, title: String| {
+                if !broadcast::on_title(webview.app_handle(), &title)
+                    && !autoreply::on_title(webview.app_handle(), &title)
+                {
+                    on_title(webview.app_handle(), &id, &title)
+                }
+            }
+        });
+
+    #[cfg(windows)]
+    {
+        builder = if own {
+            // a browser of its own, whose only way out is the account's lane
+            let calls_direct = settings.calls_direct || eff.is_direct();
+            builder
+                .data_directory(own_root(app, id))
+                .additional_browser_args(&browser_args(lane_port, calls_direct))
+        } else {
+            builder
+                .data_directory(webview_root(app))
+                .additional_browser_args(&browser_args(root.port, root.calls_direct))
+        };
+        if let Some(bytes) = id_bytes(id) {
+            builder = builder.profile_identifier(bytes);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (webview_root(app), own);
+        builder = builder.data_directory(profile_dir(app, id));
+        if let Some(port) = lane_port {
+            if let Ok(url) = format!("socks5://127.0.0.1:{port}").parse() {
+                builder = builder.proxy_url(url);
+            }
+        }
+    }
+
+    let (pos, size) = content_bounds(app);
+    match window.add_child(builder, pos, size) {
+        Ok(webview) => {
+            if !visible {
+                let _ = webview.hide();
+            }
+            if settings.zoom != 100 {
+                let _ = webview.set_zoom(settings.zoom as f64 / 100.0);
+            }
+            #[cfg(windows)]
+            hook_media(app, &webview, id);
+        }
+        Err(e) => eprintln!("cannot create webview for {id}: {e}"),
+    }
+}
+
+/// Our microphone / camera handler and the «sound is playing» flag for an account page.
+#[cfg(windows)]
+fn hook_media<R: Runtime>(app: &AppHandle<R>, webview: &Webview<R>, id: &str) {
+    let app = app.clone();
+    let id = id.to_string();
+    let _ = webview.with_webview(move |pw| {
+        let Ok(core) = (unsafe { pw.controller().CoreWebView2() }) else {
+            return;
+        };
+        let (a1, id1) = (app.clone(), id.clone());
+        let (a2, id2) = (app.clone(), id.clone());
+        let media = account_media(&app, &id);
+        media::win::attach(
+            &core,
+            MAX_ORIGINS,
+            &media,
+            move |device, origin| media_decide(&a1, &id1, device, origin),
+            move |playing| {
+                let changed = app
+                    .state::<State>()
+                    .live
+                    .lock()
+                    .unwrap()
+                    .get_mut(&id)
+                    .is_some_and(|l| std::mem::replace(&mut l.audio, playing) != playing);
+                if changed {
+                    // Off the UI thread: reconcile may wake or put pages to sleep.
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        reconcile(&app);
+                        notify_changed(&app);
+                    });
+                }
+            },
+            move |source, text| media_error(&a2, &id2, &source, &text),
+        );
+    });
+}
+
+fn on_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) {
+    let state = app.state::<State>();
+    {
+        let live = state.live.lock().unwrap();
+        // An unloaded page says nothing about the account: keep its last known counter.
+        if live.get(id).is_none_or(|l| l.asleep) || title.is_empty() || title == BLANK {
+            return;
+        }
+    }
+    let n = parse_unread(title);
+    let previous = state.unread.lock().unwrap().insert(id.to_string(), n);
+    let checking = {
+        let mut live = state.live.lock().unwrap();
+        let l = live.get_mut(id);
+        let checking = l
+            .as_ref()
+            .is_some_and(|l| l.wake_until.is_some_and(|t| t > Instant::now()));
+        if let Some(l) = l {
+            l.checked_at = Some(now_secs());
+        }
+        checking
+    };
+    // A background check found new messages: one summary toast per account
+    // (a loaded Max page shows its own notifications).
+    if checking && n > previous.unwrap_or(0) && settings(app).notifications {
+        let name = state
+            .store
+            .lock()
+            .unwrap()
+            .accounts
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.name.clone())
+            .unwrap_or_default();
+        let _ = app
+            .notification()
+            .builder()
+            .title(format!("{APP_NAME} · {name}"))
+            .body(format!("Непрочитанных: {n}"))
+            .show();
+    }
+    if previous != Some(n) || checking {
+        notify_changed(app);
+    }
+}
+
+/// Shows the active account (or the settings panel), hides everything else.
+fn show_current<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<State>();
+    let panel_open = *state.panel_open.lock().unwrap();
+    let want = state.store.lock().unwrap().active.as_deref().map(label_of);
+    let target = if panel_open {
+        Some(PANEL_LABEL.to_string())
+    } else {
+        want.clone()
+    };
+    let changed = {
+        let mut shown = state.shown.lock().unwrap();
+        let changed = *shown != target;
+        shown.clone_from(&target);
+        changed
+    };
+    for (label, webview) in app.webviews() {
+        if label == PANEL_LABEL {
+            if panel_open {
+                let _ = webview.show();
+                let _ = webview.set_focus();
+            } else {
+                let _ = webview.hide();
+            }
+        } else if label.starts_with(ACCOUNT_PREFIX) {
+            if !panel_open && Some(&label) == want.as_ref() {
+                let _ = webview.show();
+                let _ = webview.set_focus();
+                // another account or back from the settings: the page slides in (motion.js)
+                if changed {
+                    let _ = webview.eval("window.__hvEnter && window.__hvEnter()");
+                }
+            } else {
+                let _ = webview.hide();
+            }
+        }
+    }
+}
+
+fn set_asleep<R: Runtime>(app: &AppHandle<R>, id: &str, asleep: bool) {
+    {
+        let state = app.state::<State>();
+        let mut live = state.live.lock().unwrap();
+        let Some(l) = live.get_mut(id) else {
+            return;
+        };
+        if l.asleep == asleep {
+            return;
+        }
+        l.asleep = asleep;
+        l.audio = false;
+    }
+    if asleep {
+        asks_drop_account(app, id);
+    }
+    let Some(webview) = app.get_webview(&label_of(id)) else {
+        if !asleep {
+            // Not loaded since start: build it now, hidden (show_current decides what is shown).
+            create_account_webview(app, id, false, false);
+            show_current(app);
+        }
+        return;
+    };
+    let url = if asleep {
+        BLANK.parse().expect("valid url")
+    } else {
+        account_url(app, id)
+    };
+    let _ = webview.navigate(url);
+}
+
+/// Which accounts stay loaded right now.
+fn awake_set(store: &Store, live: &HashMap<String, Live>, now: Instant) -> Vec<String> {
+    let s = &store.settings;
+    if !s.sleep {
+        return store.accounts.iter().map(|a| a.id.clone()).collect();
+    }
+    let mut recent: Vec<(&String, Instant)> = live
+        .iter()
+        .filter(|(id, _)| Some(*id) != store.active.as_ref())
+        .filter_map(|(id, l)| Some((id, l.last_used?)))
+        .collect();
+    recent.sort_by_key(|r| std::cmp::Reverse(r.1));
+    let recent: Vec<&String> = recent
+        .into_iter()
+        .take(s.keep_recent as usize)
+        .map(|(id, _)| id)
+        .collect();
+    let idle = Duration::from_secs(s.sleep_after_min as u64 * 60);
+    store
+        .accounts
+        .iter()
+        .filter(|a| {
+            let l = live.get(&a.id);
+            Some(&a.id) == store.active.as_ref()
+                || a.keep_awake
+                || l.is_some_and(|l| l.audio && !l.asleep)
+                || l.is_some_and(|l| l.broadcast)
+                || l.is_some_and(|l| l.autoreply)
+                || recent.contains(&&a.id)
+                || l.is_some_and(|l| l.wake_until.is_some_and(|t| t > now))
+                || l.is_some_and(|l| {
+                    !l.asleep && l.last_used.is_some_and(|t| now.duration_since(t) < idle)
+                })
+        })
+        .map(|a| a.id.clone())
+        .collect()
+}
+
+/// Puts accounts to sleep / wakes them so the loaded set matches `awake_set`.
+fn reconcile<R: Runtime>(app: &AppHandle<R>) {
+    let now = Instant::now();
+    let (awake, ids) = {
+        let state = app.state::<State>();
+        let store = state.store.lock().unwrap();
+        let live = state.live.lock().unwrap();
+        (
+            awake_set(&store, &live, now),
+            store
+                .accounts
+                .iter()
+                .map(|a| a.id.clone())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let mut changed = false;
+    for id in ids {
+        let should_sleep = !awake.contains(&id);
+        let was = app
+            .state::<State>()
+            .live
+            .lock()
+            .unwrap()
+            .get(&id)
+            .map(|l| l.asleep);
+        if was.is_some_and(|w| w != should_sleep) {
+            set_asleep(app, &id, should_sleep);
+            changed = true;
+        }
+    }
+    if changed {
+        notify_changed(app);
+    }
+}
+
+/// Every check interval: loads the sleeping accounts checked longest ago, for `CHECK_SECS`.
+fn sleep_tick<R: Runtime>(app: &AppHandle<R>, force: bool) {
+    let s = settings(app);
+    let state = app.state::<State>();
+    let now = Instant::now();
+    let due = {
+        let mut last = state.last_cycle.lock().unwrap();
+        let interval = Duration::from_secs(s.check_every_min as u64 * 60);
+        let due = force || last.is_none_or(|t| now.duration_since(t) >= interval);
+        if due {
+            *last = Some(now);
+        }
+        due
+    };
+    if s.sleep && due {
+        let mut live = state.live.lock().unwrap();
+        let mut sleeping: Vec<(&String, &mut Live)> =
+            live.iter_mut().filter(|(_, l)| l.asleep).collect();
+        sleeping.sort_by_key(|(_, l)| l.last_check);
+        let batch = if force { usize::MAX } else { CHECK_BATCH };
+        for (_, l) in sleeping.into_iter().take(batch) {
+            l.wake_until = Some(now + Duration::from_secs(CHECK_SECS));
+            l.last_check = Some(now);
+        }
+    }
+    reconcile(app);
+}
+
+fn downloads_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    let base = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().home_dir().map(|h| h.join("Downloads")))
+        .ok()?;
+    Some(base.join(APP_NAME))
+}
+
+/// Every download lands in Downloads\Hivo Max under the name the page suggested (cleaned),
+/// never over an existing file.
+fn download_target<R: Runtime>(app: &AppHandle<R>, suggested: &std::path::Path) -> Option<PathBuf> {
+    let dir = downloads_dir(app)?;
+    std::fs::create_dir_all(&dir).ok()?;
+    let name = guard::safe_file_name(
+        &suggested
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    );
+    let path = std::path::Path::new(&name);
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let mut candidate = dir.join(&name);
+    let mut i = 1;
+    while candidate.exists() && i < 1000 {
+        candidate = dir.join(format!("{stem} ({i}){ext}"));
+        i += 1;
+    }
+    Some(candidate)
+}
+
+/// Re-creates every account webview, so a changed init script takes effect.
+fn rebuild_webviews<R: Runtime>(app: &AppHandle<R>) {
+    let ids: Vec<(String, bool)> = {
+        let state = app.state::<State>();
+        let store = state.store.lock().unwrap();
+        let live = state.live.lock().unwrap();
+        store
+            .accounts
+            .iter()
+            .map(|a| (a.id.clone(), live.get(&a.id).is_some_and(|l| l.asleep)))
+            .collect()
+    };
+    for (id, _) in &ids {
+        asks_drop_account(app, id);
+    }
+    for (label, webview) in app.webviews() {
+        if label.starts_with(ACCOUNT_PREFIX) {
+            let _ = webview.close();
+        }
+    }
+    let app = app.clone();
+    // Closing is asynchronous: give WebView2 a moment before the same labels are used again.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        for (id, asleep) in &ids {
+            create_account_webview(&app, id, false, *asleep);
+        }
+        show_current(&app);
+    });
+}
+
+/// Re-creates one account's webview (its start script changed).
+fn rebuild_account<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    asks_drop_account(app, id);
+    let Some(w) = app.get_webview(&label_of(id)) else {
+        return;
+    };
+    let _ = w.close();
+    let app = app.clone();
+    let id = id.to_string();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        let asleep = app
+            .state::<State>()
+            .live
+            .lock()
+            .unwrap()
+            .get(&id)
+            .is_some_and(|l| l.asleep);
+        create_account_webview(&app, &id, false, asleep);
+        show_current(&app);
+    });
+}
+
+fn open_folder(path: &std::path::Path) {
+    let _ = std::fs::create_dir_all(path);
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer").arg(path).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(path).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    }
+}
+
+/// «Запускать вместе с Windows»: HKCU\...\Run, nothing else is touched.
+fn set_autostart(on: bool) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+        let mut cmd = std::process::Command::new("reg");
+        if on {
+            let Ok(exe) = std::env::current_exe() else {
+                return;
+            };
+            cmd.args([
+                "add",
+                KEY,
+                "/v",
+                APP_NAME,
+                "/t",
+                "REG_SZ",
+                "/d",
+                &format!("\"{}\"", exe.display()),
+                "/f",
+            ]);
+        } else {
+            cmd.args(["delete", KEY, "/v", APP_NAME, "/f"]);
+        }
+        let _ = cmd.creation_flags(CREATE_NO_WINDOW).status();
+    }
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+/// Checks for an update off the UI thread; `manual` also reports "no update" / errors.
+fn check_update<R: Runtime>(app: &AppHandle<R>, manual: bool) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = update::check();
+        match &result {
+            Ok(found) => {
+                *app.state::<State>().update.lock().unwrap() = found.clone();
+                notify_changed(&app);
+            }
+            Err(e) => eprintln!("update check failed: {e}"),
+        }
+        if manual {
+            let text = match result {
+                Ok(Some(u)) => format!(
+                    "Есть обновление: {} (сборка {}). Нажмите «Обновить».",
+                    u.version, u.build
+                ),
+                Ok(None) => format!(
+                    "Установлена последняя версия: {} (сборка {}).",
+                    update::current_version(),
+                    update::current_build()
+                ),
+                Err(e) => format!("Не удалось проверить обновления: {e}"),
+            };
+            let _ = app.emit("notice", text);
+        }
+    });
+}
+
+fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
+    let broadcasting = broadcast::is_live(app);
+    // before the state locks: autoreply never takes them while holding its own
+    let ai = autoreply::badges(app);
+    let state = app.state::<State>();
+    let store = state.store.lock().unwrap();
+    let unread = state.unread.lock().unwrap();
+    let live = state.live.lock().unwrap();
+    let pending = state.update.lock().unwrap().clone();
+    let panel_open = *state.panel_open.lock().unwrap();
+    let panel_broadcast = *state.panel_broadcast.lock().unwrap();
+    let panel_ai = *state.panel_ai.lock().unwrap();
+    let net_restart = state.net_restart.lock().unwrap().clone();
+    let root = *state.root.lock().unwrap();
+    let now = Instant::now();
+    Snapshot {
+        accounts: store
+            .accounts
+            .iter()
+            .map(|a| {
+                let l = live.get(&a.id);
+                AccountView {
+                    id: a.id.clone(),
+                    name: a.name.clone(),
+                    color: a.color.clone(),
+                    unread: unread.get(&a.id).copied().unwrap_or(0),
+                    keep_awake: a.keep_awake,
+                    asleep: l.is_some_and(|l| l.asleep),
+                    checking: l.is_some_and(|l| l.wake_until.is_some_and(|t| t > now)),
+                    checked_at: l.and_then(|l| l.checked_at),
+                    media: a.media,
+                    audio: l.is_some_and(|l| l.audio && !l.asleep),
+                    net: a.net.as_ref().map(Net::view),
+                    net_now: effective(&store, a).view(),
+                    net_waiting: cfg!(windows) && wants_own(&store, a, root) != a.own_home,
+                    net_restart: net_restart.contains(&a.id),
+                    ai: ai.get(&a.id).cloned(),
+                }
+            })
+            .collect(),
+        active: store.active.clone(),
+        update: pending,
+        settings: store.settings.clone(),
+        panel_open,
+        panel_broadcast,
+        panel_ai,
+        broadcasting,
+        app_net: store.net.clone().unwrap_or(Net::Direct).view(),
+        calls_direct_now: root.calls_direct,
+        version: update::current_version().to_string(),
+        build: update::current_build(),
+    }
+}
+
+fn notify_changed<R: Runtime>(app: &AppHandle<R>) {
+    let snap = snapshot(app);
+    let total: u32 = snap.accounts.iter().map(|a| a.unread).sum();
+    if let Some(window) = app.get_window("main") {
+        let title = if total > 0 {
+            format!("{APP_NAME} ({total})")
+        } else {
+            APP_NAME.to_string()
+        };
+        let _ = window.set_title(&title);
+    }
+    let _ = app.emit_to(RAIL_LABEL, "state", snap.clone());
+    let _ = app.emit_to(PANEL_LABEL, "state", snap);
+}
+
+/// The account's page is shown on screen now (the active account, settings closed).
+fn is_shown<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    let state = app.state::<State>();
+    let open = *state.panel_open.lock().unwrap();
+    !open && state.store.lock().unwrap().active.as_deref() == Some(id)
+}
+
+/// Takes the account's page for one job of the broadcast or the auto-reply; false = the other one
+/// has it.
+fn page_claim<R: Runtime>(app: &AppHandle<R>, id: &str, who: &'static str) -> bool {
+    let state = app.state::<State>();
+    let mut jobs = state.page_jobs.lock().unwrap();
+    match jobs.get(id) {
+        Some(w) => *w == who,
+        None => {
+            jobs.insert(id.to_string(), who);
+            true
+        }
+    }
+}
+
+fn page_release<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    app.state::<State>().page_jobs.lock().unwrap().remove(id);
+}
+
+/// Another job (the broadcast) drives the page now.
+fn page_busy<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    app.state::<State>()
+        .page_jobs
+        .lock()
+        .unwrap()
+        .get(id)
+        .is_some_and(|w| *w != "autoreply")
+}
+
+// ---------- commands (our local pages only) ----------
+
+fn from_ui<R: Runtime>(webview: &Webview<R>) -> Result<(), String> {
+    if [RAIL_LABEL, PANEL_LABEL, ASK_LABEL].contains(&webview.label()) {
+        Ok(())
+    } else {
+        Err("forbidden".into())
+    }
+}
+
+#[tauri::command(async)]
+fn state_get<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<Snapshot, String> {
+    from_ui(&webview)?;
+    Ok(snapshot(&app))
+}
+
+fn select<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let state = app.state::<State>();
+    {
+        let mut store = state.store.lock().unwrap();
+        if let Some(prev) = store.active.clone() {
+            if let Some(l) = state.live.lock().unwrap().get_mut(&prev) {
+                l.last_used = Some(Instant::now());
+            }
+        }
+        store.active = Some(id.to_string());
+        save_store(app, &store);
+    }
+    *state.panel_open.lock().unwrap() = false;
+    if let Some(l) = state.live.lock().unwrap().get_mut(id) {
+        l.last_used = Some(Instant::now());
+    }
+    set_asleep(app, id, false);
+    show_current(app);
+    reconcile(app);
+    notify_changed(app);
+}
+
+/// Adds an account. `net`: its network before the first sign-in (`None` = as the app); `name`: what
+/// to call it.
+#[tauri::command(async)]
+fn account_add<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    net: Option<Net>,
+    name: Option<String>,
+) -> Result<String, String> {
+    from_ui(&webview)?;
+    let net = net.map(Net::normalized).transpose()?;
+    let name: Option<String> = name
+        .map(|n| n.trim().chars().take(40).collect())
+        .filter(|n: &String| !n.is_empty());
+    let state = app.state::<State>();
+    let id = {
+        let mut store = state.store.lock().unwrap();
+        if store.accounts.len() >= MAX_ACCOUNTS {
+            return Err(format!("Не больше {MAX_ACCOUNTS} аккаунтов"));
+        }
+        let id = new_id();
+        let n = store.accounts.len();
+        store.accounts.push(Account {
+            id: id.clone(),
+            name: name.unwrap_or_else(|| format!("Аккаунт {}", n + 1)),
+            color: COLORS[n % COLORS.len()].to_string(),
+            keep_awake: false,
+            media: Media::default(),
+            net,
+            own_home: false,
+            legacy_wg: None,
+        });
+        save_store(&app, &store);
+        id
+    };
+    create_account_webview(&app, &id, false, false);
+    select(&app, &id);
+    Ok(id)
+}
+
+#[tauri::command(async)]
+fn account_select<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    if !app
+        .state::<State>()
+        .store
+        .lock()
+        .unwrap()
+        .accounts
+        .iter()
+        .any(|a| a.id == id)
+    {
+        return Err("unknown account".into());
+    }
+    create_account_webview(&app, &id, false, false);
+    select(&app, &id);
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct AccountPatch {
+    name: Option<String>,
+    color: Option<String>,
+    keep_awake: Option<bool>,
+    media: Option<Media>,
+}
+
+#[tauri::command(async)]
+fn account_update<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+    patch: AccountPatch,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    let mut screen_changed = false;
+    let mut media_changed = false;
+    {
+        let state = app.state::<State>();
+        let mut store = state.store.lock().unwrap();
+        let Some(a) = store.accounts.iter_mut().find(|a| a.id == id) else {
+            return Err("unknown account".into());
+        };
+        if let Some(name) = patch.name {
+            let name: String = name.trim().chars().take(40).collect();
+            if !name.is_empty() {
+                a.name = name;
+            }
+        }
+        if let Some(color) = patch.color {
+            let ok = color.len() == 7
+                && color.starts_with('#')
+                && color[1..].chars().all(|c| c.is_ascii_hexdigit());
+            if ok {
+                a.color = color;
+            }
+        }
+        if let Some(k) = patch.keep_awake {
+            a.keep_awake = k;
+        }
+        if let Some(m) = patch.media {
+            // Screen sharing is switched in the page's start script: reload that page.
+            screen_changed = a.media.screen_blocked() != m.screen_blocked();
+            media_changed = a.media != m;
+            a.media = m;
+        }
+        save_store(&app, &store);
+    }
+    if screen_changed {
+        rebuild_account(&app, &id);
+    } else if media_changed {
+        apply_media(&app, &id);
+    }
+    reconcile(&app);
+    notify_changed(&app);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn account_reload<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    reload(&app, &id);
+    Ok(())
+}
+
+fn reload<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let asleep = app
+        .state::<State>()
+        .live
+        .lock()
+        .unwrap()
+        .get(id)
+        .is_some_and(|l| l.asleep);
+    if !asleep {
+        asks_drop_account(app, id);
+        if let Some(w) = app.get_webview(&label_of(id)) {
+            let _ = w.navigate(account_url(app, id));
+        }
+    }
+}
+
+/// Sets the network of an account (`id`), or of the whole app (`id` = None). `net` = None: the
+/// account follows the app again / the app goes straight.
+#[tauri::command(async)]
+fn net_set<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: Option<String>,
+    net: Option<Net>,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    let net = net.map(Net::normalized).transpose()?;
+    let touched: Vec<String> = {
+        let state = app.state::<State>();
+        let mut store = state.store.lock().unwrap();
+        let touched = match &id {
+            Some(id) => {
+                let Some(a) = store.accounts.iter_mut().find(|a| &a.id == id) else {
+                    return Err("unknown account".into());
+                };
+                if a.net == net {
+                    return Ok(());
+                }
+                a.net = net;
+                vec![id.clone()]
+            }
+            None => {
+                let net = net.filter(|n| !n.is_direct());
+                if store.net == net {
+                    return Ok(());
+                }
+                store.net = net;
+                store
+                    .accounts
+                    .iter()
+                    .filter(|a| a.net.is_none())
+                    .map(|a| a.id.clone())
+                    .collect()
+            }
+        };
+        save_store(&app, &store);
+        touched
+    };
+    if id.is_none() {
+        // the shared browser's lane follows the app at once
+        if root(&app).port.is_some() {
+            let app_net = app
+                .state::<State>()
+                .store
+                .lock()
+                .unwrap()
+                .net
+                .clone()
+                .unwrap_or(Net::Direct);
+            net::set_lane(
+                tauri::async_runtime::handle().inner(),
+                net::APP_LANE,
+                Some(&app_net),
+            )?;
+        }
+    }
+    for id in &touched {
+        apply_net(&app, id);
+    }
+    notify_changed(&app);
+    Ok(())
+}
+
+/// Puts a changed network into effect for one account. Its own browser stays: only what is behind
+/// its lane changes, and the page reloads. Its browser changes (own ↔ shared): the page closes, the
+/// profile moves, and it opens again.
+fn apply_net<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let root = root(app);
+    let (eff, want, home) = {
+        let state = app.state::<State>();
+        let store = state.store.lock().unwrap();
+        match store.accounts.iter().find(|a| a.id == id) {
+            Some(a) => (effective(&store, a), wants_own(&store, a, root), a.own_home),
+            None => return,
+        }
+    };
+    let rt = tauri::async_runtime::handle();
+    if cfg!(windows) && want == home {
+        if want {
+            let _ = net::set_lane(rt.inner(), id, Some(&eff));
+        }
+        reload(app, id);
+        return;
+    }
+    asks_drop_account(app, id);
+    let had = match app.get_webview(&label_of(id)) {
+        Some(w) => {
+            let _ = w.close();
+            true
+        }
+        None => false,
+    };
+    // the old lane closes: nothing can go out through it any more
+    let _ = net::set_lane(rt.inner(), id, None);
+    let app = app.clone();
+    let id = id.to_string();
+    std::thread::spawn(move || {
+        // WebView2 lets go of the profile a moment after the page closes
+        let mut placed = false;
+        for _ in 0..40 {
+            std::thread::sleep(Duration::from_millis(500));
+            if place_profile(&app, &id) {
+                placed = true;
+                break;
+            }
+        }
+        {
+            let state = app.state::<State>();
+            let mut restart = state.net_restart.lock().unwrap();
+            if placed {
+                restart.remove(&id);
+            } else {
+                restart.insert(id.clone());
+            }
+        }
+        let asleep = app
+            .state::<State>()
+            .live
+            .lock()
+            .unwrap()
+            .get(&id)
+            .is_none_or(|l| l.asleep);
+        if had || !asleep {
+            create_account_webview(&app, &id, false, false);
+        }
+        show_current(&app);
+        notify_changed(&app);
+    });
+}
+
+/// Tries a network setting before it is saved: milliseconds to open web.max.ru through it.
+#[tauri::command]
+async fn net_check<R: Runtime>(webview: Webview<R>, net: Net) -> Result<u64, String> {
+    from_ui(&webview)?;
+    net::check(net).await
+}
+
+/// Tunnel state of WireGuard lanes: accounts by id, the shared browser as `app`.
+#[tauri::command(async)]
+fn net_status<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+) -> Result<HashMap<String, wg::Status>, String> {
+    from_ui(&webview)?;
+    let ids: Vec<String> = {
+        let state = app.state::<State>();
+        let store = state.store.lock().unwrap();
+        store.accounts.iter().map(|a| a.id.clone()).collect()
+    };
+    Ok(ids
+        .into_iter()
+        .chain([net::APP_LANE.to_string()])
+        .filter_map(|lane| net::lane_status(&lane).map(|s| (lane, s)))
+        .collect())
+}
+
+/// Moves the account to position `to` (drag-and-drop in the rail, arrows in settings).
+#[tauri::command(async)]
+fn account_move<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+    to: usize,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    {
+        let state = app.state::<State>();
+        let mut store = state.store.lock().unwrap();
+        if let Some(i) = store.accounts.iter().position(|a| a.id == id) {
+            let a = store.accounts.remove(i);
+            let to = to.min(store.accounts.len());
+            store.accounts.insert(to, a);
+            save_store(&app, &store);
+        }
+    }
+    notify_changed(&app);
+    Ok(())
+}
+
+/// Removes the account and deletes its profile (sign-out on this computer).
+#[tauri::command]
+async fn account_remove<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    let next = {
+        let state = app.state::<State>();
+        let mut store = state.store.lock().unwrap();
+        store.accounts.retain(|a| a.id != id);
+        if store.active.as_deref() == Some(id.as_str()) {
+            store.active = store.accounts.first().map(|a| a.id.clone());
+        }
+        save_store(&app, &store);
+        state.unread.lock().unwrap().remove(&id);
+        state.live.lock().unwrap().remove(&id);
+        store.active.clone()
+    };
+    asks_drop_account(&app, &id);
+    if let Some(w) = app.get_webview(&label_of(&id)) {
+        let _ = w.clear_all_browsing_data();
+        let _ = w.close();
+    }
+    let _ = net::set_lane(tauri::async_runtime::handle().inner(), &id, None);
+    #[cfg(windows)]
+    {
+        // an account's own browser: its folder goes once the browser has closed
+        let own = own_root(&app, &id);
+        if own.exists() {
+            std::thread::spawn(move || {
+                for _ in 0..60 {
+                    std::thread::sleep(Duration::from_millis(500));
+                    if std::fs::remove_dir_all(&own).is_ok() || !own.exists() {
+                        break;
+                    }
+                }
+            });
+        }
+    }
+    #[cfg(windows)]
+    if let Some(bytes) = id_bytes(&id) {
+        // The profile is gone once no webview uses it; WebView2 may hold it a moment longer.
+        let _ = app.remove_profile(bytes).await;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::fs::remove_dir_all(profile_dir(&app, &id));
+    }
+    if let Some(next) = next {
+        create_account_webview(&app, &next, false, false);
+        select(&app, &next);
+    } else {
+        show_current(&app);
+        notify_changed(&app);
+    }
+    Ok(())
+}
+
+/// Native context menu for an account tile (a page menu could not draw over the Max webview).
+#[tauri::command(async)]
+fn account_menu<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    let (keep, asleep) = {
+        let state = app.state::<State>();
+        let keep = state
+            .store
+            .lock()
+            .unwrap()
+            .accounts
+            .iter()
+            .find(|a| a.id == id)
+            .is_some_and(|a| a.keep_awake);
+        let asleep = state
+            .live
+            .lock()
+            .unwrap()
+            .get(&id)
+            .is_some_and(|l| l.asleep);
+        (keep, asleep)
+    };
+    let e = |e: tauri::Error| e.to_string();
+    let item = |key: &str, text: &str| {
+        MenuItemBuilder::with_id(format!("{key}:{id}"), text)
+            .build(&app)
+            .map_err(e)
+    };
+    let keep_item = CheckMenuItemBuilder::with_id(format!("keep:{id}"), "Не усыплять")
+        .checked(keep)
+        .build(&app)
+        .map_err(e)?;
+    let mut menu = MenuBuilder::new(&app)
+        .item(&item("edit", "Изменить…")?)
+        .item(&item("reload", "Перезагрузить")?)
+        .item(&keep_item);
+    if !asleep {
+        menu = menu.item(&item("sleep", "Усыпить сейчас")?);
+    }
+    // the AI auto-reply of this account: pause / go on
+    if let Some(b) = autoreply::badges(&app).get(&id) {
+        menu = menu.separator().item(&item(
+            if b.paused { "ai-resume" } else { "ai-pause" },
+            if b.paused {
+                "Автоответчик: продолжить"
+            } else {
+                "Автоответчик: пауза"
+            },
+        )?);
+    }
+    let menu = menu
+        .separator()
+        .item(&item("remove", "Удалить аккаунт…")?)
+        .build()
+        .map_err(e)?;
+    if let Some(window) = app.get_window("main") {
+        window.popup_menu(&menu).map_err(e)?;
+    }
+    Ok(())
+}
+
+/// Builds the settings page if it is not there yet (hidden unless the panel is open).
+/// Returns true if it was built now.
+fn ensure_panel<R: Runtime>(app: &AppHandle<R>, focus: Option<&str>, intent: Option<&str>) -> bool {
+    let state = app.state::<State>();
+    let _building = state.building.lock().unwrap();
+    if app.get_webview(PANEL_LABEL).is_some() {
+        return false;
+    }
+    let Some(window) = app.get_window("main") else {
+        return false;
+    };
+    let (pos, size) = content_bounds(app);
+    let mut page = match focus {
+        Some(id) => format!("settings.html#account={id}"),
+        None => "settings.html#".into(),
+    };
+    if let Some(intent) = intent {
+        page.push_str(&format!("&intent={}", intent_param(intent)));
+    }
+    match window.add_child(local_page(app, PANEL_LABEL, &page), pos, size) {
+        Ok(w) => {
+            if !*state.panel_open.lock().unwrap() {
+                let _ = w.hide();
+            }
+            true
+        }
+        Err(e) => {
+            eprintln!("cannot create the settings page: {e}");
+            false
+        }
+    }
+}
+
+/// Percent-encodes an intent for the settings page URL (letters, digits and `-_.:` stay as they are).
+fn intent_param(intent: &str) -> String {
+    intent
+        .bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b':' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[derive(Clone, Serialize)]
+struct Intent {
+    intent: String,
+    /// The panel was closed and opened only for this: it closes again when the dialog is answered.
+    solo: bool,
+}
+
+fn open_panel<R: Runtime>(app: &AppHandle<R>, focus: Option<String>) {
+    open_panel_for(app, focus, None);
+}
+
+/// Opens the settings panel, optionally for a dialog the rail cannot draw in its narrow strip
+/// (removing an account, installing an update, a message): `remove:<id>`, `install`, `notice:<text>`.
+fn open_panel_for<R: Runtime>(app: &AppHandle<R>, focus: Option<String>, intent: Option<String>) {
+    let was_open = std::mem::replace(&mut *app.state::<State>().panel_open.lock().unwrap(), true);
+    *app.state::<State>().panel_broadcast.lock().unwrap() = false;
+    *app.state::<State>().panel_ai.lock().unwrap() = false;
+    let intent = intent.map(|i| if was_open { i } else { format!("solo:{i}") });
+    if ensure_panel(app, focus.as_deref(), intent.as_deref()) {
+        // Just built: the page reads the focused account and the intent from its URL.
+    } else if let Some(i) = intent {
+        let (solo, i) = match i.strip_prefix("solo:") {
+            Some(rest) => (true, rest.to_string()),
+            None => (false, i),
+        };
+        if !was_open {
+            let _ = app.emit_to(PANEL_LABEL, "opened", ());
+        }
+        let _ = app.emit_to(PANEL_LABEL, "intent", Intent { intent: i, solo });
+    } else if let Some(id) = focus {
+        let _ = app.emit_to(PANEL_LABEL, "focus-account", id);
+    } else {
+        let _ = app.emit_to(PANEL_LABEL, "opened", ());
+    }
+    show_current(app);
+    notify_changed(app);
+}
+
+#[tauri::command(async)]
+fn panel_open<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    account: Option<String>,
+    intent: Option<String>,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    if let Some(i) = &intent {
+        let ok = i == "install"
+            || i == "add"
+            || i.starts_with("notice:")
+            || i.starts_with("error:")
+            || i.strip_prefix("remove:")
+                .is_some_and(|id| id_bytes(id).is_some());
+        if !ok || i.len() > 2000 {
+            return Err("unknown intent".into());
+        }
+    }
+    open_panel_for(&app, account, intent);
+    Ok(())
+}
+
+/// The panel page showing one module (the rail's «Рассылка» / «ИИ-ответы») instead of the settings.
+fn open_module<R: Runtime>(app: &AppHandle<R>, ai: bool) {
+    let state = app.state::<State>();
+    *state.panel_open.lock().unwrap() = true;
+    *state.panel_broadcast.lock().unwrap() = !ai;
+    *state.panel_ai.lock().unwrap() = ai;
+    if !ensure_panel(app, None, None) {
+        let _ = app.emit_to(PANEL_LABEL, "opened", ());
+    }
+    show_current(app);
+    notify_changed(app);
+}
+
+/// The rail's «Рассылка» button: the same panel page, showing only the broadcast.
+#[tauri::command(async)]
+fn broadcast_open<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    open_module(&app, false);
+    Ok(())
+}
+
+/// The rail's «ИИ-ответы» button: the same panel page, showing only the AI auto-reply.
+#[tauri::command(async)]
+fn ai_open<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    open_module(&app, true);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn panel_close<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    *app.state::<State>().panel_open.lock().unwrap() = false;
+    show_current(&app);
+    notify_changed(&app);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn settings_set<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    settings: Settings,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    let new = settings.clamp();
+    let old = {
+        let state = app.state::<State>();
+        let mut store = state.store.lock().unwrap();
+        let old = store.settings.clone();
+        store.settings = new.clone();
+        save_store(&app, &store);
+        old
+    };
+    if old.files != new.files {
+        rebuild_webviews(&app);
+    }
+    if old.zoom != new.zoom {
+        for (label, w) in app.webviews() {
+            if label.starts_with(ACCOUNT_PREFIX) {
+                let _ = w.set_zoom(new.zoom as f64 / 100.0);
+            }
+        }
+    }
+    if old.autostart != new.autostart {
+        set_autostart(new.autostart);
+    }
+    reconcile(&app);
+    notify_changed(&app);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn check_sleeping_now<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    sleep_tick(&app, true);
+    notify_changed(&app);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn downloads_open<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    if let Some(dir) = downloads_dir(&app) {
+        open_folder(&dir);
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn update_check<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    check_update(&app, true);
+    Ok(())
+}
+
+/// Downloads, checks and starts the update found by `check_update`; the app quits after.
+#[tauri::command]
+async fn update_install<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    let found = app
+        .state::<State>()
+        .update
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or("Обновление не найдено")?;
+    let path = tauri::async_runtime::spawn_blocking(move || update::download(&found))
+        .await
+        .map_err(|e| e.to_string())??;
+    std::process::Command::new(&path)
+        .args(["/P", "/R"])
+        .spawn()
+        .map_err(|e| format!("не удалось запустить установщик: {e}"))?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn ask_list<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<Vec<Ask>, String> {
+    from_ui(&webview)?;
+    Ok(app.state::<State>().asks.lock().unwrap().clone())
+}
+
+/// The prompt's answer. `remember` keeps it in the account's settings; allowing a refused
+/// request always does (the page then asks again).
+#[tauri::command(async)]
+fn ask_answer<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: u64,
+    allow: bool,
+    remember: bool,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    let state = app.state::<State>();
+    let Some(ask) = state
+        .asks
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|a| a.id == id)
+        .cloned()
+    else {
+        return Ok(());
+    };
+    // A Windows hint only closes: there is nothing to remember.
+    let remember = !ask.system && (remember || (ask.blocked && allow));
+    // Requests of the same account and device waiting behind this one get the same answer.
+    let same: Vec<u64> = {
+        let mut asks = state.asks.lock().unwrap();
+        let ids: Vec<u64> = asks
+            .iter()
+            .filter(|a| {
+                a.id == id
+                    || (!a.blocked
+                        && !a.system
+                        && !ask.system
+                        && a.account == ask.account
+                        && a.device == ask.device)
+            })
+            .map(|a| a.id)
+            .collect();
+        asks.retain(|a| !ids.contains(&a.id));
+        ids
+    };
+    if !ask.blocked && !ask.system {
+        finish_requests(&app, same, allow);
+    }
+    if remember {
+        let mut store = state.store.lock().unwrap();
+        if let Some(a) = store.accounts.iter_mut().find(|a| a.id == ask.account) {
+            a.media.set(
+                ask.device,
+                if allow { Access::Allow } else { Access::Block },
+            );
+        }
+        save_store(&app, &store);
+    }
+    if remember {
+        apply_media(&app, &ask.account);
+    }
+    asks_changed(&app);
+    notify_changed(&app);
+    Ok(())
+}
+
+/// Windows' own privacy switches («Разрешить приложениям доступ к микрофону / камере»).
+#[tauri::command(async)]
+fn privacy_open<R: Runtime>(
+    webview: Webview<R>,
+    device: Device,
+    sound: Option<bool>,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    #[cfg(windows)]
+    {
+        let page = match (device, sound.unwrap_or(false)) {
+            (Device::Mic, true) => "ms-settings:sound",
+            (Device::Camera, true) => "ms-settings:camera",
+            (Device::Mic, false) => "ms-settings:privacy-microphone",
+            (Device::Camera, false) => "ms-settings:privacy-webcam",
+        };
+        let _ = std::process::Command::new("explorer").arg(page).spawn();
+    }
+    #[cfg(not(windows))]
+    let _ = (device, sound);
+    Ok(())
+}
+
+/// The prompt's «Настройки»: the settings page, scrolled to calls.
+#[tauri::command(async)]
+fn ask_settings<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    open_panel(&app, None);
+    let _ = app.emit_to(PANEL_LABEL, "focus-calls", ());
+    Ok(())
+}
+
+#[derive(Clone, Serialize)]
+struct MenuAction {
+    action: String,
+    id: String,
+}
+
+// ---------- рассылка по базе (broadcast.rs) ----------
+
+// ---------- ИИ-автоответчик ----------
+
+#[tauri::command(async)]
+fn ai_get<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<autoreply::View, String> {
+    from_ui(&webview)?;
+    Ok(autoreply::view(&app))
+}
+
+/// `key`: None keeps the saved key, "" removes it. The page never gets the key back.
+#[tauri::command(async)]
+fn ai_set<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    config: autoreply::Config,
+    key: Option<String>,
+) -> Result<autoreply::View, String> {
+    from_ui(&webview)?;
+    autoreply::set(&app, config, key)
+}
+
+#[tauri::command(async)]
+fn ai_account<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+    on: bool,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    if id_bytes(&id).is_none() {
+        return Err("unknown account".into());
+    }
+    autoreply::set_account(&app, &id, on);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn ai_pause<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+    paused: bool,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    autoreply::set_paused(&app, &id, paused);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn ai_chat<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    account: String,
+    key: String,
+    action: String,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    autoreply::chat_action(&app, &account, &key, &action)
+}
+
+#[tauri::command(async)]
+fn ai_journal_clear<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    autoreply::journal_clear(&app);
+    Ok(())
+}
+
+/// The service a pasted key belongs to (by its look, no request).
+#[tauri::command]
+fn ai_detect<R: Runtime>(webview: Webview<R>, key: String) -> Result<autoreply::Detected, String> {
+    from_ui(&webview)?;
+    Ok(autoreply::detect(&key))
+}
+
+/// The models the key may use. `key`: None = the saved one; `provider`: None = by the key.
+#[tauri::command(async)]
+fn ai_models<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    provider: Option<ai::Provider>,
+    base_url: String,
+    key: Option<String>,
+) -> Result<autoreply::ModelsView, String> {
+    from_ui(&webview)?;
+    autoreply::models(&app, provider, &base_url, key)
+}
+
+/// Автоответ в нерабочее время: the whole setting (hours, text, accounts, own texts).
+#[tauri::command(async)]
+fn night_set<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    config: night::Config,
+) -> Result<autoreply::View, String> {
+    from_ui(&webview)?;
+    autoreply::set_night(&app, config)
+}
+
+#[tauri::command(async)]
+fn ai_test<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<String, String> {
+    from_ui(&webview)?;
+    autoreply::test(&app)
+}
+
+#[tauri::command(async)]
+fn bc_get<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<broadcast::View, String> {
+    from_ui(&webview)?;
+    Ok(broadcast::view(&app))
+}
+
+#[tauri::command(async)]
+fn bc_import<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    text: String,
+) -> Result<broadcast::Imported, String> {
+    from_ui(&webview)?;
+    broadcast::import(&app, &text)
+}
+
+#[tauri::command(async)]
+fn bc_configure<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    text: String,
+    accounts: Vec<String>,
+    limits: broadcast::Limits,
+) -> Result<usize, String> {
+    from_ui(&webview)?;
+    broadcast::configure(&app, &text, accounts, limits)
+}
+
+#[tauri::command(async)]
+fn bc_clear<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    pending_only: bool,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    broadcast::clear_list(&app, pending_only)
+}
+
+#[tauri::command(async)]
+fn bc_start<R: Runtime>(webview: Webview<R>, app: AppHandle<R>, trial: bool) -> Result<(), String> {
+    from_ui(&webview)?;
+    broadcast::start(&app, trial)
+}
+
+#[tauri::command(async)]
+fn bc_stop<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    broadcast::stop(&app, "Остановлено вами.");
+    Ok(())
+}
+
+/// A photo or document picked in the broadcast page: the bytes are the raw request body, the
+/// name, type and text variant come in headers (percent-encoded).
+#[tauri::command(async)]
+fn bc_attach_add<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<broadcast::Attachment, String> {
+    from_ui(&webview)?;
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err("Файл не передан.".into());
+    };
+    let header = |k: &str| -> String {
+        let v = request
+            .headers()
+            .get(k)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        url::form_urlencoded::parse(format!("v={v}").as_bytes())
+            .next()
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_default()
+    };
+    let variants = header("x-variants")
+        .split(',')
+        .filter_map(|v| v.trim().parse::<usize>().ok())
+        .collect();
+    broadcast::attach_add(&app, &header("x-name"), &header("x-type"), data, variants)
+}
+
+#[tauri::command(async)]
+fn bc_attach_remove<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    broadcast::attach_remove(&app, &id)
+}
+
+#[tauri::command(async)]
+fn bc_attach_variants<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    ids: Vec<String>,
+    variants: Vec<usize>,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    broadcast::attach_variants(&app, &ids, variants)
+}
+
+/// The bytes of an attachment, for its preview in the broadcast page.
+#[tauri::command(async)]
+fn bc_attach_data<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+) -> Result<tauri::ipc::Response, String> {
+    from_ui(&webview)?;
+    broadcast::attach_data(&app, &id).map(tauri::ipc::Response::new)
+}
+
+#[tauri::command(async)]
+fn bc_not_found_txt<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<String, String> {
+    from_ui(&webview)?;
+    let path = broadcast::not_found_txt(&app)?;
+    if let Some(dir) = path.parent() {
+        open_folder(dir);
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command(async)]
+fn bc_report<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<String, String> {
+    from_ui(&webview)?;
+    let path = broadcast::report(&app)?;
+    if let Some(dir) = path.parent() {
+        open_folder(dir);
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
+fn on_menu<R: Runtime>(app: &AppHandle<R>, raw: &str) {
+    let Some((action, id)) = raw.split_once(':') else {
+        return;
+    };
+    match action {
+        "reload" => reload(app, id),
+        "ai-pause" => autoreply::set_paused(app, id, true),
+        "ai-resume" => autoreply::set_paused(app, id, false),
+        "edit" => open_panel(app, Some(id.to_string())),
+        "sleep" => {
+            let state = app.state::<State>();
+            let active = state.store.lock().unwrap().active.clone();
+            if active.as_deref() != Some(id) {
+                if let Some(l) = state.live.lock().unwrap().get_mut(id) {
+                    l.last_used = None;
+                    l.wake_until = None;
+                }
+                set_asleep(app, id, true);
+                notify_changed(app);
+            }
+        }
+        "keep" => {
+            {
+                let state = app.state::<State>();
+                let mut store = state.store.lock().unwrap();
+                if let Some(a) = store.accounts.iter_mut().find(|a| a.id == id) {
+                    a.keep_awake = !a.keep_awake;
+                }
+                save_store(app, &store);
+            }
+            reconcile(app);
+            notify_changed(app);
+        }
+        _ => {
+            let _ = app.emit_to(
+                RAIL_LABEL,
+                "menu",
+                MenuAction {
+                    action: action.to_string(),
+                    id: id.to_string(),
+                },
+            );
+        }
+    }
+}
+
+pub fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // A second copy would fight over the same profiles: focus the running one.
+            if let Some(w) = app.get_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_notification::init())
+        .manage(State::default())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            autoreply::load(&handle);
+            let mut store = load_store(&handle);
+            store.active = store
+                .active
+                .clone()
+                .filter(|id| store.accounts.iter().any(|a| &a.id == id))
+                .or_else(|| store.accounts.first().map(|a| a.id.clone()));
+            // At start: the active account, «Не усыплять» and the next ones in rail order up to
+            // `keep_recent` load now; the rest start asleep and are checked in turns.
+            let mut budget = store.settings.keep_recent as usize;
+            let plan: Vec<(String, bool)> = store
+                .accounts
+                .iter()
+                .map(|a| {
+                    let awake = !store.settings.sleep
+                        || Some(&a.id) == store.active.as_ref()
+                        || a.keep_awake
+                        || autoreply::wants_awake(&handle, &a.id)
+                        || (budget > 0 && {
+                            budget -= 1;
+                            true
+                        });
+                    (a.id.clone(), !awake)
+                })
+                .collect();
+            // The shared browser's network is fixed for this run: through the app's lane if the
+            // app has a proxy or WireGuard now (if that cannot start, the lane refuses: nothing goes
+            // out straight), else straight.
+            let calls_direct = store.settings.calls_direct;
+            let port = match store.net.clone().filter(|n| !n.is_direct() && !demo()) {
+                Some(n) => {
+                    let rt = tauri::async_runtime::handle();
+                    net::set_lane(rt.inner(), net::APP_LANE, Some(&n))
+                        .or_else(|_| net::set_lane(rt.inner(), net::APP_LANE, None))
+                        .ok()
+                }
+                None => None,
+            };
+            *handle.state::<State>().root.lock().unwrap() = Root { port, calls_direct };
+            *handle.state::<State>().store.lock().unwrap() = store;
+            broadcast::load(&handle);
+            broadcast::spawn(&handle);
+            autoreply::spawn(&handle);
+
+            let window = tauri::window::WindowBuilder::new(app, "main")
+                .title(APP_NAME)
+                .inner_size(1280.0, 820.0)
+                .min_inner_size(600.0, 440.0)
+                .build()?;
+            let size = window
+                .inner_size()?
+                .to_logical::<f64>(window.scale_factor()?);
+            window.add_child(
+                local_page(&handle, RAIL_LABEL, "index.html"),
+                LogicalPosition::new(0.0, 0.0),
+                LogicalSize::new(RAIL_WIDTH, size.height),
+            )?;
+
+            // The window shows right away with the rail; pages load behind it, one by one:
+            // the open account first, then the settings page (hidden, so the gear opens it
+            // instantly), then the other awake accounts. Sleeping accounts get no webview at all
+            // until they are opened or checked.
+            for (id, asleep) in &plan {
+                ensure_live(&handle, id, *asleep);
+            }
+            autoreply::mark_live(&handle);
+            let h = handle.clone();
+            std::thread::spawn(move || {
+                let active = h.state::<State>().store.lock().unwrap().active.clone();
+                if let Some(id) = &active {
+                    create_account_webview(&h, id, false, false);
+                    show_current(&h);
+                }
+                ensure_panel(&h, None, None);
+                for (id, asleep) in &plan {
+                    if *asleep || Some(id) == active.as_ref() {
+                        continue;
+                    }
+                    std::thread::sleep(Duration::from_millis(1500));
+                    create_account_webview(&h, id, false, false);
+                    show_current(&h);
+                }
+            });
+
+            let h = handle.clone();
+            window.on_window_event(move |event| {
+                if matches!(
+                    event,
+                    WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
+                ) {
+                    layout(&h);
+                }
+            });
+            layout(&handle);
+
+            // Sleep mode: first check 30 s after start, then every `check_every_min`.
+            *handle.state::<State>().last_cycle.lock().unwrap() = Some(
+                Instant::now() - Duration::from_secs(settings(&handle).check_every_min as u64 * 60)
+                    + Duration::from_secs(30),
+            );
+            let h = handle.clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(10));
+                sleep_tick(&h, false);
+            });
+
+            // Cloud updates: 20 s after start, then every hour.
+            let h = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(20));
+                loop {
+                    check_update(&h, false);
+                    std::thread::sleep(Duration::from_secs(3600));
+                }
+            });
+            Ok(())
+        })
+        .on_menu_event(|app, event| {
+            // Off the menu callback: "edit" may build the settings page.
+            let app = app.clone();
+            let raw = event.id().as_ref().to_string();
+            std::thread::spawn(move || on_menu(&app, &raw));
+        })
+        .invoke_handler(tauri::generate_handler![
+            state_get,
+            account_add,
+            account_select,
+            account_update,
+            account_reload,
+            account_move,
+            net_set,
+            net_check,
+            net_status,
+            account_remove,
+            account_menu,
+            panel_open,
+            panel_close,
+            broadcast_open,
+            ai_open,
+            settings_set,
+            check_sleeping_now,
+            downloads_open,
+            update_check,
+            update_install,
+            ask_list,
+            ask_answer,
+            ask_settings,
+            privacy_open,
+            bc_get,
+            bc_import,
+            bc_configure,
+            bc_clear,
+            bc_start,
+            bc_stop,
+            bc_report,
+            bc_not_found_txt,
+            bc_attach_add,
+            bc_attach_remove,
+            bc_attach_variants,
+            bc_attach_data,
+            ai_get,
+            ai_set,
+            night_set,
+            ai_account,
+            ai_pause,
+            ai_chat,
+            ai_journal_clear,
+            ai_test,
+            ai_detect,
+            ai_models
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Hivo Max");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn acc(id: &str, keep: bool) -> Account {
+        Account {
+            id: id.into(),
+            name: id.into(),
+            color: "#000000".into(),
+            keep_awake: keep,
+            media: Media::default(),
+            net: None,
+            own_home: false,
+            legacy_wg: None,
+        }
+    }
+
+    /// WireGuard on and off: the profile moves between the shared browser and the account's own,
+    /// with the sign-in key, and back; a new account has nothing to move.
+    #[test]
+    fn profile_moves_for_wireguard() {
+        let base = std::env::temp_dir().join(format!("hivomax-move-{}", new_id()));
+        let (shared, own) = (base.join("webview"), base.join("wg").join("ab"));
+        let prof = shared.join("EBWebView").join("WV2Profile_ab");
+        std::fs::create_dir_all(prof.join("Network")).unwrap();
+        std::fs::write(prof.join("Network").join("Cookies"), b"signed in").unwrap();
+        std::fs::write(shared.join("EBWebView").join("Local State"), b"key").unwrap();
+
+        move_profile(&shared, &own, "ab", true).unwrap();
+        let moved = own.join("EBWebView").join("WV2Profile_ab");
+        assert_eq!(
+            std::fs::read(moved.join("Network").join("Cookies")).unwrap(),
+            b"signed in"
+        );
+        assert_eq!(
+            std::fs::read(own.join("EBWebView").join("Local State")).unwrap(),
+            b"key"
+        );
+        assert!(!prof.exists());
+
+        move_profile(&own, &shared, "ab", false).unwrap();
+        assert!(prof.join("Network").join("Cookies").exists());
+        assert!(!moved.exists());
+
+        move_profile(&shared, &base.join("wg").join("new"), "new", true).unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn network_setting_and_old_files() {
+        let mut a = acc("x", false);
+        let plain = serde_json::to_string(&a).unwrap();
+        assert!(!plain.contains("\"net\":"), "{plain}");
+        a.net = Some(Net::Proxy {
+            url: "socks5://1.2.3.4:1080".into(),
+        });
+        let back: Account = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+        assert_eq!(back.net, a.net);
+        // the first test build: "wg" text and "wg_home"
+        let old: Account = serde_json::from_str(
+            r##"{"id":"x","name":"x","color":"#000000","wg":"[Interface]","wg_home":true}"##,
+        )
+        .unwrap();
+        assert_eq!(old.legacy_wg.as_deref(), Some("[Interface]"));
+        assert!(old.own_home);
+        assert!(!serde_json::to_string(&old).unwrap().contains("\"wg\""));
+    }
+
+    #[test]
+    fn which_browser_an_account_needs() {
+        let proxy = Net::Proxy {
+            url: "socks5://1.2.3.4:1080".into(),
+        };
+        let mut store = Store::default();
+        let mut a = acc("x", false);
+        let plain = Root::default();
+        let proxied = Root {
+            port: Some(1),
+            calls_direct: false,
+        };
+        assert!(!wants_own(&store, &a, plain));
+        // the app gets a proxy during the run: accounts that follow it need a browser of their own
+        store.net = Some(proxy.clone());
+        assert!(wants_own(&store, &a, plain));
+        // ...after a restart the shared browser has it
+        assert!(!wants_own(&store, &a, proxied));
+        a.net = Some(Net::Direct);
+        assert!(wants_own(&store, &a, proxied));
+        assert!(!wants_own(&store, &a, plain));
+        assert!(effective(&store, &a).is_direct());
+        assert!(browser_args(Some(7), false).contains("disable_non_proxied_udp"));
+        assert!(!browser_args(None, false).contains("proxy"));
+    }
+
+    fn live(asleep: bool, used_ago: u64, now: Instant) -> Live {
+        Live {
+            last_used: Some(now - Duration::from_secs(used_ago)),
+            asleep,
+            wake_until: None,
+            last_check: None,
+            checked_at: None,
+            audio: false,
+            broadcast: false,
+            autoreply: false,
+        }
+    }
+
+    #[test]
+    fn sleep_keeps_active_recent_and_pinned() {
+        let now = Instant::now() + Duration::from_secs(100_000);
+        let store = Store {
+            accounts: vec![
+                acc("a", false),
+                acc("b", false),
+                acc("c", true),
+                acc("d", false),
+            ],
+            active: Some("a".into()),
+            settings: Settings {
+                keep_recent: 1,
+                sleep_after_min: 10,
+                ..Settings::default()
+            },
+            media_v: 1,
+            net: None,
+        };
+        let mut l = HashMap::new();
+        l.insert("a".to_string(), live(false, 5000, now));
+        l.insert("b".to_string(), live(false, 4000, now)); // most recent other
+        l.insert("c".to_string(), live(true, 9000, now)); // pinned
+        l.insert("d".to_string(), live(false, 5000, now)); // idle > 10 min
+        let mut awake = awake_set(&store, &l, now);
+        awake.sort();
+        assert_eq!(awake, vec!["a", "b", "c"]);
+
+        // A call (sound playing) keeps an idle account loaded.
+        l.get_mut("d").unwrap().audio = true;
+        assert!(awake_set(&store, &l, now).contains(&"d".to_string()));
+        l.get_mut("d").unwrap().audio = false;
+
+        // A background check keeps a sleeping account loaded for a while.
+        l.get_mut("d").unwrap().wake_until = Some(now + Duration::from_secs(30));
+        assert!(awake_set(&store, &l, now).contains(&"d".to_string()));
+
+        // Sleep off: everything stays loaded.
+        let store = Store {
+            settings: Settings {
+                sleep: false,
+                ..Settings::default()
+            },
+            ..store
+        };
+        assert_eq!(awake_set(&store, &l, now).len(), 4);
+    }
+
+    #[test]
+    fn media_defaults_move_to_allow_once() {
+        let json = r##"{"accounts":[{"id":"a","name":"A","color":"#000000",
+            "media":{"mic":"ask","camera":"block","screen":"allow"}}],"active":null}"##;
+        let mut store: Store = serde_json::from_str(json).unwrap();
+        assert!(migrate_media(&mut store));
+        assert_eq!(store.accounts[0].media.mic, Access::Allow);
+        assert_eq!(store.accounts[0].media.camera, Access::Block);
+        // A choice made after the move stays.
+        store.accounts[0].media.mic = Access::Ask;
+        assert!(!migrate_media(&mut store));
+        assert_eq!(store.accounts[0].media.mic, Access::Ask);
+    }
+
+    #[test]
+    fn unread_from_title() {
+        assert_eq!(parse_unread("(3) MAX"), 3);
+        assert_eq!(parse_unread("MAX (12)"), 12);
+        assert_eq!(parse_unread("MAX"), 0);
+    }
+
+    #[test]
+    fn old_settings_files_load() {
+        let s: Store = serde_json::from_str(r##"{"accounts":[{"id":"x","name":"n","color":"#fff000"}],"active":null,"files":"off"}"##).unwrap();
+        assert!(s.settings.sleep);
+        assert!(!s.accounts[0].keep_awake);
+    }
+}
