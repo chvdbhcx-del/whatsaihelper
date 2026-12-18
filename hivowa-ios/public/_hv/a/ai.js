@@ -1,4 +1,4 @@
-// Hivo WA для iPhone: «ИИ-ответы», «Автоответ в нерабочее время» и «Шаблоны ответов» — те же модули,
+// Hivo WA для iPhone: «Автоответы», «Автоответ в нерабочее время» и «Шаблоны» — те же модули,
 // что в Windows-версии (hivowa/src/autoreply.rs, ai.rs, night.rs, templates), перенесённые в оболочку.
 //
 // Как работает: раз в несколько секунд оболочка спрашивает у каждого загруженного аккаунта
@@ -8,7 +8,7 @@
 // написали в чат сами, бот молчит там 60 минут. Ошибка ИИ ставит аккаунт на паузу до «Продолжить».
 //
 // iPhone не даёт сайтам работать в фоне: отвечает, пока Hivo WA открыт. Спящие аккаунты с ботом
-// ненадолго просыпаются по очереди (как для авто-повтора).
+// ненадолго просыпаются по очереди (как для автоповтора).
 //
 // Ключ API хранится только в этом iPhone (localStorage оболочки) и уходит в Worker в заголовке
 // запроса; Worker его не сохраняет.
@@ -422,7 +422,7 @@
   }
   function pause(id, name, why) {
     A.paused[id] = why;
-    journal(id, name, "", "error", why + ". Бот на паузе в этом аккаунте: «Продолжить» в ИИ-ответах.");
+    journal(id, name, "", "error", why + ". Бот на паузе в этом аккаунте: «Продолжить» в автоответах.");
     H.renderStrip();
   }
   async function answerAi(id, w, chat, r, lastIn) {
@@ -475,11 +475,11 @@
   }
   function renderAi() {
     var c = A.cfg, now = Date.now();
-    var h = H.head("ИИ-ответы") + '<div class="seg">' + [["settings", "Настройки"], ["chats", "Чаты"], ["journal", "Журнал"]].map(function (t) {
+    var h = H.head("Автоответы") + '<div class="seg">' + [["settings", "Настройки"], ["chats", "Чаты"], ["journal", "Журнал"]].map(function (t) {
       return '<button data-ai-tab="' + t[0] + '" class="' + (tab === t[0] ? "on" : "") + '">' + t[1] + "</button>";
     }).join("") + '</div><div class="sh-body">';
     if (tab === "settings") {
-      h += '<div class="card"><label class="row"><div><b>Включить ИИ-ответы</b><small>' +
+      h += '<div class="card"><label class="row"><div><b>Включить автоответы</b><small>' +
         (c.enabled ? (hasKey() ? "Отвечает на новые сообщения в личных чатах" : "Нет ключа API — бот пока молчит") : "Выключены") + "</small></div>" + sw('data-ai="enabled"', c.enabled) + "</label>" +
         '<p class="note">Бот только отвечает: первым не пишет, группы и каналы не трогает. Если вы ответили сами, он молчит в этом чате час. На вопрос «вы бот?» честно скажет, что он ИИ, и позовёт человека.</p></div>';
       h += '<div class="sec">Аккаунты</div><div class="card">' + (S.accounts.length ? S.accounts.map(function (a) {
@@ -533,7 +533,7 @@
     var n = A.night, k = nightKey(Date.now());
     var h = H.head("Нерабочее время") + '<div class="sh-body">';
     h += '<div class="card"><label class="row"><div><b>Включить</b><small>' + (n.enabled ? (k !== null ? "Сейчас нерабочее время — отвечает" : "Ответит с " + esc(n.from) + " до " + esc(n.to)) : "Выключен") + "</small></div>" + sw('data-n="enabled"', n.enabled) + "</label>" +
-      '<p class="note">Готовый текст без ИИ и без ключа. Уходит один раз за ночь в каждый личный чат, где написали в эти часы. Если в аккаунте включены ИИ-ответы, отвечает ИИ.</p></div>';
+      '<p class="note">Готовый текст без ИИ и без ключа. Уходит один раз за ночь в каждый личный чат, где написали в эти часы. Если в аккаунте включены автоответы, отвечает ИИ.</p></div>';
     h += '<div class="sec">Когда</div><div class="card"><label class="row"><div><b>С</b></div><input type="time" data-n="from" value="' + esc(n.from) + '"></label>' +
       '<label class="row"><div><b>До</b></div><input type="time" data-n="to" value="' + esc(n.to) + '"></label>' +
       '<label class="row"><div><b>Менеджер не в сети</b><small>Никто не трогал Hivo WA</small></div><select data-n="away">' + AWAY.map(function (m) { return opt(m, m ? m + " мин" : "всегда в эти часы", n.away); }).join("") + "</select></label></div>";
@@ -551,7 +551,7 @@
   var ownOpen = {};
   var tplEdit = -1;
   function renderTpl() {
-    var h = H.head("Шаблоны ответов") + '<div class="sh-body"><p class="hint">Наберите «/» в начале сообщения в WhatsApp — появится список шаблонов. {имя} заменится на имя собеседника, {дата} и {время} — на сегодняшние.</p><div class="card">';
+    var h = H.head("Шаблоны") + '<div class="sh-body"><p class="hint">Наберите «/» в начале сообщения в WhatsApp — появится список шаблонов. {имя} заменится на имя собеседника, {дата} и {время} — на сегодняшние.</p><div class="card">';
     h += tpl.length ? tpl.map(function (t, i) {
       return '<div class="row"><div><b>/' + esc(t.title || "без названия") + "</b><small>" + esc(t.text) + '</small></div><button class="pill" data-tpl-edit="' + i + '">Изменить</button><button class="pill bad-t" data-tpl-rm="' + i + '">✕</button></div>';
     }).join("") : '<p class="note">Шаблонов пока нет.</p>';
@@ -674,7 +674,7 @@
     tile: function () {
       var on = S.accounts.some(function (a) { return aiOn(a.id); });
       var warn = A.cfg.enabled && S.accounts.some(function (a) { return A.cfg.accounts[a.id] && A.paused[a.id]; });
-      return { icon: IC.ai, label: "ИИ-ответы", on: on || warn, warn: warn, badge: warn ? "!" : "" };
+      return { icon: IC.ai, label: "Автоответы", on: on || warn, warn: warn, badge: warn ? "!" : "" };
     },
     wantsPatrol: function (id, now) {
       if (!active(id, now)) return false;
@@ -692,7 +692,7 @@
     render: renderTpl, click: tplClick,
     open: function () { tplEdit = -1; },
     list: function () { return tpl; },
-    row: function () { return { icon: IC.tpl, title: "Шаблоны ответов", sub: tpl.length ? tpl.length + " · через «/» в сообщении" : "через «/» в сообщении" }; },
+    row: function () { return { icon: IC.tpl, title: "Шаблоны", sub: tpl.length ? tpl.length + " · через «/» в сообщении" : "через «/» в сообщении" }; },
   };
   // ---------- сортировка чатов (как hivowa/ui/sort.js; список рисует shared/labels.js) ----------
   var SORT_KEY = "hv.sort";

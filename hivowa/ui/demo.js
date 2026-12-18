@@ -133,6 +133,6 @@ document.title = unread ? `(${unread}) Демо` : 'Демо';
 // the auto-repeat strip (in the app: src/repeat.js inside web.whatsapp.com)
 if (RP) {
   const bar = document.createElement('div'); bar.className = 'hv-rp';
-  bar.innerHTML = '<svg viewBox="0 0 24 24"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg><span><b>Авто-повтор через 36 мин</b>, если клиент не ответит: ваше сообщение уйдёт ещё раз сегодня в 19:42</span><button>Повторить сейчас</button><button class="q">Не повторять</button>';
+  bar.innerHTML = '<svg viewBox="0 0 24 24"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg><span><b>Автоповтор через 36 мин</b>, если клиент не ответит: ваше сообщение уйдёт ещё раз сегодня в 19:42</span><button>Повторить сейчас</button><button class="q">Не повторять</button>';
   document.querySelector('footer').before(bar);
 }

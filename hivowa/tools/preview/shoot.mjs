@@ -21,7 +21,7 @@ const ALL = {
   // Метки, статусы, заметки (src/labels.js)
   'lb-1-chat-light': { s: 'main', scheme: 'light', dpr: 2 }, 'lb-2-chat-dark': { s: 'main', scheme: 'dark', dpr: 2 },
   'lb-3-status-light': { s: 'main', scheme: 'light', dpr: 2, lbclick: '#hv-lb span' }, 'lb-4-labels-dark': { s: 'main', scheme: 'dark', dpr: 2, lbclick: '#hv-lb span >> nth=1' },
-  // «Авто-повтор» (deviceScaleFactor 2)
+  // «Автоповтор» (deviceScaleFactor 2)
   'rp-1-settings-light': { s: 'rppage', scheme: 'light', h: 1250, dpr: 2 }, 'rp-2-settings-dark': { s: 'rppage', scheme: 'dark', h: 1250, dpr: 2 },
   'rp-3-waiting-light': { s: 'rppage', scheme: 'light', click: 'pane:#rpTabWaiting', dpr: 2 }, 'rp-4-waiting-dark': { s: 'rppage', scheme: 'dark', click: 'pane:#rpTabWaiting', dpr: 2 },
   'rp-5-journal-light': { s: 'rppage', scheme: 'light', click: 'pane:#rpTabJournal', dpr: 2 }, 'rp-6-journal-dark': { s: 'rppage', scheme: 'dark', click: 'pane:#rpTabJournal', dpr: 2 },
@@ -94,8 +94,8 @@ const ALL = {
   'add-light': { s: 'settings-net', scheme: 'light', click: 'pane:#add', then: 'pane:#addForm .net-kind >> nth=2', type: ['pane:#addForm .net-field', 'socks5://login:pass@45.10.22.7:1080'] },
   'add-dark': { s: 'settings-net', scheme: 'dark', click: 'pane:#add', then: 'pane:#addForm .net-kind >> nth=3' },
   'add-from-rail': { s: 'main', scheme: 'light', click: 'rail:#add', wait: 900 },
-  // ИИ-автоответчик (deviceScaleFactor 2)
-  // the «ИИ-ответы» module: rail button → its own panel with tabs «Настройки», «Чаты», «Журнал»
+  // Автоответы (deviceScaleFactor 2)
+  // the «Автоответы» module: rail button → its own panel with tabs «Настройки», «Чаты», «Журнал»
   'ai-1-module-light': { s: 'aipage', scheme: 'light', h: 1900, dpr: 2 },
   'ai-2-module-dark': { s: 'aipage', scheme: 'dark', h: 1900, dpr: 2 },
   'ai-3-chats-light': { s: 'aipage', scheme: 'light', click: 'pane:#aiTabChats', dpr: 2 },

@@ -1,4 +1,4 @@
-// Запросы к сервисам ИИ (ИИ-ответы) идут через этот же Worker: из Safari напрямую к API ИИ мешают
+// Запросы к сервисам ИИ (Автоответы) идут через этот же Worker: из Safari напрямую к API ИИ мешают
 // CORS-ограничения сервисов. Пропускаем только HTTPS-адреса и только безопасные заголовки; ключ API
 // приходит с iPhone в заголовке запроса и дальше Worker нигде не сохраняется.
 const PASS = new Set(["authorization", "x-api-key", "anthropic-version", "x-goog-api-key", "content-type", "http-referer", "x-title"]);

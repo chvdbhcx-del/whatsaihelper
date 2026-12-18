@@ -1,4 +1,4 @@
-//! Авто-повтор: if we wrote first to a new client and they have not answered within N hours (and
+//! Автоповтор: if we wrote first to a new client and they have not answered within N hours (and
 //! the chat still holds only our message), the message goes to the chat once more. Off by default.
 //!
 //! How it sees and sends (there is no WhatsApp API and the pages have no IPC):
@@ -670,7 +670,7 @@ fn turn<R: Runtime>(app: &AppHandle<R>, id: &str) {
                 (
                     k.clone(),
                     json!(format!(
-                        "Авто-повтор через {}, если клиент не ответит",
+                        "Автоповтор через {}, если клиент не ответит",
                         left(due.saturating_sub(now))
                     )),
                 )
@@ -872,7 +872,7 @@ fn turn<R: Runtime>(app: &AppHandle<R>, id: &str) {
                 "",
                 "error",
                 &format!(
-                    "WhatsApp пишет об ограничении: «{t}». Авто-повтор в этом аккаунте выключен."
+                    "WhatsApp пишет об ограничении: «{t}». Автоповтор в этом аккаунте выключен."
                 ),
             );
         }
