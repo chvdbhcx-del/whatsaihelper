@@ -263,6 +263,7 @@
   }
 
   // ---------- мобильная раскладка ----------
+  var lastOpen = null;
   function markLayout() {
     var side = document.getElementById("side");
     var main = document.getElementById("main");
@@ -292,6 +293,12 @@
     }
     if (main) addBackButton(main);
     renderChatBar(main);
+    var open = !!main && !document.body.classList.contains("hv-force-list");
+    if (open !== lastOpen) {
+      lastOpen = open;
+      var h = host();
+      if (h && h.layout) h.layout(ACC, { chat: open });
+    }
   }
   function addBackButton(main) {
     var header = main.querySelector("header");
@@ -397,6 +404,84 @@
       if (document.visibilityState === "visible") setTimeout(scan, 3000);
     });
   }
+  // ---------- глаза и руки для ИИ-ответов, ночного автоответа и рассылки (их ведёт оболочка) ----------
+  // Оболочка (ai.js, bcast.js) раз в несколько секунд спрашивает непрочитанные личные чаты и сама
+  // решает, что ответить; здесь только чтение данных WhatsApp и отправка. Ничего не открывает на экране.
+  var touchedAt = 0;
+  ["touchstart", "keydown", "pointerdown"].forEach(function (ev) {
+    window.addEventListener(ev, function (e) { if (e.isTrusted) touchedAt = Date.now(); }, { capture: true, passive: true });
+  });
+  var BOT_BODY = { image: "[фото]", video: "[видео]", document: "[файл]", ptt: "[голосовое сообщение]", audio: "[аудио]", sticker: "[стикер]", location: "[место на карте]", vcard: "[контакт]", multi_vcard: "[контакты]" };
+  function botMsg(m) {
+    var body = m.type === "chat" ? String(m.body || "") : String(m.caption || "");
+    if (m.type !== "chat") body = (BOT_BODY[m.type] || "[вложение]") + (body ? " " + body : "");
+    return { id: m.id._serialized, out: !!m.id.fromMe, text: body.slice(0, 2000), t: (m.t || 0) * 1000 };
+  }
+  function isMuted(chat) {
+    try { var mu = chat.mute; return !!(mu && (mu.isMuted || (mu.expiration && mu.expiration !== 0))); } catch (e) { return false; }
+  }
+  function findChat(id) {
+    var C = collections();
+    if (!C) return null;
+    return C.Chat.get ? C.Chat.get(id) : C.Chat.getModelsArray().find(function (c) { return c.id._serialized === id; });
+  }
+  /** Личные чаты, где последнее сообщение — от собеседника (непрочитанные или за последние 2 часа). */
+  function botScan() {
+    var C = collections();
+    if (!C) return null;
+    var now = Date.now(), out = [];
+    C.Chat.getModelsArray().forEach(function (chat) {
+      if (!chat.id || chat.archive || !isPersonal(chat) || out.length >= 30) return;
+      var all = realMsgs(chat);
+      var last = all[all.length - 1];
+      if (!last || last.id.fromMe) return;
+      if (!(chat.unreadCount > 0) && now - last.t * 1000 > 2 * 3600000) return;
+      out.push({ id: chat.id._serialized, name: chatName(chat), muted: isMuted(chat), unread: chat.unreadCount || 0, msgs: all.slice(-20).map(botMsg) });
+    });
+    return { chats: out, touchedAt: touchedAt, hidden: document.hidden };
+  }
+  async function botSend(chatId, text) {
+    var chat = findChat(chatId);
+    if (!chat) throw new Error("чат не найден");
+    var id = await sendText(chat, text);
+    if (id) { st.mine[id] = 1; save(); }
+    return id;
+  }
+  /** Рассылка: сообщение по номеру телефона. Чат с этим номером открывать на экране не нужно. */
+  async function botSendTo(phone, text) {
+    var digits = String(phone).replace(/\D/g, "");
+    if (digits.length < 8) return { r: "not_found", note: "неверный номер" };
+    var Wid = req("WAWebWidFactory");
+    var wid = Wid && Wid.createWid ? Wid.createWid(digits + "@c.us") : null;
+    if (!wid) return { r: "failed", note: "WhatsApp Web изменился: нет модуля номеров" };
+    var Q = req("WAWebQueryExistsJob");
+    if (Q && (Q.queryWidExists || Q.queryExists)) {
+      var ex = null;
+      try { ex = Q.queryWidExists ? await Q.queryWidExists(wid) : await Q.queryExists(wid); } catch (e) { ex = null; }
+      if (ex === null || ex === undefined || ex === false || (ex && ex.wid === undefined && ex.exists === false)) return { r: "not_found", note: "номера нет в WhatsApp" };
+      if (ex && ex.wid) wid = ex.wid;
+    }
+    var F = req("WAWebFindChatAction");
+    var chat = null;
+    try {
+      var res = F && F.findOrCreateLatestChat ? await F.findOrCreateLatestChat(wid) : null;
+      chat = res && (res.chat || res);
+    } catch (e) { chat = null; }
+    if (!chat || !chat.id) return { r: "failed", note: "не удалось открыть чат" };
+    try {
+      var id = await sendText(chat, text);
+      return { r: id ? "sent" : "unknown", chatId: chat.id._serialized };
+    } catch (e) {
+      return { r: "unknown", note: String((e && e.message) || e).slice(0, 200) };
+    }
+  }
+  window.__hvBot = {
+    ready: function () { return !!collections(); },
+    scan: botScan,
+    send: botSend,
+    sendTo: botSendTo,
+  };
+
   window.__hvRepeat = {
     scan: scan,
     now: repeatNow,

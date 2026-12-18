@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { relayRequest } from "../src/relay.js";
 import { allowedHost, requestHeaders, responseHeaders, rewriteCookie, rewriteHtml, rewriteUrlString, upstreamUrl } from "../src/rewrite.js";
 
 const O = "https://hivowa.example.workers.dev";
@@ -31,6 +32,7 @@ test("HTML: наши скрипты первыми, без CSP-атрибуто�
   assert.ok(!out.includes("width=1000"));
   assert.ok(!out.includes("/manifest.json"));
   assert.ok(out.includes("/_hv/a/manifest.webmanifest"));
+  assert.ok(out.includes("/_hv/a/shared/templates.js") && out.includes("/_hv/a/shared/labels.js"));
 });
 
 test("заголовки ответа: без CSP и X-Frame-Options, куки без домена", () => {
@@ -56,4 +58,19 @@ test("заголовки запроса: Origin WhatsApp, Safari на Mac, бе�
 
 test("метка аккаунта у воркеров не уходит в WhatsApp", () => {
   assert.equal(upstreamUrl(new URL(`${O}/worker.js?v=2&hvacc=a1`)), "https://web.whatsapp.com/worker.js?v=2");
+});
+
+test("ИИ через Worker: только https, только нужные заголовки", () => {
+  const ok = relayRequest({ url: "https://api.openai.com/v1/chat/completions", headers: { authorization: "Bearer k", cookie: "hv=1", "x-api-key": "a" }, body: { a: 1 } }, "hivowa.example.workers.dev");
+  assert.equal(ok.url, "https://api.openai.com/v1/chat/completions");
+  assert.equal(ok.init.method, "POST");
+  assert.equal(ok.init.headers.get("authorization"), "Bearer k");
+  assert.equal(ok.init.headers.get("cookie"), null);
+  assert.equal(ok.init.body, '{"a":1}');
+  assert.equal(relayRequest({ url: "https://api.openai.com/v1/models", method: "GET" }, "x").init.body, undefined);
+  assert.ok(relayRequest({ url: "http://api.openai.com/v1" }, "x").error);
+  assert.ok(relayRequest({ url: "https://hivowa.example.workers.dev/_hv/logout" }, "hivowa.example.workers.dev").error);
+  assert.ok(relayRequest({ url: "https://web.whatsapp.com/" }, "x").error);
+  assert.ok(relayRequest({ url: "https://u:p@api.openai.com/" }, "x").error);
+  assert.ok(relayRequest(null, "x").error);
 });

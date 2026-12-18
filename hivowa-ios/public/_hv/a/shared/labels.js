@@ -1,0 +1,262 @@
+// Скопировано из hivowa/src/labels.js (origin/claude/project-thread-qclx9x, 9df637c) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Метки, статусы и заметки in a WhatsApp page (ported from Hivogram's chat folders/notes).
+// A strip under the open chat's header: the dialog's status (Новый / В работе / Ждёт клиента /
+// Готово), its labels and a private note. The chat list shows the status and labels next to each
+// chat. Everything stays in this account's own page storage: WhatsApp and the client never see it.
+// Injected into every account page at start (main.rs). The WhatsApp page is React's, so nothing
+// here edits its nodes: the strip and the chips are our own elements, redrawn when the page changes.
+(() => {
+  if (window.__hvLbOn) return;
+  window.__hvLbOn = true;
+  const KEY = 'hv-meta-v1';
+  const STATUSES = [
+    { id: 'new', name: 'Новый', color: '#1e88e5' },
+    { id: 'work', name: 'В работе', color: '#f57c00' },
+    { id: 'wait', name: 'Ждёт клиента', color: '#8e24aa' },
+    { id: 'done', name: 'Готово', color: '#00a884' },
+  ];
+  const COLORS = ['#e53935', '#f57c00', '#fbc02d', '#00a884', '#1e88e5', '#8e24aa', '#6d4c41', '#546e7a'];
+  const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const load = () => { try { const m = JSON.parse(localStorage.getItem(KEY)); if (m && m.chats) return m; } catch (e) { /* new */ } return { chats: {}, labels: [] }; };
+  let meta = load();
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } draw(); };
+  window.__hvMeta = () => meta; // «Входящие» and tests read it
+  const dark = () => document.body.classList.contains('dark') || (!document.body.classList.contains('light') && matchMedia('(prefers-color-scheme: dark)').matches);
+  const pal = () => (dark()
+    ? { bg: '#111b21', bar: '#1f2c34', fg: '#e9edef', mut: '#8696a0', line: '#2a3942', pop: '#233138', hov: 'rgba(134,150,160,.15)', note: '#3b3522', noteFg: '#f1e3b0' }
+    : { bg: '#fff', bar: '#f7f8fa', fg: '#111b21', mut: '#667781', line: '#e9edef', pop: '#fff', hov: 'rgba(11,20,26,.06)', note: '#fff6d6', noteFg: '#54471a' });
+
+  // ---- which chat is open
+  const headerName = () => {
+    const h = document.querySelector('#main header');
+    if (!h) return '';
+    const c = Array.from(h.querySelectorAll('span[title], span[dir="auto"], b')).map((x) => norm(x.getAttribute('title') || x.textContent))
+      .find((x) => x && !/^(в сети|online|печатает|typing|был|была|last seen|нажмите|click here)/i.test(x));
+    return c || '';
+  };
+  const activeId = () => {
+    try { const C = window.require && window.require('WAWebCollections'); const a = C && C.Chat && C.Chat.getActive && C.Chat.getActive(); return a && a.id ? String(a.id._serialized || a.id) : ''; } catch (e) { return ''; }
+  };
+  const current = () => {
+    const name = headerName();
+    if (!name) return null;
+    const id = activeId();
+    let key = id || 'n:' + name;
+    // a chat first marked by name keeps its data once its id is known
+    if (id && !meta.chats[id] && meta.chats['n:' + name]) { meta.chats[id] = meta.chats['n:' + name]; delete meta.chats['n:' + name]; }
+    if (!id) { const byName = Object.keys(meta.chats).find((k) => meta.chats[k].name === name); if (byName) key = byName; }
+    return { key, name };
+  };
+  const rec = (c) => meta.chats[c.key] || { name: c.name, status: '', labels: [], note: '' };
+  const put = (c, r) => {
+    r.name = c.name; r.at = Date.now();
+    if (!r.status && !r.labels.length && !r.note) delete meta.chats[c.key]; else meta.chats[c.key] = r;
+    save();
+  };
+  const labelColor = (n) => (meta.labels.find((l) => l.name === n) || {}).color || '#546e7a';
+
+  // ---- small helpers for our own elements
+  const el = (tag, style, text) => { const e = document.createElement(tag); if (style) e.setAttribute('style', style); if (text != null) e.textContent = text; return e; };
+  const chip = (text, color, solid) => el('span', `display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:11px;font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer;${solid ? `background:${color};color:#fff` : `background:${color}22;color:${color}`}`, text);
+  let pop = null;
+  const closePop = () => { if (pop) pop.remove(); pop = null; };
+  const popup = (anchor, build) => {
+    closePop();
+    const p = pal();
+    pop = el('div', `position:fixed;z-index:2147483000;min-width:220px;max-width:340px;padding:6px;border-radius:12px;background:${p.pop};color:${p.fg};box-shadow:0 8px 28px rgba(11,20,26,.26);font:14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif`);
+    pop.addEventListener('mousedown', (e) => e.stopPropagation());
+    build(pop, p);
+    document.body.append(pop);
+    const r = anchor.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px';
+    pop.style.top = (r.bottom + 6) + 'px';
+  };
+  document.addEventListener('mousedown', closePop, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); }, true);
+  const item = (p, text, dot, on, click) => {
+    const r = el('div', 'display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer');
+    if (dot) r.append(el('span', `width:10px;height:10px;border-radius:50%;flex:none;background:${dot}`));
+    r.append(el('span', 'flex:1', text));
+    if (on) r.append(el('span', `color:#00a884;font-weight:600`, '✓'));
+    r.onmouseenter = () => { r.style.background = p.hov; }; r.onmouseleave = () => { r.style.background = ''; };
+    r.addEventListener('mousedown', (e) => { e.preventDefault(); click(); });
+    return r;
+  };
+
+  // ---- the strip under the header
+  const statusMenu = (a, c) => popup(a, (box, p) => {
+    const r = rec(c);
+    STATUSES.forEach((s) => box.append(item(p, s.name, s.color, r.status === s.id, () => { r.status = r.status === s.id ? '' : s.id; put(c, r); closePop(); })));
+    if (r.status) box.append(item(p, 'Убрать статус', '', false, () => { r.status = ''; put(c, r); closePop(); }));
+  });
+  const labelMenu = (a, c) => popup(a, (box, p) => {
+    const r = rec(c);
+    box.append(el('div', `padding:4px 10px 6px;font-size:12px;color:${p.mut}`, 'Метки этого чата'));
+    meta.labels.forEach((l) => box.append(item(p, l.name, l.color, r.labels.includes(l.name), () => {
+      r.labels = r.labels.includes(l.name) ? r.labels.filter((x) => x !== l.name) : r.labels.concat(l.name); put(c, r); labelMenu(a, c);
+    })));
+    const row = el('div', 'display:flex;gap:6px;padding:6px 4px 2px');
+    const inp = el('input', `flex:1;min-width:0;height:30px;border:1px solid ${p.line};border-radius:8px;padding:0 9px;background:transparent;color:${p.fg};font:inherit;outline:0`);
+    inp.placeholder = 'Новая метка'; inp.maxLength = 24;
+    const add = () => {
+      const n = norm(inp.value); if (!n) return;
+      if (!meta.labels.some((l) => l.name === n)) meta.labels.push({ name: n, color: COLORS[meta.labels.length % COLORS.length] });
+      if (!r.labels.includes(n)) r.labels.push(n);
+      put(c, r); labelMenu(a, c);
+    };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); add(); } });
+    const b = el('button', 'border:0;border-radius:8px;padding:0 12px;background:#00a884;color:#fff;font:inherit;font-weight:500;cursor:pointer', 'Добавить');
+    b.addEventListener('mousedown', (e) => { e.preventDefault(); add(); });
+    row.append(inp, b); box.append(row);
+    setTimeout(() => inp.focus(), 0);
+  });
+  const noteEdit = (a, c) => popup(a, (box, p) => {
+    const r = rec(c);
+    box.style.width = '320px';
+    box.append(el('div', `padding:4px 6px 6px;font-size:12px;color:${p.mut}`, 'Заметка видна только вам'));
+    const t = el('textarea', `display:block;width:100%;box-sizing:border-box;min-height:90px;resize:vertical;border:1px solid ${p.line};border-radius:8px;padding:8px;background:transparent;color:${p.fg};font:inherit;outline:0`);
+    t.value = r.note || ''; t.maxLength = 1000;
+    const row = el('div', 'display:flex;justify-content:flex-end;gap:6px;padding-top:6px');
+    const ok = el('button', 'border:0;border-radius:8px;padding:7px 14px;background:#00a884;color:#fff;font:inherit;font-weight:500;cursor:pointer', 'Сохранить');
+    ok.addEventListener('mousedown', (e) => { e.preventDefault(); r.note = t.value.trim(); put(c, r); closePop(); });
+    t.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ok.dispatchEvent(new MouseEvent('mousedown')); });
+    row.append(ok); box.append(t, row);
+    setTimeout(() => t.focus(), 0);
+  });
+  const btn = (p, text) => {
+    const b = el('button', `border:0;background:none;font:inherit;font-size:13px;font-weight:500;color:${p.mut};padding:4px 8px;border-radius:12px;cursor:pointer;white-space:nowrap`, text);
+    b.onmouseenter = () => { b.style.background = p.hov; }; b.onmouseleave = () => { b.style.background = ''; };
+    return b;
+  };
+  const drawStrip = () => {
+    const main = document.querySelector('#main');
+    const head = main && main.querySelector('header');
+    let bar = document.getElementById('hv-lb');
+    const c = head && current();
+    if (!c) { if (bar) bar.remove(); return; }
+    const p = pal(); const r = rec(c);
+    const sig = JSON.stringify([c.key, r, meta.labels, dark()]);
+    if (bar && bar.dataset.sig === sig && bar.previousElementSibling === head) return;
+    if (!bar) { bar = el('div'); bar.id = 'hv-lb'; }
+    if (bar.previousElementSibling !== head) head.after(bar);
+    bar.dataset.sig = sig;
+    bar.setAttribute('style', `flex:none;display:flex;flex-direction:column;gap:6px;padding:6px 16px;background:${p.bar};border-bottom:1px solid ${p.line};font:13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:${p.fg};position:relative;z-index:2`);
+    bar.textContent = '';
+    const row = el('div', 'display:flex;align-items:center;gap:6px;flex-wrap:wrap');
+    const st = STATUSES.find((s) => s.id === r.status);
+    const sb = st ? chip(st.name + ' ▾', st.color, true) : btn(p, 'Статус ▾');
+    sb.title = 'Статус диалога';
+    sb.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); statusMenu(sb, c); });
+    row.append(sb);
+    r.labels.forEach((n) => { const ch = chip('# ' + n, labelColor(n)); ch.title = 'Изменить метки'; ch.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); labelMenu(ch, c); }); row.append(ch); });
+    const lb = btn(p, '+ Метка');
+    lb.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); labelMenu(lb, c); });
+    row.append(lb);
+    if (!r.note) { const nb = btn(p, '+ Заметка'); nb.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); noteEdit(nb, c); }); row.append(nb); }
+    bar.append(row);
+    if (r.note) {
+      const n = el('div', `display:flex;gap:8px;align-items:flex-start;padding:6px 10px;border-radius:8px;background:${p.note};color:${p.noteFg};cursor:pointer;white-space:pre-wrap;max-height:66px;overflow:hidden`);
+      n.append(el('span', 'flex:none', '📝'), el('span', 'flex:1;min-width:0', r.note));
+      n.title = 'Изменить заметку';
+      n.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); noteEdit(n, c); });
+      bar.append(n);
+    }
+  };
+
+  // ---- chips in the chat list: our own layer over each row, never inside WhatsApp's nodes
+  const rows = () => Array.from(document.querySelectorAll('#pane-side [role="listitem"], #pane-side [role="row"], #list .chat'));
+  const rowName = (r) => { const s = r.querySelector('span[title]'); return norm(s ? s.getAttribute('title') : (r.querySelector('.nm') || {}).textContent); };
+  const byName = () => { const m = {}; Object.values(meta.chats).forEach((r) => { if (r.name) m[r.name] = r; }); return m; };
+  let layer = null;
+  const drawList = () => {
+    const names = byName();
+    if (!layer) { layer = el('div', 'position:fixed;inset:0;pointer-events:none;z-index:50'); layer.id = 'hv-lb-list'; document.body.append(layer); }
+    const side = document.querySelector('#pane-side') || document.querySelector('#list');
+    const clip = side ? side.getBoundingClientRect() : null;
+    const want = [];
+    rows().forEach((row) => {
+      const r = names[rowName(row)];
+      if (!r || (!r.status && !r.labels.length)) return;
+      const b = row.getBoundingClientRect();
+      if (!clip || b.bottom < clip.top || b.top > clip.bottom || !b.height) return;
+      want.push({ r, b });
+    });
+    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width)]).concat(meta.labels.length));
+    if (layer.dataset.sig === sig) return;
+    layer.dataset.sig = sig; layer.textContent = '';
+    want.forEach(({ r, b }) => {
+      const box = el('div', `position:absolute;display:flex;gap:4px;justify-content:flex-end;max-width:${Math.round(b.width * 0.6)}px;overflow:hidden;right:${Math.round(innerWidth - b.right + 46)}px;top:${Math.round(b.bottom - 19)}px`);
+      const st = STATUSES.find((s) => s.id === r.status);
+      const tiny = (t, c, solid) => el('span', `height:15px;line-height:15px;padding:0 6px;border-radius:8px;font:600 10px system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;${solid ? `background:${c};color:#fff` : `background:${c}26;color:${c}`}`, t);
+      if (st) box.append(tiny(st.name, st.color, true));
+      r.labels.slice(0, 3).forEach((n) => box.append(tiny(n, labelColor(n))));
+      layer.append(box);
+    });
+  };
+
+  // ---- «Входящие»: Hivo WA asks every loaded account for its chats that need an answer
+  const store = () => {
+    if (window.__hvrStore && window.__hvrStore.Chat) return window.__hvrStore;
+    try {
+      const coll = window.require && window.require('WAWebCollections');
+      let cmd = null; try { cmd = window.require('WAWebCmd'); } catch (e) { cmd = null; }
+      if (coll && coll.Chat) { window.__hvrStore = { Chat: coll.Chat, Msg: coll.Msg, Cmd: cmd && (cmd.Cmd || cmd) }; return window.__hvrStore; }
+    } catch (e) { /* not ready */ }
+    return null;
+  };
+  const models = (c) => (c && (c.getModelsArray ? c.getModelsArray() : c._models || c.models)) || [];
+  const MEDIA = { image: 'Фото', video: 'Видео', document: 'Файл', ptt: 'Голосовое', audio: 'Аудио', sticker: 'Стикер', location: 'Место', vcard: 'Контакт' };
+  const OPEN = new Set(['new', 'work', 'wait']);
+  const metaOf = (key, name) => meta.chats[key] || meta.chats['n:' + name] || null;
+  const row = (key, name, unread, last, t, m) => ({
+    key, name: name.slice(0, 80), unread, last: norm(last).slice(0, 90), t,
+    status: (m && m.status) || '', labels: ((m && m.labels) || []).map((n) => ({ name: n, color: labelColor(n) })), note: !!(m && m.note),
+  });
+  window.__hvInboxScan = () => {
+    const st = store(); const out = [];
+    if (st) {
+      for (const chat of models(st.Chat)) {
+        if (!chat || !chat.id || chat.isNewsletter || chat.isBroadcast || chat.archive) continue;
+        const key = String(chat.id._serialized || chat.id);
+        const name = norm(chat.formattedTitle || chat.name || (chat.contact && (chat.contact.name || chat.contact.pushname)) || '') || ('+' + (chat.id.user || ''));
+        const m = metaOf(key, name);
+        const unread = Math.max(0, chat.unreadCount || 0);
+        if (!unread && !(m && (OPEN.has(m.status) || m.labels.length))) continue;
+        const lm = models(chat.msgs).filter((x) => x && x.id && !x.isNotification).pop();
+        const last = lm ? (lm.type === 'chat' ? lm.body : (MEDIA[lm.type] || 'Вложение') + (lm.caption ? ': ' + lm.caption : '')) : '';
+        out.push(row(key, name, unread, (lm && lm.id.fromMe ? 'Вы: ' : '') + (last || ''), chat.t || 0, m));
+      }
+    } else {
+      // the preview page (no WhatsApp store): its list
+      rows().forEach((r, i) => {
+        const name = rowName(r); const m = metaOf('n:' + name, name);
+        const unread = Number((r.querySelector('.cnt') || {}).textContent) || 0;
+        if (!unread && !(m && (OPEN.has(m.status) || m.labels.length))) return;
+        out.push(row('n:' + name, name, unread, (r.querySelector('.msg') || {}).textContent || '', Math.floor(Date.now() / 1000) - i * 1700, m));
+      });
+    }
+    out.sort((a, b) => b.t - a.t);
+    return out.slice(0, 60);
+  };
+  window.__hvOpenChat = (key) => {
+    const st = store();
+    const chat = st && !key.startsWith('n:') && st.Chat.get && st.Chat.get(key);
+    if (chat && st.Cmd) {
+      try { st.Cmd.openChatBottom({ chat }); return true; } catch (e) { try { st.Cmd.openChatBottom(chat); return true; } catch (e2) { /* below */ } }
+    }
+    const name = key.startsWith('n:') ? key.slice(2) : ((meta.chats[key] || {}).name || '');
+    const r = name && rows().find((x) => rowName(x) === name);
+    if (!r) return false;
+    const t = r.querySelector('[role="gridcell"], .nm') || r;
+    for (const type of ['mousedown', 'mouseup', 'click']) t.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    return true;
+  };
+
+  let queued = false;
+  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { drawStrip(); drawList(); } catch (e) { /* the page is changing */ } }); };
+  new MutationObserver(draw).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  addEventListener('resize', draw); document.addEventListener('scroll', draw, true);
+  addEventListener('storage', (e) => { if (e.key === KEY) { meta = load(); draw(); } });
+  setInterval(draw, 1500);
+  draw();
+})();

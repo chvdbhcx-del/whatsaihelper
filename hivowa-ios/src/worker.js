@@ -2,6 +2,7 @@
 // и добавляет к нему мобильную раскладку и «Авто-повтор» (public/_hv/a/*).
 //
 // Вход в Hivo WA защищён паролем (секрет APP_PASSWORD), чтобы прокси не мог использовать кто угодно.
+import { relayRequest } from "./relay.js";
 import { isWorkerScript, requestHeaders, responseHeaders, rewriteHtml, upstreamUrl } from "./rewrite.js";
 
 const SESSION_DAYS = 180;
@@ -82,6 +83,21 @@ async function proxy(request, env, url) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
 }
 
+async function relay(request, url) {
+  // свой заголовок: чужой сайт не сможет отправить такой запрос с куками Hivo WA
+  if (request.headers.get("x-hv") !== "1") return new Response("Forbidden", { status: 403 });
+  const job = await request.json().catch(() => null);
+  const r = relayRequest(job, url.host);
+  const json = (o, status) => new Response(JSON.stringify(o), { status: status || 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  if (r.error) return json({ error: r.error }, 400);
+  try {
+    const res = await fetch(r.url, { ...r.init, signal: AbortSignal.timeout(90000) });
+    return json({ status: res.status, body: (await res.text()).slice(0, 400000) });
+  } catch (e) {
+    return json({ error: `${new URL(r.url).host}: ${e && e.name === "TimeoutError" ? "сервис ИИ не ответил за 90 с" : "не удалось соединиться"}` }, 502);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -93,6 +109,7 @@ export default {
       if (request.headers.get("sec-fetch-mode") === "navigate" || url.pathname === "/") return loginPage();
       return new Response("Нужно войти", { status: 401 });
     }
+    if (url.pathname === "/_hv/ai" && request.method === "POST") return relay(request, url);
     // Оболочка с аккаунтами — на главной; WhatsApp открывается в её фреймах (sec-fetch-dest: iframe).
     if (request.headers.get("sec-fetch-dest") === "document" && request.method === "GET") {
       if (url.pathname !== "/") return Response.redirect(`${url.origin}/`, 302);

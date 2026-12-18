@@ -22,7 +22,7 @@ body.dark{background:#0b141a;color:#e9edef}
 .out{margin-left:auto;max-width:78%;background:#d9fdd3;border-radius:8px;padding:6px 9px;font-size:15px}.dark .out{background:#005c4b}
 .out small{display:block;text-align:right;font-size:11px;color:#667781}
 footer{display:flex;gap:10px;align-items:center;background:#f0f2f5;padding:8px 12px}.dark footer{background:#202c33}
-footer .in{flex:1;background:#fff;border-radius:8px;padding:9px 12px;color:#667781}.dark footer .in{background:#2a3942}
+footer .in{flex:1;background:#fff;border-radius:8px;padding:9px 12px;color:#111b21;outline:0;min-height:20px}footer .in:empty:before{content:attr(data-ph);color:#667781}.dark footer .in{background:#2a3942}
 </style></head><body>
 <div id="app"><div class="row">
  <div class="rail"><span>💬</span><span>◎</span><span>📣</span><span>👥</span><span style="margin-top:auto;margin-bottom:18px">⚙︎</span></div>
@@ -36,44 +36,55 @@ const NOW = Date.now(), H = 3600;
 const wid = (u, s='c.us') => ({ user: u, server: s, _serialized: u + '@' + s, isLid(){ return s === 'lid'; } });
 let seq = 0;
 const msg = (fromMe, agoSec, body, type='chat') => ({ id: { fromMe, _serialized: 'M' + (++seq) }, t: Math.floor(NOW/1000) - agoSec, type, body });
-const mk = (u, name, color, msgs) => ({ id: wid(u), isGroup: false, formattedTitle: name, color, active: false, _arr: msgs, msgs: { getModelsArray(){ return this.c._arr; }, msgLoadState: { noEarlierMsgs: true } } });
+const mk = (u, name, color, msgs, unread) => ({ id: wid(u), isGroup: false, formattedTitle: name, color, active: false, unreadCount: unread || 0, t: msgs[msgs.length-1].t, _arr: msgs, msgs: { getModelsArray(){ return this.c._arr; }, msgLoadState: { noEarlierMsgs: true } } });
 const SETS = {};
 SETS.a1 = [
  mk('79120000001','Ирина Соколова','#0aa3b0',[msg(true, 23*H+24*60, 'Здравствуйте, Ирина! Это «Сад и дом». Вы оставляли заявку на доставку саженцев, удобно обсудить сегодня?')]),
- mk('79120000002','Алексей К.','#7a5af8',[msg(false, 600, 'Да, давайте в пятницу после обеда')]),
+ mk('79120000002','Алексей К.','#7a5af8',[msg(false, 600, 'Здравствуйте! Сколько стоит доставка саженцев в Подольск и когда сможете привезти?')], 1),
  mk('79123456780','+7 912 345-67-80','#8a959e',[msg(true, 20*H+48*60, 'Добрый вечер! Пишу по вашей заявке на сайте. Удобно созвониться завтра?')]),
- mk('79120000004','Ольга Мельник','#d6457a',[msg(false, 26*H, '', 'ptt')]),
+ mk('79120000004','Ольга Мельник','#d6457a',[msg(false, 26*H, '', 'ptt')], 1),
  mk('79120000005','Марина Л.','#c0399b',[msg(true, 2*H+30*60, 'Марина, здравствуйте! Ваш заказ собран, можно забрать сегодня до 20:00 или оформить доставку. Как вам удобнее?')]),
  mk('79120000006','Пётр Волков','#e08a1e',[msg(true, 26*H, '', 'document')]),
  mk('79120000007','Сергей','#3a8ee6',[msg(true, 40*H, 'Спасибо, получил'), msg(false, 41*H, 'Отправил документы')]),
 ];
 SETS.a2 = [
  mk('79120000011','Пётр Волков','#7a5af8',[msg(true, 15*H+12*60, '', 'document')]),
- mk('79120000012','Склад, смена 2','#2f9e6e',[msg(false, 1800, 'Паллеты на утро собраны')]),
- mk('79120000013','Кафе «Терраса»','#e08a1e',[msg(false, 3*H, 'Можно перенести доставку на среду?')]),
+ mk('79120000012','Склад, смена 2','#2f9e6e',[msg(false, 1800, 'Паллеты на утро собраны')], 2),
+ mk('79120000013','Кафе «Терраса»','#e08a1e',[msg(false, 3*H, 'Можно перенести доставку на среду?')], 1),
 ];
 SETS.a3 = [ mk('79120000021','Мама','#c0399b',[msg(false, 600, 'Позвони, как освободишься')]) ];
 const chats = SETS[window.__hvAccount] || SETS.a1;
 chats.forEach(c => c.msgs.c = c);
 window.__forwards = [];
+window.__sent = [];
+const byId = (id) => chats.find(c => c.id._serialized === id);
+function Key(o){ Object.assign(this, o); this._serialized = 'S' + (++seq); this.fromMe = true; }
+Key.newId = async () => 'X' + (++seq);
 window.require = (n) => ({
-  WAWebCollections: { Chat: { getModelsArray: () => chats } },
+  WAWebCollections: { Chat: { getModelsArray: () => chats, get: byId, getActive: () => chats.find(c => c.active) || null } },
+  WAWebCmd: { Cmd: { openChatBottom: ({ chat }) => openChat(chat) } },
+  WAWebUserPrefsMeUser: { getMaybeMePnUser: () => wid('79990000000'), getMaybeMeLidUser: () => wid('1', 'lid') },
+  WAWebMsgKey: Key,
+  WAWebSendMsgChatAction: { addAndSendMsgToChat: (chat, m) => { window.__sent.push([chat.formattedTitle, m.body]); chat._arr.push({ id: m.id, t: m.t, type: 'chat', body: m.body }); chat.unreadCount = 0; renderList(); return [Promise.resolve()]; } },
+  WAWebWidFactory: { createWid: (s) => wid(s.split('@')[0]) },
+  WAWebQueryExistsJob: { queryWidExists: async (w) => (/0000$/.test(w.user) ? null : { wid: w }) },
+  WAWebFindChatAction: { findOrCreateLatestChat: async (w) => { let c = byId(w._serialized); if (!c) { c = mk(w.user, '+' + w.user, '#8a959e', [msg(true, 0, '')]); c._arr = []; c.msgs.c = c; chats.push(c); } return { chat: c }; } },
   WAWebChatForwardMessage: { forwardMessages: async ({ chat, msgs }) => { window.__forwards.push(chat.formattedTitle); chat._arr.push({ id: { fromMe: true, _serialized: 'F' + (++seq) }, t: Math.floor(Date.now()/1000), type: msgs[0].type, body: msgs[0].body }); } },
 })[n];
 function renderList(){
   const ps = document.getElementById('pane-side'); ps.innerHTML = '';
   chats.forEach(c => { const last = c._arr[c._arr.length-1];
-    const d = document.createElement('div'); d.className='ch';
-    d.innerHTML = `<div class="av" style="background:${c.color}">${c.formattedTitle.replace('+7 ','').slice(0,2).toUpperCase()}</div><div class="b"><div class="t"><span>${c.formattedTitle}</span><small>${new Date(last.t*1000).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})}</small></div><div class="m">${last.id.fromMe?'✓✓ ':''}${last.body || (last.type==='ptt'?'🎤 Голосовое':'📄 Прайс-декабрь.pdf')}</div></div>`;
+    const d = document.createElement('div'); d.className='ch'; d.setAttribute('role','listitem');
+    d.innerHTML = `<div class="av" style="background:${c.color}">${c.formattedTitle.replace('+7 ','').slice(0,2).toUpperCase()}</div><div class="b"><div class="t"><span title="${c.formattedTitle}">${c.formattedTitle}</span><small>${new Date(last.t*1000).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})}</small></div><div class="m">${last.id.fromMe?'✓✓ ':''}${last.body || (last.type==='ptt'?'🎤 Голосовое':'📄 Прайс-декабрь.pdf')}</div></div>`;
     d.onclick = () => openChat(c); ps.appendChild(d); });
 }
 function openChat(c){
   chats.forEach(x => x.active = x === c);
   const col = document.querySelector('.maincol'); const m = c._arr[0];
-  col.innerHTML = `<div id="main"><header><div class="av" style="width:36px;height:36px;font-size:13px;background:${c.color}">${c.formattedTitle.slice(0,2).toUpperCase()}</div><div><b>${c.formattedTitle}</b><div style="font-size:12px;color:#667781">был(а) недавно</div></div></header><div class="msgs">${c._arr.map(x=>`<div class="out" style="${x.id.fromMe?'':'margin-left:0;background:#fff'}">${x.body||'📄 Прайс-декабрь.pdf'}<small>${new Date(x.t*1000).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})} ✓✓</small></div>`).join('')}</div><footer><span>😊</span><span>＋</span><div class="in">Введите сообщение</div><span>🎤</span></footer></div>`;
+  col.innerHTML = `<div id="main"><header><div class="av" style="width:36px;height:36px;font-size:13px;background:${c.color}">${c.formattedTitle.slice(0,2).toUpperCase()}</div><div><b>${c.formattedTitle}</b><div style="font-size:12px;color:#667781">был(а) недавно</div></div></header><div class="msgs">${c._arr.map(x=>`<div class="out" style="${x.id.fromMe?'':'margin-left:0;background:#fff'}">${x.body||'📄 Прайс-декабрь.pdf'}<small>${new Date(x.t*1000).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})} ✓✓</small></div>`).join('')}</div><footer><span>😊</span><span>＋</span><div class="in" contenteditable="true" data-ph="Введите сообщение"></div><span>🎤</span></footer></div>`;
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { chats.forEach(x => x.active = false); document.querySelector('.maincol').innerHTML = '<div class="intro">WhatsApp Web</div>'; } });
 renderList();
 </script>
-<link rel="stylesheet" href="/_hv/a/app.css"><script src="/_hv/a/app.js"></script>
+<link rel="stylesheet" href="/_hv/a/app.css"><script src="/_hv/a/app.js"></script><script src="/_hv/a/shared/templates.js"></script><script src="/_hv/a/shared/labels.js"></script>
 </body></html>

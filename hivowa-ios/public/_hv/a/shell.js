@@ -51,7 +51,10 @@
       try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
     }, 200);
   }
-  var live = {}; // id → { frame, used, patrol, patrolAt }
+  var live = {}; // id → { frame, used, patrol, patrolAt, need }
+  // Модули оболочки (ai.js — ИИ-ответы, ночной автоответ, шаблоны; bcast.js — рассылка) регистрируются
+  // здесь: свой лист, своя кнопка в полосе, своя причина держать аккаунт загруженным.
+  var EXT = {};
   function acc(id) { return S.accounts.find(function (a) { return a.id === id; }) || null; }
   function initials(n) {
     var w = String(n || "?").trim().split(/\s+/);
@@ -61,6 +64,8 @@
   // ---------- связь со страницами аккаунтов (app.js в фрейме вызывает window.__hvHost) ----------
   window.__hvHost = {
     settings: function () { return S.repeat; },
+    layout: function (id, d) { chatOpen(id, d && d.chat); },
+    templates: function () { return EXT.tpl && EXT.tpl.list ? EXT.tpl.list() : []; },
     onAt: function (id) {
       var a = acc(id);
       if (!a || !S.repeat.enabled || !a.repeatOn) return 0;
@@ -72,8 +77,7 @@
       save();
       renderStrip();
       if (!$("sheet").hidden && sheetKind === "repeat") renderSheet();
-      var l = live[id];
-      if (l && l.patrol) finishPatrol(id);
+      patrolDone(id, "repeat");
     },
     log: function (id, entry) {
       entry.acc = id;
@@ -143,7 +147,10 @@
       live[id].used = Date.now();
       live[id].patrol = false;
       Array.prototype.forEach.call(pages.children, function (x) { x.classList.toggle("on", x === f); });
-    } else renderHome();
+      var fb = null;
+      try { fb = f.contentDocument && f.contentDocument.body; } catch (e) {}
+      chatOpen(id, fb && fb.classList.contains("hv-chat") && !fb.classList.contains("hv-force-list"));
+    } else { renderHome(); chatOpen(null, false); document.body.classList.remove("chat-open"); }
     enforce();
     renderStrip();
     var t = document.querySelector(".tile.on");
@@ -152,14 +159,31 @@
 
   // Спящие аккаунты с авто-повтором по очереди ненадолго просыпаются (пока Hivo WA открыт), чтобы
   // отправить подошедшие повторы. В фоне iPhone замораживает всё приложение, так что только так.
+  /** Модуль закончил свою проверку разбуженного аккаунта; когда все закончили — снова спать. */
+  function patrolDone(id, who) {
+    var l = live[id];
+    if (!l || !l.patrol) return;
+    if (l.need) delete l.need[who];
+    if (!l.need || !Object.keys(l.need).length) finishPatrol(id);
+  }
   function finishPatrol(id) {
     var l = live[id];
     if (!l || !l.patrol) return;
     l.patrol = false;
     if (!keeps(id)) setTimeout(function () { if (!keeps(id) && !(live[id] || {}).patrol) sleep(id); }, 1500);
   }
+  /** Кому из модулей нужно ненадолго разбудить спящий аккаунт сейчас. */
+  function patrolWho(a, now) {
+    var who = [];
+    if (S.repeat.enabled && a.repeatOn) {
+      var due = (S.waiting[a.id] || []).some(function (w) { return w.due <= now; });
+      if (due || now - (S.checked[a.id] || 0) > PATROL_EVERY) who.push("repeat");
+    }
+    Object.keys(EXT).forEach(function (k) { if (EXT[k].wantsPatrol && EXT[k].wantsPatrol(a.id, now)) who.push(k); });
+    return who;
+  }
   setInterval(function () {
-    if (document.hidden || !S.repeat.enabled) return;
+    if (document.hidden) return;
     var now = Date.now();
     var busy = false;
     Object.keys(live).forEach(function (id) {
@@ -172,18 +196,22 @@
     if (busy) return;
     var next = S.accounts
       .filter(function (a) {
-        if (!a.repeatOn || (live[a.id] && live[a.id].frame)) return false;
-        var due = (S.waiting[a.id] || []).some(function (w) { return w.due <= now; });
-        return due || now - (S.checked[a.id] || 0) > PATROL_EVERY;
+        if (live[a.id] && live[a.id].frame) return false;
+        if (patrolWho(a, now).length) return true;
+        return false;
       })
       .sort(function (x, y) { return (S.checked[x.id] || 0) - (S.checked[y.id] || 0); })[0];
     if (!next) return;
+    var who = patrolWho(next, now);
     wake(next.id);
     var l = live[next.id];
     l.patrol = true;
     l.patrolAt = now;
     l.used = 0;
-    whenReady(next.id, function (w) { w.__hvRepeat.scan(); }, PATROL_MS);
+    l.need = {};
+    who.forEach(function (x) { l.need[x] = 1; });
+    if (l.need.repeat) whenReady(next.id, function (w) { w.__hvRepeat.scan(); }, PATROL_MS);
+    Object.keys(EXT).forEach(function (k) { if (l.need[k] && EXT[k].patrol) EXT[k].patrol(next.id); });
   }, 15000);
 
   // Счётчики непрочитанных: WhatsApp пишет их в заголовок страницы, «(3) WhatsApp».
@@ -216,13 +244,32 @@
         '</span><span class="n">' + esc(a.name) + "</span></button>";
     });
     h += '<button class="tile add" data-act="add"><span class="ico">' + I.plus + '</span><span class="n">Добавить</span></button>';
-    h += '</div><span class="sep"></span>';
-    var n = waitingCount();
-    h += '<button class="tile" data-act="repeat"><span class="ico' + (S.repeat.enabled ? "" : " off") + '">' + I.rep +
-      (n ? '<span class="badge">' + n + "</span>" : S.repeat.enabled ? '<span class="dot"></span>' : "") + '</span><span class="n">Повтор</span></button>';
-    h += '<button class="tile" data-act="settings"><span class="ico off">' + I.gear + '</span><span class="n">Настройки</span></button>';
+    h += "</div>";
     $("strip").innerHTML = h;
+    renderTabs();
   }
+  // Нижняя панель модулей, как вкладки iOS. Пока в аккаунте открыт чат, она прячется — чату нужна высота.
+  function renderTabs() {
+    var n = waitingCount(), cur = $("sheet").hidden ? "" : sheetKind;
+    var items = [];
+    var ib = EXT.inbox && EXT.inbox.tile && EXT.inbox.tile();
+    if (ib) items.push(["inbox", ib]);
+    items.push(["repeat", { icon: I.rep, label: "Повтор", on: S.repeat.enabled, badge: n ? String(n) : "" }]);
+    ["ai", "bcast"].forEach(function (k) { var x = EXT[k] && EXT[k].tile && EXT[k].tile(); if (x) items.push([k, x]); });
+    items.push(["settings", { icon: I.gear, label: "Настройки", on: true }]);
+    $("tabs").innerHTML = items.map(function (it) {
+      var x = it[1];
+      return '<button data-act="' + it[0] + '" class="' + (cur === it[0] || (it[0] === "settings" && /^(settings|tpl|night)$/.test(cur)) ? "on" : "") + '"><span class="ti' + (x.on ? "" : " off") + '">' + x.icon +
+        (x.badge ? '<span class="badge' + (x.warn ? " warn" : "") + '">' + x.badge + "</span>" : x.on && x.dot !== false && it[0] !== "settings" && it[0] !== "inbox" ? '<span class="dot' + (x.warn ? " warn" : "") + '"></span>' : "") +
+        "</span>" + x.label + "</button>";
+    }).join("");
+  }
+  /** Фрейм сообщает, открыт ли в нём чат (app.js) — тогда прячем нижнюю панель. */
+  function chatOpen(id, open) {
+    if (id !== S.active) return;
+    document.body.classList.toggle("chat-open", !!open);
+  }
+
   var holdTimer = 0, held = false;
   $("strip").addEventListener("touchstart", function (e) {
     var t = e.target.closest("[data-id]");
@@ -248,6 +295,15 @@
     } else if (t.dataset.act === "add") openSheet("add");
     else if (t.dataset.act === "repeat") openSheet("repeat");
     else if (t.dataset.act === "settings") openSheet("settings");
+    else if (EXT[t.dataset.act]) openSheet(t.dataset.act);
+  });
+
+  $("tabs").addEventListener("click", function (e) {
+    var t = e.target.closest("[data-act]");
+    if (!t) return;
+    var k = t.dataset.act;
+    if (!$("sheet").hidden && sheetKind === k) return closeSheet();
+    openSheet(k);
   });
 
   // ---------- первый запуск ----------
@@ -271,11 +327,14 @@
       var a = id ? acc(id) : null;
       pickColor = a ? a.color : COLORS[S.accounts.length % COLORS.length];
     }
+    if (EXT[kind] && EXT[kind].open) EXT[kind].open(id);
     $("sheet").hidden = false;
+    $("sheet").scrollTop = 0;
     renderSheet();
+    renderTabs();
     if (kind === "repeat") S.accounts.forEach(function (a) { var w = win(a.id); if (w && w.__hvRepeat && w.__hvRepeat.ready()) w.__hvRepeat.scan({ dry: true }); });
   }
-  function closeSheet() { $("sheet").hidden = true; sheetKind = ""; }
+  function closeSheet() { $("sheet").hidden = true; sheetKind = ""; renderTabs(); }
   function left(ms) {
     var s = Math.max(0, Math.floor(ms / 1000));
     if (s < 60) return "меньше минуты";
@@ -296,7 +355,8 @@
 
   function renderSheet() {
     var el = $("sheet"), s = S.repeat, h = "";
-    if (sheetKind === "repeat") {
+    if (EXT[sheetKind]) h = EXT[sheetKind].render();
+    else if (sheetKind === "repeat") {
       var all = [];
       S.accounts.forEach(function (a) { if (a.repeatOn) (S.waiting[a.id] || []).forEach(function (w) { all.push(Object.assign({ acc: a.id }, w)); }); });
       all.sort(function (x, y) { return x.due - y.due; });
@@ -350,6 +410,10 @@
         return '<div class="row" data-menu="' + a.id + '"><span class="av" style="background:' + esc(a.color) + '">' + esc(initials(a.name)) + "</span><div><b>" + esc(a.name) + "</b><small>" +
           (live[a.id] && live[a.id].frame ? "загружен" : "спит") + (a.pinned ? " · не усыплять" : "") + '</small></div><span class="muted">›</span></div>';
       }).join("") || '<p class="note">Аккаунтов пока нет.</p>') + "</div>" +
+        '<div class="sec">Ответы</div><div class="card">' + ["tpl", "night"].map(function (k) {
+          var x = EXT[k] && EXT[k].row && EXT[k].row();
+          return x ? '<div class="row" data-open="' + k + '"><span class="ic">' + x.icon + "</span><div><b>" + x.title + "</b><small>" + x.sub + '</small></div><span class="muted">›</span></div>' : "";
+        }).join("") + "</div>" +
         '<div class="sec">Память</div><div class="card"><div class="row"><div><b>Загружено одновременно</b><small>Больше — быстрее переключение, но iPhone может выгрузить страницу</small></div>' +
         '<div class="stepper"><button data-step="-1">−</button><span>' + S.maxAwake + '</span><button data-step="1">+</button></div></div></div>' +
         '<div class="sec">Hivo WA</div><div class="card"><div class="row"><div><b>Выйти из Hivo WA</b><small>Понадобится пароль. Входы в WhatsApp сохранятся.</small></div><button class="btn danger" style="width:auto;margin:0;padding:6px" data-act="logout">Выйти</button></div></div></div>';
@@ -357,6 +421,10 @@
     el.innerHTML = h;
   }
   $("sheet").addEventListener("click", function (e) {
+    var x = EXT[sheetKind];
+    if (x && x.click && x.click(e)) return;
+    var o = e.target.closest("[data-open]");
+    if (o) return openSheet(o.dataset.open);
     var t = e.target.closest("[data-tab],[data-act],[data-do],[data-color],[data-step],[data-menu]");
     if (!t) return;
     if (t.dataset.tab) { tab = t.dataset.tab; return renderSheet(); }
@@ -380,7 +448,13 @@
       }
     }
   });
+  $("sheet").addEventListener("input", function (e) {
+    var x = EXT[sheetKind];
+    if (x && x.input) x.input(e);
+  });
   $("sheet").addEventListener("change", function (e) {
+    var x = EXT[sheetKind];
+    if (x) { if (x.change) x.change(e); return; }
     var t = e.target, s = S.repeat;
     if (t.dataset.acc) {
       var a = acc(t.dataset.acc);
@@ -463,6 +537,7 @@
   /** Стирает данные аккаунта (его ключи localStorage и базы IndexedDB с меткой «hv:<id>:»). */
   function forget(id) {
     sleep(id);
+    Object.keys(EXT).forEach(function (k) { if (EXT[k].forget) EXT[k].forget(id); });
     var P = "hv:" + id + ":";
     try {
       for (var k = localStorage.length - 1; k >= 0; k--) { var key = localStorage.key(k); if (key && key.indexOf(P) === 0) localStorage.removeItem(key); }
@@ -472,7 +547,16 @@
     } catch (e) {}
   }
 
+  window.__hvShell = {
+    S: S, save: save, acc: acc, win: win, wake: wake, live: live, ext: EXT, keeps: keeps, show: show, renderTabs: function () { renderTabs(); },
+    awake: function (id) { var l = live[id]; return !!(l && l.frame); },
+    patrolDone: patrolDone, renderStrip: renderStrip, renderSheet: renderSheet, openSheet: openSheet, closeSheet: closeSheet,
+    sheet: function () { return $("sheet").hidden ? "" : sheetKind; },
+    esc: esc, initials: initials, when: when, head: head, accDot: accDot, I: I,
+  };
+
   // ---------- запуск ----------
+  function boot() {
   renderStrip();
   show(S.active);
   document.addEventListener("visibilitychange", function () {
@@ -481,4 +565,8 @@
       if (w && w.__hvRepeat && w.__hvRepeat.ready()) w.__hvRepeat.scan();
     }
   });
+  }
+  // модули подключаются отдельными скриптами после этого; запуск — когда загрузилось всё
+  if (document.readyState === "complete") setTimeout(boot, 0);
+  else window.addEventListener("load", boot);
 })();
