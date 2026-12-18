@@ -59,6 +59,12 @@
       <button class="row link ripple" id="tplAdd"><span class="ic" data-icon="plus"></span>Добавить шаблон</button>
     </section>
 
+    <section class="card" style="--i:1" id="backup">
+      <h2 data-icon="doc">Резервная копия</h2>
+      <p class="hint">В файл записываются аккаунты (названия, цвета, «Не усыплять», «Только личные сообщения»), настройки, шаблоны, сортировка, метки, статусы и заметки. Файл сохраняется в «Загрузки/Hivo WA» и подходит и для Windows-версии. Входы в WhatsApp в файл не попадают: на новом телефоне каждый аккаунт нужно связать заново.</p>
+      <div class="net-line bk-line"><button class="btn ripple" id="bkSave">Сохранить в файл</button><button class="btn ghost ripple" id="bkLoad">Восстановить из файла</button><input type="file" id="bkFile" accept=".json,application/json" hidden></div>
+    </section>
+
     <section class="card" style="--i:1" id="sort">
       <h2 data-icon="sort">Сортировка чатов</h2>
       <p class="hint">Hivo WA показывает список чатов WhatsApp в вашем порядке: правила работают сверху вниз, а внутри одинаковых чатов порядок по времени последнего сообщения. Статусы и метки ставятся в полосе под заголовком чата. В самом списке есть кнопка «Как в WhatsApp», а при поиске всегда показывается обычный список WhatsApp.</p>
@@ -394,6 +400,7 @@
   <script src="inbox.js"></script>
   <script src="night.js"></script>
   <script src="sort.js"></script>
+  <script src="backup.js"></script>
   <script src="broadcast.js"></script>
 </body>
 </html>

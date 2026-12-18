@@ -259,6 +259,9 @@ class MainActivity : Activity(), AccountBar.Listener {
             }
             if (id != hub.store.active && p != null && !p.asleep) sheet.item("moon", "Усыпить сейчас") { hub.sleepNow(id) }
         }
+        sheet.item("inbox", "Только личные сообщения", on = a.personalOnly) {
+            hub.update(id, org.json.JSONObject().put("personal_only", !a.personalOnly))
+        }
         sheet.item("phone", "Звонки и микрофон") { openSettings("calls") }
             .divider()
             .item("trash", "Удалить аккаунт", isDanger = true) { confirmRemove(a) }
@@ -361,7 +364,14 @@ class MainActivity : Activity(), AccountBar.Listener {
         val types = params.acceptTypes.flatMap { it.split(',') }.map { it.trim().lowercase() }
             .filter { Regex("^[a-z0-9.+-]+/[a-z0-9.+*-]+$").matches(it) }
             // a CSV from a table comes under several names on Android
-            .flatMap { if (it == "text/csv") listOf(it, "text/comma-separated-values", "application/vnd.ms-excel") else listOf(it) }
+            .flatMap {
+                when (it) {
+                    "text/csv" -> listOf(it, "text/comma-separated-values", "application/vnd.ms-excel")
+                    // a .json file often has no type of its own on a phone
+                    "application/json" -> listOf(it, "application/octet-stream", "text/plain")
+                    else -> listOf(it)
+                }
+            }
             .distinct()
         when (types.size) {
             0 -> i.type = "*/*"

@@ -220,6 +220,11 @@ class Hub(val app: HivoApp) {
         if (patch.has("name")) patch.optString("name").trim().take(40).takeIf { it.isNotEmpty() }?.let { a.name = it }
         if (patch.has("color")) patch.optString("color").takeIf(Store::validColor)?.let { a.color = it.uppercase() }
         if (patch.has("keep_awake")) a.keepAwake = patch.optBoolean("keep_awake")
+        if (patch.has("personal_only")) {
+            a.personalOnly = patch.optBoolean("personal_only")
+            pages[id]?.installGuard()
+            pages[id]?.web?.evaluateJavascript("window.__hvPersonalSet && window.__hvPersonalSet(${a.personalOnly})", null)
+        }
         var mediaChanged = false
         if (patch.has("mic")) { a.mic = Access.of(patch.optString("mic"), a.mic); mediaChanged = true }
         if (patch.has("camera")) { a.camera = Access.of(patch.optString("camera"), a.camera); mediaChanged = true }
@@ -299,7 +304,8 @@ class Hub(val app: HivoApp) {
     fun guardScript(a: Account) = guardTemplate
         .replace("__FILES_OFF__", if (store.settings.files == FilesMode.OFF) "true" else "false")
         .replace("__MEDIA__", mediaJson(a)) + "\n;" + motionScript + "\n;" + phoneScript + "\n;" +
-        templatesScript.replace("__TPL__", templates.toString()) + "\n;" + labelsScript.replace("__SORT__", sort.toString())
+        templatesScript.replace("__TPL__", templates.toString()) + "\n;" + labelsScript.replace("__SORT__", sort.toString()).replace("__META__", meta[a.id]?.toString() ?: "null") +
+        "\n;" + personalScript.replace("__PERSONAL__", if (a.personalOnly) "true" else "false")
 
     /** One pane at a time on a phone screen (assets/phone.js); top frame only. */
     private val phoneScript by lazy { asset("phone.js") }
@@ -307,6 +313,8 @@ class Hub(val app: HivoApp) {
     private val templatesScript by lazy { asset("inject/templates.js") }
     /** Метки, статусы и заметки (hivowa/src/labels.js, shared): kept in the page's own storage; top frame only. */
     private val labelsScript by lazy { asset("inject/labels.js") }
+    /** «Только личные сообщения» (hivowa/src/personal.js, shared): the title counts private chats; top frame only. */
+    private val personalScript by lazy { asset("inject/personal.js") }
 
     private fun asset(name: String) = runCatching { app.assets.open(name).bufferedReader().use { it.readText() } }.getOrDefault("")
 
@@ -341,6 +349,122 @@ class Hub(val app: HivoApp) {
             p.web?.evaluateJavascript(js, null)
         }
         return clean
+    }
+
+    // ---------- метки и заметки: the app's copy (for the backup file and a fresh profile) ----------
+
+    private val metaFile = android.util.AtomicFile(java.io.File(app.filesDir, "meta.json"))
+    /** Account → {chats, labels} as labels.js keeps it in the page (the same as the Windows app's store.meta). */
+    val meta = HashMap<String, JSONObject>().also { m ->
+        runCatching { JSONObject(String(metaFile.readFully())) }.getOrNull()?.let { o -> o.keys().forEach { k -> o.optJSONObject(k)?.let { m[k] = it } } }
+    }
+
+    private fun saveMeta() {
+        val o = JSONObject()
+        meta.forEach { (k, v) -> o.put(k, v) }
+        val out = metaFile.startWrite()
+        try {
+            out.write(o.toString().toByteArray())
+            metaFile.finishWrite(out)
+        } catch (_: Exception) {
+            metaFile.failWrite(out)
+        }
+    }
+
+    /** A page reported its labels and notes (title «\u2063HVM:<json>»): kept, nothing shown. */
+    private fun onMetaTitle(p: Page, json: String) {
+        val v = runCatching { JSONObject(json) }.getOrNull() ?: return
+        if (v.optJSONObject("chats") == null || store.account(p.account.id) == null) return
+        if (meta[p.account.id]?.toString() == v.toString()) return
+        meta[p.account.id] = v
+        saveMeta()
+        p.installGuard()
+    }
+
+    // ---------- «Резервная копия» (the same file as the Windows app's backup_export / backup_restore) ----------
+
+    fun backupJson(): JSONObject {
+        val accounts = JSONArray()
+        for (a in store.accounts) {
+            accounts.put(
+                JSONObject().put("id", a.id).put("name", a.name).put("color", a.color)
+                    .put("keep_awake", a.keepAwake).put("personal_only", a.personalOnly),
+            )
+        }
+        val m = JSONObject()
+        meta.forEach { (k, v) -> if (store.account(k) != null) m.put(k, v) }
+        // the settings of a phone differ from a computer's: Windows keeps its own, this phone reads android_settings
+        return JSONObject().put("app", "Hivo WA").put("version", 1).put("saved_at", System.currentTimeMillis() / 1000)
+            .put("accounts", accounts).put("settings", JSONObject.NULL).put("android_settings", store.settings.toJson())
+            .put("templates", templates).put("sort", sort).put("meta", m)
+    }
+
+    /** «Сохранить в файл»: into Загрузки/Hivo WA; where it went, or null. */
+    fun backupExport(): String? {
+        val c = java.util.Calendar.getInstance()
+        val name = "HivoWA-копия-%04d-%02d-%02d.json".format(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
+        return downloads.saveBytes(name, "application/json", backupJson().toString(1).toByteArray())
+    }
+
+    /**
+     * «Восстановить из файла». An account of the file that is here (same id) gets its name, colour and options; one
+     * that is not here is added (WhatsApp asks to link it again). Accounts here that are not in the file stay.
+     */
+    fun backupRestore(text: String): String {
+        if (text.length > 20 * 1024 * 1024) throw IllegalArgumentException("Файл слишком большой для резервной копии.")
+        val b = runCatching { JSONObject(text) }.getOrNull()
+        if (b == null || b.optString("app") != "Hivo WA" || b.optInt("version") != 1) throw IllegalArgumentException("Это не файл резервной копии Hivo WA.")
+        if (demo) throw IllegalStateException("В демо-режиме восстановление недоступно.")
+        var added = 0
+        var updated = 0
+        val ids = HashMap<String, String>() // the file's id → the id here (a computer's ids are longer)
+        val arr = b.optJSONArray("accounts") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val fid = o.optString("id")
+            val name = o.optString("name").trim().take(40)
+            val color = o.optString("color").takeIf(Store::validColor)?.uppercase()
+            val mine = store.account(fid)
+            if (mine != null) {
+                if (name.isNotEmpty()) mine.name = name
+                color?.let { mine.color = it }
+                mine.keepAwake = o.optBoolean("keep_awake")
+                mine.personalOnly = o.optBoolean("personal_only")
+                ids[fid] = mine.id
+                updated++
+            } else {
+                if (!multiProfile && store.accounts.isNotEmpty()) break
+                if (store.accounts.size >= MAX_ACCOUNTS) break
+                val a = Account(
+                    id = if (Store.validId(fid)) fid else Store.newId(),
+                    name = name.ifEmpty { "Аккаунт ${store.accounts.size + 1}" },
+                    color = color ?: Store.COLORS[store.accounts.size % Store.COLORS.size],
+                    keepAwake = o.optBoolean("keep_awake"),
+                    personalOnly = o.optBoolean("personal_only"),
+                )
+                store.accounts.add(a)
+                ids[fid] = a.id
+                added++
+            }
+        }
+        (b.optJSONObject("android_settings") ?: b.optJSONObject("settings"))?.let { store.settings.patch(it) }
+        b.optJSONArray("templates")?.takeIf { it.length() > 0 }?.let { setTemplates(it) }
+        b.optJSONObject("sort")?.let { setSort(it) }
+        b.optJSONObject("meta")?.let { m ->
+            m.keys().forEach { k ->
+                val v = m.optJSONObject(k) ?: return@forEach
+                val id = ids[k] ?: k.takeIf { store.account(it) != null } ?: return@forEach
+                if (v.optJSONObject("chats") == null) return@forEach
+                meta[id] = v
+                pages[id]?.web?.evaluateJavascript("window.__hvMetaRestore && window.__hvMetaRestore($v)", null)
+            }
+            saveMeta()
+        }
+        save()
+        pages.values.forEach { it.installGuard() }
+        reconcile()
+        changed()
+        return "Восстановлено. Новых аккаунтов: $added, обновлено: $updated. В новые аккаунты нужно войти заново (связать по номеру телефона или QR-коду)."
     }
 
     // ---------- «Сортировка чатов» (the settings card hivowa/ui/sort.js; labels.js draws the list) ----------
@@ -494,7 +618,8 @@ class Hub(val app: HivoApp) {
 
     fun onTitle(p: Page, title: String?) {
         if (title.isNullOrBlank() || title.startsWith("about:") || title.startsWith("http")) return
-        // a report of the «ИИ-ответы» page script, not WhatsApp's title
+        if (title.startsWith("\u2063HVM:")) return onMetaTitle(p, title.substring(5))
+        // a report of a module's page script (or Ctrl+K of the desktop), not WhatsApp's title
         if (title.startsWith(AiEngine.TITLE_MARK)) return
         val a = p.account
         val n = Rules.parseUnread(title)
@@ -755,6 +880,7 @@ class Hub(val app: HivoApp) {
             return JSONObject().put("enabled", c.optBoolean("enabled", true)).put("rules", rules)
         }
 
+        const val MAX_ACCOUNTS = 30
         const val TEMPLATES_MAX = 200
         const val TEMPLATE_TEXT_MAX = 4000
         const val CH_MESSAGES = "messages"

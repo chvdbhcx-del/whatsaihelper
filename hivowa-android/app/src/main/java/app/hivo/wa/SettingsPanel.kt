@@ -180,6 +180,14 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
                     "tpl_get" -> answer(true, hub.templates.toString())
                     "tpl_set" -> answer(true, hub.setTemplates(args.optJSONArray("list") ?: org.json.JSONArray()).toString())
                     "inbox_get" -> hub.inbox.get { answer(true, it.toString()) }
+                    "backup_export" -> {
+                        val where = hub.backupExport()
+                        answer(where != null, JSONObject.quote(where ?: "Не удалось сохранить файл."))
+                    }
+                    "backup_restore" -> {
+                        val r = runCatching { hub.backupRestore(args.optString("json")) }
+                        answer(r.isSuccess, JSONObject.quote(r.getOrNull() ?: r.exceptionOrNull()?.message ?: "Ошибка"))
+                    }
                     "sort_get" -> answer(true, hub.sort.toString())
                     "sort_set" -> answer(true, hub.setSort(args.optJSONObject("config") ?: JSONObject()).toString())
                     "px_get" -> answer(true, hub.proxy.view().toString())
