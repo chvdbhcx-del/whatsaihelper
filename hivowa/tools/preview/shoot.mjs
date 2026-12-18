@@ -5,6 +5,10 @@ const out = process.argv[2] || 'shots'; fs.mkdirSync(out, { recursive: true });
 const ALL = {
   'tpl-3-chat-light': { s: 'main', scheme: 'light', slash: true, dpr: 2 }, 'tpl-4-chat-dark': { s: 'main', scheme: 'dark', slash: true, dpr: 2 },
   'tpl-1-settings-light': { s: 'settings', scheme: 'light', el: '#tpl', dpr: 2 }, 'tpl-2-edit-dark': { s: 'settings', scheme: 'dark', el: '#tpl', click: 'pane:#tplAdd', dpr: 2 },
+  // Резервная копия
+  'backup-1-light': { s: 'settings', scheme: 'light', el: '#backup', dpr: 2 },
+  // Ctrl+K
+  'switch-1-light': { s: 'settings', scheme: 'light', dpr: 2, sw: '' }, 'switch-2-dark': { s: 'settings', scheme: 'dark', dpr: 2, sw: 'pod' },
   // Сортировка чатов
   'sort-1-list-light': { s: 'main', scheme: 'light', dpr: 2 }, 'sort-2-list-dark': { s: 'main', scheme: 'dark', dpr: 2 },
   'sort-3-settings-light': { s: 'settings', scheme: 'light', el: '#sort', dpr: 2 }, 'sort-4-settings-dark': { s: 'settings', scheme: 'dark', el: '#sort', dpr: 2 },
@@ -134,6 +138,7 @@ for (const name of pick) {
   if (c.menu) { await page.evaluate(([action, id]) => window.__HV.emit('menu', { action, id }), c.menu); await page.waitForTimeout(900); }
   if (c.confirm) { await page.frameLocator('#pane').locator('dialog.hv-dialog button[value=yes]').click(); await page.waitForTimeout(500); }
   if (c.tabs) { await page.frameLocator('#pane').locator('body').click({ position: { x: 5, y: 5 } }); for (let i = 0; i < c.tabs; i++) await page.keyboard.press('Tab'); await page.waitForTimeout(200); }
+  if (c.sw !== undefined) { const f = page.frameLocator('#pane'); await f.locator('body').evaluate(() => window.hvSwitcher(false)); await page.waitForTimeout(300); if (c.sw) await page.keyboard.type(c.sw); await page.waitForTimeout(300); }
   if (c.sortoff) { await page.frameLocator('#pane').locator('body').evaluate(() => window.__hvSortSet({ enabled: false, rules: [] })); await page.waitForTimeout(300); }
   if (c.lbclick) { const f = page.frameLocator('#pane'); await f.locator(c.lbclick).first().dispatchEvent('mousedown'); await page.waitForTimeout(300); }
   if (c.slash) { const inp = page.frameLocator('#pane').locator('#input'); await inp.click(); await page.keyboard.type('/д'); await page.waitForTimeout(300); await page.keyboard.press('Backspace'); await page.waitForTimeout(300); }

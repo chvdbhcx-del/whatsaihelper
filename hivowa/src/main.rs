@@ -45,7 +45,7 @@ use media::{Access, Ask, Device, Media};
 use net::Net;
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -82,6 +82,8 @@ const MAX_ORIGINS: &[&str] = &["https://web.whatsapp.com"];
 const TEMPLATES_SCRIPT: &str = include_str!("templates.js");
 /// Метки, статусы и заметки: kept in each account page's own storage.
 const LABELS_SCRIPT: &str = include_str!("labels.js");
+/// «Только личные сообщения» of one account.
+const PERSONAL_SCRIPT: &str = include_str!("personal.js");
 /// Most templates kept, and the longest text.
 const TEMPLATES_MAX: usize = 200;
 const TEMPLATE_TEXT_MAX: usize = 4000;
@@ -106,6 +108,9 @@ struct Account {
     /// Never put to sleep.
     #[serde(default)]
     keep_awake: bool,
+    /// «Только личные сообщения»: the counter and notifications count private chats only.
+    #[serde(default)]
+    personal_only: bool,
     /// Microphone, camera and screen sharing for calls.
     #[serde(default)]
     media: Media,
@@ -188,6 +193,10 @@ struct Store {
     /// Сортировка чатов: our order of WhatsApp's chat list (labels.js draws it).
     #[serde(default)]
     sort: SortConfig,
+    /// Метки, статусы и заметки of each account, as its page last reported them (labels.js keeps the
+    /// working copy in the page): for the backup file, and to give a fresh profile its data back.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    meta: BTreeMap<String, serde_json::Value>,
 }
 
 /// The chat list's order: rules applied top to bottom, then the time of the last message.
@@ -266,19 +275,261 @@ struct Template {
     text: String,
 }
 
-fn labels_script<R: Runtime>(app: &AppHandle<R>) -> String {
-    let sort = app
-        .state::<State>()
+fn personal_only<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    app.state::<State>()
         .store
         .lock()
         .unwrap()
-        .sort
-        .clone()
-        .normalized();
-    LABELS_SCRIPT.replace(
-        "__SORT__",
-        &serde_json::to_string(&sort).unwrap_or_else(|_| "null".into()),
-    )
+        .accounts
+        .iter()
+        .any(|a| a.id == id && a.personal_only)
+}
+
+fn labels_script<R: Runtime>(app: &AppHandle<R>, id: &str) -> String {
+    let (sort, meta) = {
+        let state = app.state::<State>();
+        let store = state.store.lock().unwrap();
+        (store.sort.clone().normalized(), store.meta.get(id).cloned())
+    };
+    LABELS_SCRIPT
+        .replace(
+            "__SORT__",
+            &serde_json::to_string(&sort).unwrap_or_else(|_| "null".into()),
+        )
+        .replace(
+            "__META__",
+            &meta.map(|m| m.to_string()).unwrap_or_else(|| "null".into()),
+        )
+}
+
+/// Largest copy of one account's labels and notes kept (a page title carries it).
+const META_MAX: usize = 512 * 1024;
+
+/// labels.js reports the account's labels, statuses and notes after every change.
+fn meta_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> bool {
+    let Some(json) = title.strip_prefix("\u{2063}HVM:") else {
+        return false;
+    };
+    if json.len() <= META_MAX {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
+            if v.get("chats").is_some_and(|c| c.is_object()) {
+                let state = app.state::<State>();
+                let mut store = state.store.lock().unwrap();
+                if store.accounts.iter().any(|a| a.id == id) && store.meta.get(id) != Some(&v) {
+                    store.meta.insert(id.to_string(), v);
+                    save_store(app, &store);
+                }
+            }
+        }
+    }
+    true
+}
+
+// ---------- Резервная копия ----------
+
+/// The backup file: accounts (without their sign-in: WhatsApp asks for the QR code again), their
+/// proxies with passwords, the settings, templates, the chat order, labels, statuses and notes.
+#[derive(Serialize, Deserialize)]
+struct Backup {
+    app: String,
+    version: u32,
+    saved_at: u64,
+    accounts: Vec<BackupAccount>,
+    #[serde(default)]
+    settings: Option<Settings>,
+    #[serde(default)]
+    templates: Vec<Template>,
+    #[serde(default)]
+    sort: Option<SortConfig>,
+    #[serde(default)]
+    meta: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct BackupAccount {
+    id: String,
+    name: String,
+    color: String,
+    #[serde(default)]
+    keep_awake: bool,
+    #[serde(default)]
+    personal_only: bool,
+    #[serde(default)]
+    media: Media,
+    #[serde(default)]
+    net: Option<Net>,
+}
+
+const BACKUP_APP: &str = "Hivo WA";
+
+fn backup_of(store: &Store) -> Backup {
+    Backup {
+        app: BACKUP_APP.into(),
+        version: 1,
+        saved_at: now_secs(),
+        accounts: store
+            .accounts
+            .iter()
+            .map(|a| BackupAccount {
+                id: a.id.clone(),
+                name: a.name.clone(),
+                color: a.color.clone(),
+                keep_awake: a.keep_awake,
+                personal_only: a.personal_only,
+                media: a.media,
+                net: a.net.clone(),
+            })
+            .collect(),
+        settings: Some(store.settings.clone()),
+        templates: store.templates.clone(),
+        sort: Some(store.sort.clone()),
+        meta: store.meta.clone(),
+    }
+}
+
+/// What a restore changes. An account of the file that is here (same id) gets its name, colour and
+/// options (its network stays: changing it moves the profile, do it in its settings); one that is
+/// not here is added and asks for the QR code. Accounts here that are not in the file stay.
+/// Returns (added, updated).
+fn restore_into(store: &mut Store, b: Backup) -> Result<(usize, usize), String> {
+    if b.app != BACKUP_APP || b.version != 1 {
+        return Err("Это не файл резервной копии Hivo WA.".into());
+    }
+    let (mut added, mut updated) = (0, 0);
+    for a in b.accounts {
+        let name: String = a.name.trim().chars().take(40).collect();
+        let color = if COLORS.contains(&a.color.as_str())
+            || (a.color.len() == 7 && a.color.starts_with('#'))
+        {
+            a.color
+        } else {
+            COLORS[0].to_string()
+        };
+        if let Some(mine) = store.accounts.iter_mut().find(|x| x.id == a.id) {
+            if !name.is_empty() {
+                mine.name = name;
+            }
+            mine.color = color;
+            mine.keep_awake = a.keep_awake;
+            mine.personal_only = a.personal_only;
+            mine.media = a.media;
+            updated += 1;
+        } else {
+            if store.accounts.len() >= MAX_ACCOUNTS {
+                break;
+            }
+            let id = if id_bytes(&a.id).is_some() {
+                a.id
+            } else {
+                new_id()
+            };
+            let net = a.net.map(Net::normalized).transpose().unwrap_or(None);
+            store.accounts.push(Account {
+                id,
+                name: if name.is_empty() {
+                    format!("Аккаунт {}", store.accounts.len() + 1)
+                } else {
+                    name
+                },
+                color,
+                keep_awake: a.keep_awake,
+                personal_only: a.personal_only,
+                media: a.media,
+                net,
+                own_home: false,
+                legacy_wg: None,
+            });
+            added += 1;
+        }
+    }
+    if let Some(s) = b.settings {
+        store.settings = s;
+    }
+    if !b.templates.is_empty() {
+        store.templates = b.templates.into_iter().take(TEMPLATES_MAX).collect();
+    }
+    if let Some(s) = b.sort {
+        store.sort = s.normalized();
+    }
+    for (id, m) in b.meta {
+        if store.accounts.iter().any(|a| a.id == id)
+            && m.get("chats").is_some_and(|c| c.is_object())
+        {
+            store.meta.insert(id, m);
+        }
+    }
+    Ok((added, updated))
+}
+
+/// «Сохранить в файл»: writes the backup into Downloads\Hivo WA and says where.
+#[tauri::command(async)]
+fn backup_export<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<String, String> {
+    from_ui(&webview)?;
+    let json = {
+        let state = app.state::<State>();
+        let store = state.store.lock().unwrap();
+        serde_json::to_string_pretty(&backup_of(&store)).map_err(|e| e.to_string())?
+    };
+    let dir = downloads_dir(&app).ok_or("Не нашлась папка «Загрузки»")?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let (y, m, d) = civil_date(now_secs());
+    let mut path = dir.join(format!("HivoWA-копия-{y:04}-{m:02}-{d:02}.json"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("HivoWA-копия-{y:04}-{m:02}-{d:02} ({n}).json"));
+        n += 1;
+    }
+    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// «Восстановить из файла»: the page reads the file the user picked and hands its text here.
+#[tauri::command(async)]
+fn backup_restore<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    json: String,
+) -> Result<String, String> {
+    from_ui(&webview)?;
+    if json.len() > 20 * 1024 * 1024 {
+        return Err("Файл слишком большой для резервной копии.".into());
+    }
+    let b: Backup = serde_json::from_str(&json)
+        .map_err(|_| "Это не файл резервной копии Hivo WA.".to_string())?;
+    let (added, updated, metas) = {
+        let state = app.state::<State>();
+        let mut store = state.store.lock().unwrap();
+        let (added, updated) = restore_into(&mut store, b)?;
+        save_store(&app, &store);
+        (added, updated, store.meta.clone())
+    };
+    // the pages already open get their labels and notes at once, the sleeping ones when they load
+    for (id, m) in metas {
+        if let Some(w) = app.get_webview(&label_of(&id)) {
+            let _ = w.eval(format!(
+                "window.__hvMetaRestore && window.__hvMetaRestore({m})"
+            ));
+        }
+    }
+    rebuild_webviews(&app);
+    notify_changed(&app);
+    Ok(format!(
+        "Восстановлено. Новых аккаунтов: {added}, обновлено: {updated}. В новые аккаунты нужно войти по QR-коду."
+    ))
+}
+
+/// Year, month, day (UTC) of a Unix time.
+fn civil_date(secs: u64) -> (i64, u32, u32) {
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
 }
 
 #[tauri::command(async)]
@@ -449,6 +700,7 @@ struct AccountView {
     color: String,
     unread: u32,
     keep_awake: bool,
+    personal_only: bool,
     asleep: bool,
     checking: bool,
     checked_at: Option<u64>,
@@ -575,7 +827,11 @@ fn root<R: Runtime>(app: &AppHandle<R>) -> Root {
 /// only through the proxy (TURN over TCP), unless the user let calls go straight.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn browser_args(port: Option<u16>, calls_direct: bool) -> String {
-    let mut a = String::from("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection");
+    // the HTTP cache of each browser at most 64 MB: with dozens of accounts the default (a share of
+    // the free disk each) fills gigabytes
+    let mut a = String::from(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disk-cache-size=67108864",
+    );
     if let Some(port) = port {
         a.push_str(&format!(" --proxy-server=socks5://127.0.0.1:{port}"));
         a.push_str(if calls_direct {
@@ -1295,7 +1551,15 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
         .initialization_script_for_all_frames(guard::init_script(settings.files, &media))
         // «/» templates in the message field (src/templates.js); top frame only.
         .initialization_script(templates_script(app))
-        .initialization_script(labels_script(app))
+        .initialization_script(labels_script(app, id))
+        .initialization_script(PERSONAL_SCRIPT.replace(
+            "__PERSONAL__",
+            if personal_only(app, id) {
+                "true"
+            } else {
+                "false"
+            },
+        ))
         .initialization_script_for_all_frames(if proxied { NO_WEBTRANSPORT } else { "" })
         .on_permission_request(|webview, kind| permission(&webview, kind))
         .on_download(|webview, event| match event {
@@ -1353,6 +1617,8 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
                     && !autoreply::on_title(webview.app_handle(), &title)
                     && !repeat::on_title(webview.app_handle(), &title)
                     && !inbox::on_title(webview.app_handle(), &id, &title)
+                    && !hotkey_title(webview.app_handle(), &title)
+                    && !meta_title(webview.app_handle(), &id, &title)
                 {
                     on_title(webview.app_handle(), &id, &title)
                 }
@@ -1398,6 +1664,8 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
             }
             #[cfg(windows)]
             hook_media(app, &webview, id);
+            #[cfg(windows)]
+            watch_process_failures(app, &webview, id);
         }
         Err(e) => eprintln!("cannot create webview for {id}: {e}"),
     }
@@ -1439,6 +1707,108 @@ fn hook_media<R: Runtime>(app: &AppHandle<R>, webview: &Webview<R>, id: &str) {
             },
             move |source, text| media_error(&a2, &id2, &source, &text),
         );
+    });
+}
+
+/// Ctrl+K in an account page (labels.js reports it through the title): the account finder.
+fn hotkey_title<R: Runtime>(app: &AppHandle<R>, title: &str) -> bool {
+    if !title.starts_with("\u{2063}HVK:") {
+        return false;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || open_panel_for(&app, None, Some("switch".into())));
+    true
+}
+
+/// What to do when a page process of an account fails (WebView2 ProcessFailed), as in Hovi Space.
+#[derive(Debug, PartialEq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+enum Recovery {
+    /// the page process crashed, was killed (out of memory) or hangs: load the page again
+    Reload,
+    /// the account's browser process is gone: build the account's page again
+    Restart,
+    /// failed again and again within a few minutes: the account sleeps until it is opened
+    Sleep,
+    /// GPU, utility and other helper processes: WebView2 starts them again by itself
+    Nothing,
+}
+
+/// Failures within this time count together; more than `MAX_FAILURES` put the account to sleep.
+#[cfg_attr(not(windows), allow(dead_code))]
+const FAILURE_WINDOW: Duration = Duration::from_secs(180);
+const MAX_FAILURES: usize = 3;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn recovery_for(kind: i32, recent_failures: usize) -> Recovery {
+    // COREWEBVIEW2_PROCESS_FAILED_KIND: 0 browser exited, 1 render exited, 2 render unresponsive,
+    // 3 frame render exited, 4 utility, 5 sandbox helper, 6 gpu, 7 ppapi plugin, 8 ppapi broker
+    let base = match kind {
+        0 => Recovery::Restart,
+        1 | 2 => Recovery::Reload,
+        _ => return Recovery::Nothing,
+    };
+    if recent_failures > MAX_FAILURES {
+        Recovery::Sleep
+    } else {
+        base
+    }
+}
+
+/// Without this a crashed or hung account page stays white or frozen until the app is restarted;
+/// with many accounts Windows kills page processes when memory runs short. Other accounts never
+/// notice: each has its own page process.
+#[cfg(windows)]
+fn watch_process_failures<R: Runtime>(app: &AppHandle<R>, webview: &Webview<R>, id: &str) {
+    let app = app.clone();
+    let id = id.to_string();
+    let _ = webview.with_webview(move |pw| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND;
+        use webview2_com::ProcessFailedEventHandler;
+        let Ok(core) = (unsafe { pw.controller().CoreWebView2() }) else {
+            return;
+        };
+        let failures: std::sync::Arc<Mutex<Vec<Instant>>> = Default::default();
+        let handler = ProcessFailedEventHandler::create(Box::new(move |sender, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            let recent = {
+                let mut list = failures.lock().unwrap();
+                let now = Instant::now();
+                list.retain(|t| now.duration_since(*t) < FAILURE_WINDOW);
+                if matches!(kind.0, 0..=2) {
+                    list.push(now);
+                }
+                list.len()
+            };
+            match recovery_for(kind.0, recent) {
+                Recovery::Nothing => {}
+                Recovery::Reload => {
+                    if let Some(core) = sender {
+                        unsafe {
+                            let _ = core.Reload();
+                        }
+                    }
+                }
+                Recovery::Restart => {
+                    let (app, id) = (app.clone(), id.clone());
+                    std::thread::spawn(move || rebuild_account(&app, &id));
+                }
+                Recovery::Sleep => {
+                    let (app, id) = (app.clone(), id.clone());
+                    std::thread::spawn(move || {
+                        set_asleep(&app, &id, true);
+                        notify_changed(&app);
+                    });
+                }
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        unsafe {
+            let _ = core.add_ProcessFailed(&handler, &mut token);
+        }
     });
 }
 
@@ -1863,6 +2233,7 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
                     color: a.color.clone(),
                     unread: unread.get(&a.id).copied().unwrap_or(0),
                     keep_awake: a.keep_awake,
+                    personal_only: a.personal_only,
                     asleep: l.is_some_and(|l| l.asleep),
                     checking: l.is_some_and(|l| l.wake_until.is_some_and(|t| t > now)),
                     checked_at: l.and_then(|l| l.checked_at),
@@ -2014,6 +2385,7 @@ fn account_add<R: Runtime>(
             name: name.unwrap_or_else(|| format!("Аккаунт {}", n + 1)),
             color: COLORS[n % COLORS.len()].to_string(),
             keep_awake: false,
+            personal_only: false,
             media: Media::default(),
             net,
             own_home: false,
@@ -2415,10 +2787,16 @@ fn account_menu<R: Runtime>(
         .checked(keep)
         .build(&app)
         .map_err(e)?;
+    let personal_item =
+        CheckMenuItemBuilder::with_id(format!("personal:{id}"), "Только личные сообщения")
+            .checked(personal_only(&app, &id))
+            .build(&app)
+            .map_err(e)?;
     let mut menu = MenuBuilder::new(&app)
         .item(&item("edit", "Изменить…")?)
         .item(&item("reload", "Перезагрузить")?)
-        .item(&keep_item);
+        .item(&keep_item)
+        .item(&personal_item);
     if !asleep {
         menu = menu.item(&item("sleep", "Усыпить сейчас")?);
     }
@@ -2541,6 +2919,7 @@ fn panel_open<R: Runtime>(
     if let Some(i) = &intent {
         let ok = i == "install"
             || i == "add"
+            || i == "switch"
             || i.starts_with("notice:")
             || i.starts_with("error:")
             || i.strip_prefix("remove:")
@@ -3122,6 +3501,24 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, raw: &str) {
                 notify_changed(app);
             }
         }
+        "personal" => {
+            let on = {
+                let state = app.state::<State>();
+                let mut store = state.store.lock().unwrap();
+                let on = store.accounts.iter_mut().find(|a| a.id == id).map(|a| {
+                    a.personal_only = !a.personal_only;
+                    a.personal_only
+                });
+                save_store(app, &store);
+                on
+            };
+            if let (Some(on), Some(w)) = (on, app.get_webview(&label_of(id))) {
+                let _ = w.eval(format!(
+                    "window.__hvPersonalSet && window.__hvPersonalSet({on})"
+                ));
+            }
+            notify_changed(app);
+        }
         "keep" => {
             {
                 let state = app.state::<State>();
@@ -3308,6 +3705,8 @@ pub fn main() {
             repeat_open,
             inbox_open,
             sort_get,
+            backup_export,
+            backup_restore,
             sort_set,
             inbox_get,
             inbox_go,
@@ -3356,6 +3755,59 @@ pub fn main() {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_backup_comes_back_without_touching_the_network_of_accounts_here() {
+        use super::*;
+        assert_eq!(civil_date(1_766_016_000), (2025, 12, 18));
+        let acc = |id: &str, name: &str| Account {
+            id: id.into(),
+            name: name.into(),
+            color: COLORS[0].into(),
+            keep_awake: false,
+            personal_only: false,
+            media: Media::default(),
+            net: None,
+            own_home: false,
+            legacy_wg: None,
+        };
+        let id1 = "0123456789abcdef0123456789abcdef";
+        let id2 = "fedcba9876543210fedcba9876543210";
+        let mut from: Store = serde_json::from_str(r#"{"accounts":[],"active":null}"#).unwrap();
+        from.accounts = vec![acc(id1, "Работа"), acc(id2, "Магазин")];
+        from.accounts[1].personal_only = true;
+        from.accounts[1].net = Some(Net::Proxy {
+            url: "socks5://1.2.3.4:1080".into(),
+        });
+        from.meta.insert(
+            id2.into(),
+            serde_json::json!({"chats":{"n:Ира":{"status":"new"}},"labels":[]}),
+        );
+        let json = serde_json::to_string(&backup_of(&from)).unwrap();
+        let mut here: Store = serde_json::from_str(r#"{"accounts":[],"active":null}"#).unwrap();
+        here.accounts = vec![acc(id1, "Старое имя")];
+        let (added, updated) =
+            restore_into(&mut here, serde_json::from_str(&json).unwrap()).unwrap();
+        assert_eq!((added, updated), (1, 1));
+        assert_eq!(here.accounts[0].name, "Работа");
+        assert!(here.accounts[1].personal_only && here.accounts[1].net.is_some());
+        assert!(here.meta.contains_key(id2));
+        assert!(restore_into(
+            &mut here,
+            serde_json::from_str(r#"{"app":"x","version":1,"saved_at":0,"accounts":[]}"#).unwrap()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn a_failing_page_is_reloaded_then_put_to_sleep() {
+        use super::{recovery_for, Recovery};
+        assert_eq!(recovery_for(1, 1), Recovery::Reload);
+        assert_eq!(recovery_for(2, 3), Recovery::Reload);
+        assert_eq!(recovery_for(0, 1), Recovery::Restart);
+        assert_eq!(recovery_for(1, 4), Recovery::Sleep);
+        assert_eq!(recovery_for(6, 9), Recovery::Nothing);
+    }
+
+    #[test]
     fn sort_config_keeps_known_rules_in_the_users_order() {
         let c = super::SortConfig {
             enabled: false,
@@ -3392,6 +3844,7 @@ mod tests {
             name: id.into(),
             color: "#000000".into(),
             keep_awake: keep,
+            personal_only: false,
             media: Media::default(),
             net: None,
             own_home: false,
@@ -3510,6 +3963,7 @@ mod tests {
             net: None,
             templates: vec![],
             sort: SortConfig::default(),
+            meta: BTreeMap::new(),
         };
         let mut l = HashMap::new();
         l.insert("a".to_string(), live(false, 5000, now));

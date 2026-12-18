@@ -95,6 +95,7 @@ var AI_MODELS = {
     inbox_open: () => { Object.assign(H().state, { panel_open: true, panel_broadcast: false, panel_ai: false, panel_repeat: false, panel_inbox: true }); },
     inbox_get: () => inDemo(H().scen, H().state.accounts),
     inbox_go: ({ account }) => { const s = H().state; s.active = account; s.panel_open = false; s.panel_inbox = false; },
+    backup_export: () => 'C:\\Users\\Andi\\Downloads\\Hivo WA\\HivoWA-копия-2026-12-18.json',
     sort_get: () => structuredClone(H().sort || (H().sort = { enabled: true, rules: [{ id: 'pinned', on: true }, { id: 'unread', on: true }, { id: 'status', on: true }, { id: 'labels', on: false }, { id: 'done', on: true }] })),
     sort_set: ({ config }) => { H().sort = structuredClone(config); return structuredClone(config); },
     tpl_get: () => structuredClone(H().tpl || (H().tpl = [

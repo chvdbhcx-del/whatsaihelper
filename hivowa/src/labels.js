@@ -17,8 +17,26 @@
   const COLORS = ['#e53935', '#f57c00', '#fbc02d', '#00a884', '#1e88e5', '#8e24aa', '#6d4c41', '#546e7a'];
   const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim();
   const load = () => { try { const m = JSON.parse(localStorage.getItem(KEY)); if (m && m.chats) return m; } catch (e) { /* new */ } return { chats: {}, labels: [] }; };
-  let meta = load();
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } draw(); };
+  // Hivo WA keeps a copy (for the backup file and a fresh profile), given here at start
+  const kept = __META__;
+  const hadOwn = !!localStorage.getItem(KEY);
+  let meta = hadOwn || !kept || !kept.chats ? load() : { chats: kept.chats, labels: kept.labels || [] };
+  // after every change the copy goes to Hivo WA through the title (main.rs puts nothing on screen)
+  let reportTimer = 0;
+  const report = () => {
+    clearTimeout(reportTimer);
+    reportTimer = setTimeout(() => {
+      const t = document.title;
+      if (t.startsWith('\u2063')) { report(); return; }
+      document.title = '\u2063HVM:' + JSON.stringify(meta);
+      setTimeout(() => { if (document.title.startsWith('\u2063HVM:')) document.title = t; }, 30);
+    }, 1200);
+  };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } report(); draw(); };
+  if (!hadOwn && kept && kept.chats) { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } }
+  else if (Object.keys(meta.chats).length && JSON.stringify(kept) !== JSON.stringify(meta)) report();
+  // «Восстановить из файла»: the file's labels and notes replace these
+  window.__hvMetaRestore = (m) => { if (m && m.chats) { meta = { chats: m.chats, labels: m.labels || [] }; save(); } };
   window.__hvMeta = () => meta; // «Входящие» and tests read it
   // Сортировка чатов (Hivo WA settings): rules top to bottom, then time; off = WhatsApp's own list
   let sortCfg = __SORT__;
@@ -74,6 +92,15 @@
     pop.style.top = (r.bottom + 6) + 'px';
   };
   document.addEventListener('mousedown', closePop, true);
+  // Ctrl+K: Hivo WA's account finder (main.rs reads the title, then the title is put back)
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyK' || !e.isTrusted) return;
+    e.preventDefault(); e.stopPropagation();
+    const t = document.title;
+    if (t.startsWith('\u2063')) return;
+    document.title = '\u2063HVK:' + Date.now();
+    setTimeout(() => { if (document.title.startsWith('\u2063HVK:')) document.title = t; }, 30);
+  }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); }, true);
   const item = (p, text, dot, on, click) => {
     const r = el('div', 'display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer');
