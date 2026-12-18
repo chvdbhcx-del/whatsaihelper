@@ -183,10 +183,11 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
                     "sort_get" -> answer(true, hub.sort.toString())
                     "sort_set" -> answer(true, hub.setSort(args.optJSONObject("config") ?: JSONObject()).toString())
                     "px_get" -> answer(true, hub.proxy.view().toString())
-                    "px_set" -> {
-                        val err = hub.setProxy(args.optString("text"))
-                        answer(err == null, if (err == null) hub.proxy.view().toString() else JSONObject.quote(err))
-                    }
+                    // the proxy is tried over the net first: off the main thread
+                    "px_set" -> Thread {
+                        val err = hub.setProxy(args.optString("text"), args.optBoolean("force"))
+                        main.post { answer(err == null, if (err == null) hub.proxy.view().toString() else JSONObject.quote(err)) }
+                    }.start()
                     "inbox_go" -> {
                         val err = hub.inbox.go(args.optString("account"), args.optString("key"))
                         answer(err == null, if (err == null) "null" else JSONObject.quote(err))

@@ -202,7 +202,7 @@ class MainActivity : Activity(), AccountBar.Listener {
     // ---- account strip -----------------------------------------------------------------------------------
 
     override fun onOpen(id: String) {
-        if (id == hub.store.active && !hub.panelOpen) {
+        if (id == hub.store.active && !hub.panelOpen && hub.pages[id]?.asleep == false) {
             // a second tap on the open account scrolls WhatsApp to the top of its chat list
             hub.pages[id]?.web?.evaluateJavascript("window.scrollTo({top:0,behavior:'smooth'})", null)
             return

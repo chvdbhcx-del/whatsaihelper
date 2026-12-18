@@ -156,6 +156,7 @@ class Hub(val app: HivoApp) {
 
     fun select(id: String) {
         val a = store.account(id) ?: return
+        crashHeld -= id
         store.active = id
         a.lastUsed = System.currentTimeMillis()
         panelOpen = false
@@ -237,12 +238,14 @@ class Hub(val app: HivoApp) {
     fun reload(id: String) = pages[id]?.reload()
 
     /** Saves the app's proxy and reloads the loaded accounts through it; an error text for a bad one. */
-    fun setProxy(text: String): String? {
-        proxy.set(text)?.let { return it }
-        proxy.apply {
-            main.post {
-                pages.values.filter { !it.asleep }.forEach { it.reload() }
-                changed()
+    fun setProxy(text: String, force: Boolean = false): String? {
+        proxy.set(text, force)?.let { return it }
+        main.post {
+            proxy.apply {
+                main.post {
+                    pages.values.filter { !it.asleep }.forEach { it.reload() }
+                    changed()
+                }
             }
         }
         return null
@@ -385,7 +388,7 @@ class Hub(val app: HivoApp) {
     private fun awakeSet(now: Long): Set<String> {
         val s = store.settings
         val active = store.active
-        if (!s.sleep) return store.accounts.map { it.id }.toSet()
+        if (!s.sleep) return store.accounts.map { it.id }.filter { it !in crashHeld }.toSet()
         val set = mutableSetOf<String>()
         active?.let(set::add)
         store.accounts.filter { it.keepAwake }.forEach { set.add(it.id) }
@@ -394,6 +397,8 @@ class Hub(val app: HivoApp) {
         store.accounts.filter { now - it.lastUsed < s.sleepAfterMin * 60_000L }.forEach { set.add(it.id) }
         // the bot and the repeats work only in a loaded page
         store.accounts.filter { moduleWantsAwake(it.id) }.forEach { set.add(it.id) }
+        // a page that keeps crashing waits until the user opens it
+        set.removeAll { it in crashHeld }
         return set
     }
 
@@ -463,9 +468,23 @@ class Hub(val app: HivoApp) {
         changed()
     }
 
+    /** Account → when its page crashed lately; more than 3 in 3 minutes and it sleeps until opened by hand. */
+    private val crashes = HashMap<String, MutableList<Long>>()
+    private val crashHeld = HashSet<String>()
+
     fun onPageGone(p: Page) {
         p.destroy()
-        if (p.account.id == store.active && visible) {
+        val id = p.account.id
+        val t = SystemClock.elapsedRealtime()
+        val list = crashes.getOrPut(id) { mutableListOf() }
+        list += t
+        list.removeAll { t - it > CRASH_WINDOW_MS }
+        if (list.size > 3) {
+            crashHeld += id
+            list.clear()
+            toast("«${p.account.name}» падает снова и снова: аккаунт усыплён. Нажмите на него в полосе, чтобы загрузить снова.")
+        } else {
+            // the renderer crashed or was killed for memory: the page comes back by itself
             main.postDelayed({ reconcile() }, 500)
         }
         changed()
@@ -743,6 +762,7 @@ class Hub(val app: HivoApp) {
         const val CH_FILES = "files"
         private const val TICK_MS = 30_000L
         private const val CHECK_MS = 75_000L
+        private const val CRASH_WINDOW_MS = 3 * 60_000L
 
         fun unreadText(n: Int): String {
             val m10 = n % 10

@@ -98,12 +98,18 @@ function pxPaint(v) {
   $('#pxOff').hidden = !v.on;
   $('#pxText').placeholder = v.on ? 'Новый адрес, чтобы заменить' : 'http://логин:пароль@1.2.3.4:3128 или socks5://1.2.3.4:1080';
 }
-async function pxSet(text) {
+async function pxSet(text, force = false) {
+  if (text && !force) $('#pxNote').textContent = 'Проверяю прокси…';
   try {
-    pxPaint(await invoke('px_set', { text }));
+    pxPaint(await invoke('px_set', { text, force }));
     $('#pxText').value = '';
     toast(text ? 'Прокси сохранён: аккаунты перезагружаются через него' : 'Прокси выключен');
-  } catch (e) { toast(String(e)); }
+  } catch (e) {
+    invoke('px_get').then(pxPaint).catch(() => {});
+    // the address is fine, the proxy just does not reach WhatsApp now: the user may keep it anyway
+    if (String(e).startsWith('Прокси не пускает к') && confirm(String(e) + '\n\nСохранить всё равно? Пока прокси не заработает, WhatsApp не загрузится.')) return pxSet(text, true);
+    toast(String(e));
+  }
 }
 $('#pxSave').addEventListener('click', () => { const t = $('#pxText').value.trim(); if (t) pxSet(t); });
 $('#pxOff').addEventListener('click', () => pxSet(''));

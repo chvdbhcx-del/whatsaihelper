@@ -71,11 +71,19 @@ class Proxy(private val app: Context) {
         }
     }
 
-    /** Saves what the user typed ("" = no proxy); an error text for a bad one. */
-    fun set(text: String): String? {
+    /**
+     * Saves what the user typed ("" = no proxy); an error text for a bad one. Unless [force], the proxy is tried
+     * first: it must reach WhatsApp's page and its media server (any thread but the main one: it waits on the net).
+     */
+    fun set(text: String, force: Boolean = false): String? {
         if (!supported) return "Эта версия Android System WebView не умеет прокси. Обновите её в Google Play."
         val t = text.trim()
         val s = if (t.isEmpty()) null else parse(t).getOrElse { return it.message }
+        if (s != null && !force) {
+            for (host in CHECK_HOSTS) {
+                check(s, host)?.let { return "$UNREACHABLE $host: $it" }
+            }
+        }
         spec = s
         store()
         return null
@@ -92,7 +100,42 @@ class Proxy(private val app: Context) {
         return s.user to s.pass
     }
 
+    /** Opens a tunnel through the proxy to [host]:443; null = it works, else why not. */
+    private fun check(s: Spec, host: String): String? = try {
+        if (s.scheme == "socks5") {
+            java.net.Socket(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress(s.host, s.port))).use {
+                it.connect(java.net.InetSocketAddress.createUnresolved(host, 443), TIMEOUT_MS)
+            }
+            null
+        } else {
+            java.net.Socket().use { sock ->
+                sock.connect(java.net.InetSocketAddress(s.host, s.port), TIMEOUT_MS)
+                sock.soTimeout = TIMEOUT_MS
+                val auth = if (s.user.isEmpty()) "" else
+                    "Proxy-Authorization: Basic " + java.util.Base64.getEncoder().encodeToString("${s.user}:${s.pass}".toByteArray()) + "\r\n"
+                sock.getOutputStream().write("CONNECT $host:443 HTTP/1.1\r\nHost: $host:443\r\n$auth\r\n".toByteArray())
+                val line = sock.getInputStream().bufferedReader().readLine().orEmpty()
+                val code = line.split(' ').getOrNull(1)?.toIntOrNull()
+                when (code) {
+                    200 -> null
+                    407 -> "прокси не принял логин и пароль"
+                    null -> "прокси ответил непонятно"
+                    else -> "прокси ответил $code"
+                }
+            }
+        }
+    } catch (e: java.net.SocketTimeoutException) {
+        "нет ответа за ${TIMEOUT_MS / 1000} с"
+    } catch (e: Exception) {
+        e.message ?: e.javaClass.simpleName
+    }
+
     companion object {
+        const val UNREACHABLE = "Прокси не пускает к"
+        /** WhatsApp's page and its media server (photos, voice, files). */
+        val CHECK_HOSTS = listOf("web.whatsapp.com", "mmg.whatsapp.net")
+        private const val TIMEOUT_MS = 10_000
+
         /** socks5://логин:пароль@1.2.3.4:1080, http://1.2.3.4:3128, 1.2.3.4:1080, 1.2.3.4:1080:логин:пароль. */
         fun parse(text: String): Result<Spec> = runCatching {
             var t = text.trim()
