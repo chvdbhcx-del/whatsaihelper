@@ -65,6 +65,7 @@
   window.__hvHost = {
     settings: function () { return S.repeat; },
     layout: function (id, d) { chatOpen(id, d && d.chat); },
+    sort: function () { return EXT.sort && EXT.sort.cfg ? EXT.sort.cfg() : { enabled: false, rules: [] }; },
     templates: function () { return EXT.tpl && EXT.tpl.list ? EXT.tpl.list() : []; },
     onAt: function (id) {
       var a = acc(id);
@@ -259,7 +260,7 @@
     items.push(["settings", { icon: I.gear, label: "Настройки", on: true }]);
     $("tabs").innerHTML = items.map(function (it) {
       var x = it[1];
-      return '<button data-act="' + it[0] + '" class="' + (cur === it[0] || (it[0] === "settings" && /^(settings|tpl|night)$/.test(cur)) ? "on" : "") + '"><span class="ti' + (x.on ? "" : " off") + '">' + x.icon +
+      return '<button data-act="' + it[0] + '" class="' + (cur === it[0] || (it[0] === "settings" && /^(settings|tpl|night|sort)$/.test(cur)) ? "on" : "") + '"><span class="ti' + (x.on ? "" : " off") + '">' + x.icon +
         (x.badge ? '<span class="badge' + (x.warn ? " warn" : "") + '">' + x.badge + "</span>" : x.on && x.dot !== false && it[0] !== "settings" && it[0] !== "inbox" ? '<span class="dot' + (x.warn ? " warn" : "") + '"></span>' : "") +
         "</span>" + x.label + "</button>";
     }).join("");
@@ -410,7 +411,7 @@
         return '<div class="row" data-menu="' + a.id + '"><span class="av" style="background:' + esc(a.color) + '">' + esc(initials(a.name)) + "</span><div><b>" + esc(a.name) + "</b><small>" +
           (live[a.id] && live[a.id].frame ? "загружен" : "спит") + (a.pinned ? " · не усыплять" : "") + '</small></div><span class="muted">›</span></div>';
       }).join("") || '<p class="note">Аккаунтов пока нет.</p>') + "</div>" +
-        '<div class="sec">Ответы</div><div class="card">' + ["tpl", "night"].map(function (k) {
+        '<div class="sec">Чаты и ответы</div><div class="card">' + ["sort", "tpl", "night"].map(function (k) {
           var x = EXT[k] && EXT[k].row && EXT[k].row();
           return x ? '<div class="row" data-open="' + k + '"><span class="ic">' + x.icon + "</span><div><b>" + x.title + "</b><small>" + x.sub + '</small></div><span class="muted">›</span></div>' : "";
         }).join("") + "</div>" +

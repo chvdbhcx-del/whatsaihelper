@@ -30,6 +30,7 @@
   var NIGHT_TEXT = "Здравствуйте! Спасибо за сообщение. Сейчас нерабочее время — менеджер ответит вам после {до}.";
 
   var IC = {
+    sort: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M4 17l3 3 3-3M14 6h7M14 12h5M14 18h3"/></svg>',
     ai: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
     night: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15.3A8.5 8.5 0 0 1 8.7 4a8.5 8.5 0 1 0 11.3 11.3z"/></svg>',
     tpl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H8l-4 4z"/><path d="M9 9l-2 2 2 2M15 9l2 2-2 2"/></svg>',
@@ -692,6 +693,69 @@
     list: function () { return tpl; },
     row: function () { return { icon: IC.tpl, title: "Шаблоны ответов", sub: tpl.length ? tpl.length + " · через «/» в сообщении" : "через «/» в сообщении" }; },
   };
+  // ---------- сортировка чатов (как hivowa/ui/sort.js; список рисует shared/labels.js) ----------
+  var SORT_KEY = "hv.sort";
+  var SORT_RULES = [["pinned", true], ["unread", true], ["status", true], ["labels", false], ["done", true]];
+  var SORT_NAMES = {
+    pinned: ["Закреплённые в WhatsApp — сверху", "Чаты, которые вы закрепили в самом WhatsApp."],
+    unread: ["Непрочитанные — выше", "Чаты с новыми сообщениями поднимаются наверх."],
+    status: ["По статусу", "Сначала «Новый», потом «В работе», «Ждёт клиента», затем чаты без статуса."],
+    labels: ["С метками — выше", "Чаты, у которых есть хотя бы одна метка."],
+    done: ["«Готово» — в конец", "Закрытые диалоги уходят вниз списка."],
+  };
+  var sortCfg = null;
+  try { sortCfg = JSON.parse(localStorage.getItem(SORT_KEY)); } catch (e) {}
+  (function normalize() {
+    var c = sortCfg && typeof sortCfg === "object" ? sortCfg : {};
+    var seen = {}, rules = (Array.isArray(c.rules) ? c.rules : []).filter(function (r) {
+      var ok = r && SORT_NAMES[r.id] && !seen[r.id]; if (ok) seen[r.id] = 1; return ok;
+    }).map(function (r) { return { id: r.id, on: !!r.on }; });
+    SORT_RULES.forEach(function (d) { if (!seen[d[0]]) rules.push({ id: d[0], on: d[1] }); });
+    sortCfg = { enabled: c.enabled !== false, rules: rules };
+  })();
+  function pushSort() {
+    try { localStorage.setItem(SORT_KEY, JSON.stringify(sortCfg)); } catch (e) {}
+    S.accounts.forEach(function (a) { var w = H.win(a.id); try { if (w && w.__hvSortSet) w.__hvSortSet(JSON.parse(JSON.stringify(sortCfg))); } catch (e) {} });
+  }
+  function renderSort() {
+    var c = sortCfg, on = c.rules.filter(function (r) { return r.on; }).length;
+    var h = H.head("Сортировка чатов") + '<div class="sh-body"><div class="card"><label class="row"><div><b>Сортировать список чатов</b><small>' +
+      (!c.enabled ? "Выключено: список чатов такой же, как в WhatsApp." : on ? "Включено, правил: " + on + "." : "Включено, но все правила выключены: порядок как в WhatsApp.") +
+      "</small></div>" + sw('data-sort="enabled"', c.enabled) + '</label><p class="note">Правила применяются сверху вниз. Пока идёт поиск или нажата «Как в WhatsApp», виден обычный список WhatsApp.</p></div>';
+    h += '<div class="sec">Правила</div><div class="card"' + (c.enabled ? "" : ' style="opacity:.5"') + ">" + c.rules.map(function (r, i) {
+      var n = SORT_NAMES[r.id];
+      return '<div class="row"><div><b>' + (i + 1) + ". " + n[0] + "</b><small>" + n[1] + "</small></div>" +
+        '<button class="pill" data-sort-mv="' + i + '" data-d="-1"' + (i && c.enabled ? "" : " disabled") + ' aria-label="Выше">▲</button>' +
+        '<button class="pill" data-sort-mv="' + i + '" data-d="1"' + (i < c.rules.length - 1 && c.enabled ? "" : " disabled") + ' aria-label="Ниже">▼</button>' +
+        sw('data-sort-rule="' + i + '"' + (c.enabled ? "" : " disabled"), r.on) + "</div>";
+    }).join("") + "</div></div>";
+    return h;
+  }
+  H.ext.sort = {
+    render: renderSort,
+    cfg: function () { return JSON.parse(JSON.stringify(sortCfg)); },
+    click: function (e) {
+      var b = e.target.closest("[data-sort-mv]");
+      if (!b) return false;
+      var i = Number(b.dataset.sortMv), j = i + Number(b.dataset.d), r = sortCfg.rules;
+      if (j < 0 || j >= r.length) return true;
+      var t = r[i]; r[i] = r[j]; r[j] = t;
+      pushSort(); H.renderSheet();
+      return true;
+    },
+    change: function (e) {
+      var t = e.target;
+      if (t.dataset.sort === "enabled") sortCfg.enabled = t.checked;
+      else if (t.dataset.sortRule) sortCfg.rules[Number(t.dataset.sortRule)].on = t.checked;
+      else return;
+      pushSort(); H.renderSheet();
+    },
+    row: function () {
+      var on = sortCfg.rules.filter(function (r) { return r.on; }).length;
+      return { icon: IC.sort, title: "Сортировка чатов", sub: sortCfg.enabled ? "включена, правил: " + on : "как в WhatsApp" };
+    },
+  };
+
   // для проверок (tools/shoot.cjs)
   window.__hvAi = { detect: detect, parseLoose: parseLoose, toMessages: toMessages, prepare: prepare, nightKey: nightKey, state: function () { return A; }, tick: tick };
 })();

@@ -12,6 +12,7 @@ for f in templates labels; do
     echo "// Скопировано из hivowa/src/$f.js ($REF, $(git rev-parse --short "$REF")) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь."
     git show "$REF:hivowa/src/$f.js" \
       | sed 's/if (window\.top !== window || /if (/' \
+      | sed 's/__SORT__/(function () { try { return window.parent.__hvHost.sort(); } catch (e) { return { enabled: false, rules: [] }; } })()/' \
       | sed 's/__TPL__/(function () { try { return window.parent.__hvHost.templates(); } catch (e) { return []; } })()/'
   } > "$OUT/$f.js"
   node --check "$OUT/$f.js"

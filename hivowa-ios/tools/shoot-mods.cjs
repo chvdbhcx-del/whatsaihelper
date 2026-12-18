@@ -91,6 +91,9 @@ function seed(H) {
       await shot(p, `14-ai-journal-${sfx}`);
       await p.click("#tabs [data-act=settings]");
       await shot(p, `15-settings-${sfx}`);
+      await p.click("[data-open=sort]");
+      await shot(p, `24-sort-${sfx}`);
+      await p.click("#tabs [data-act=settings]");
       await p.click("[data-open=night]");
       await shot(p, `16-night-${sfx}`);
       await p.click("#tabs [data-act=settings]");
