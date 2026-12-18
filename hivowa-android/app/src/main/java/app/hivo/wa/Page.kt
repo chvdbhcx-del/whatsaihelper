@@ -27,7 +27,7 @@ import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 
 /**
- * One account's Max page: a WebView in the account's own profile (cookies, storage, cache, service workers),
+ * One account's WhatsApp page: a WebView in the account's own profile (cookies, storage, cache, service workers),
  * created with a [MutableContextWrapper] so that it outlives the activity (the app keeps receiving messages
  * while its screen is closed) and moves into a new activity when one starts.
  */
@@ -74,8 +74,8 @@ class Page(private val hub: Hub, val account: Account) {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             safeBrowsingEnabled = true
             textZoom = hub.store.settings.textZoom
-            // look like the phone's Chrome, not like an app's WebView
-            userAgentString = userAgentString.replace("; wv)", ")").replace(Regex(" Version/\\d+(\\.\\d+)*"), "")
+            // web.whatsapp.com serves only desktop browsers: look like Chrome on Windows (the phone's Chrome version)
+            userAgentString = Rules.desktopUserAgent(userAgentString)
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(w.settings, false)
@@ -98,7 +98,7 @@ class Page(private val hub: Hub, val account: Account) {
         return w
     }
 
-    /** The guard script (assets/guard.js) with this account's choices, before every Max document. */
+    /** The guard script (assets/guard.js) with this account's choices, before every WhatsApp document. */
     fun installGuard() {
         val w = web ?: return
         guard?.remove()
@@ -138,7 +138,7 @@ class Page(private val hub: Hub, val account: Account) {
         when (o.optString("t")) {
             "media-error" -> hub.mediaProblem(account, o.optString("d"), o.optString("e"))
             "media-ok" -> hub.mediaOk(account, o.optString("d"))
-            "files-off" -> hub.toast("Файлы отключены в настройках Hivo Max")
+            "files-off" -> hub.toast("Файлы отключены в настройках Hivo WA")
             "dl-start", "dl-chunk", "dl-end", "dl-fail" -> hub.downloads.onPageMessage(o)
         }
     }

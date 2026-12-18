@@ -4,14 +4,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * «ИИ-ответы»: the rules and the memory of the bot, a port of the desktop app's hivomax/src/autoreply.rs
+ * «ИИ-ответы»: the rules and the memory of the bot, a port of the desktop app's hivowa/src/autoreply.rs
  * (decide, remember, the operator pause, the daily limit, the chats lists). Pure, JVM-tested (AutoReplyTest);
  * the worker that looks at the pages and sends is AiEngine.
  *
  * Rules that cannot be switched off: inbound only (a chat is touched only when its last message is the person's
  * and new), never a group, channel or bot, never denies being an AI (Ai.CORE_RULES); on a handoff the handoff text
  * goes once and the chat is left to a person until resumed; if the owner writes in a chat by hand the bot is quiet
- * there for the operator pause; one reply in flight per account (so per chat); on an AI error or a Max limit
+ * there for the operator pause; one reply in flight per account (so per chat); on an AI error or a WhatsApp limit
  * notice nothing is sent and the account pauses.
  */
 object AutoReply {
@@ -214,7 +214,7 @@ object AutoReply {
         return h
     }
 
-    /** How the bot remembers what it sent: the start of the text (Max may add a link preview after it). */
+    /** How the bot remembers what it sent: the start of the text (WhatsApp may add a link preview after it). */
     fun botMark(t: String) = norm(t).let { s -> s.substring(0, s.offsetByCodePoints(0, minOf(60, s.codePointCount(0, s.length)))) }
 
     fun chatKey(href: String, name: String) = if (href.isEmpty()) "name:$name" else href

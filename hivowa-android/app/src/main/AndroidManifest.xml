@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- What Hivo Max may use. No storage, photos, contacts or location permission at all: a file reaches
-         Max only when the user picks it in the system picker (one grant per file). -->
+    <!-- What Hivo WA may use. No storage, photos, contacts or location permission at all: a file reaches
+         WhatsApp only when the user picks it in the system picker (one grant per file). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- calls and voice messages; asked at runtime, and only when an account allows them -->

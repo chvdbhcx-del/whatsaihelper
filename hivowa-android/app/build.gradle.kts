@@ -94,17 +94,17 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
 }
 
-// Shared with the desktop app: the Hivo tokens and icons, the Max page's motion layer and the «ИИ-ответы» module
-// page (hivomax/ui/{hivo.css,icons.js,motion.js,autoreply.js,autoreply.css} → assets/ui/), and the scripts the
-// module runs in a Max page (hivomax/src/{autoreply.js,broadcast.js} → assets/inject/)
+// Shared with the Windows app (hivowa/): the Hivo tokens and icons, the WhatsApp page's motion layer and the module
+// pages (ui/ → assets/ui/), and the scripts the modules run in a WhatsApp page (src/*.js → assets/inject/)
 val hivoUi = tasks.register<Copy>("hivoUi") {
     into(layout.buildDirectory.dir("generated/hivo-ui"))
-    from(rootProject.file("../hivomax/ui")) {
-        include("hivo.css", "icons.js", "motion.js", "autoreply.js", "autoreply.css")
+    from(rootProject.file("../hivowa/ui")) {
+        include("hivo.css", "icons.js", "motion.js", "autoreply.js", "autoreply.css", "repeat.js", "repeat.css",
+            "templates.js", "night.js", "broadcast.js", "broadcast.css", "net.css", "net.js")
         into("ui")
     }
-    from(rootProject.file("../hivomax/src")) {
-        include("autoreply.js", "broadcast.js")
+    from(rootProject.file("../hivowa/src")) {
+        include("autoreply.js", "broadcast.js", "repeat.js", "templates.js", "labels.js")
         into("inject")
     }
 }

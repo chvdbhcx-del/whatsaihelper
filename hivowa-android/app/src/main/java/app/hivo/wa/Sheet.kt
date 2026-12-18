@@ -33,7 +33,7 @@ import androidx.core.graphics.withTranslation
 
 /**
  * The Hivo bottom sheet: the account menu and every question the app asks (rename, remove, microphone), in
- * the colours of Max and the Hivo icon set, sliding up from the strip instead of a stock Android dialog.
+ * the colours of WhatsApp and the Hivo icon set, sliding up from the strip instead of a stock Android dialog.
  */
 class Sheet(private val activity: Activity) {
     private val dp = activity.resources.displayMetrics.density
@@ -256,7 +256,7 @@ class Sheet(private val activity: Activity) {
     private fun ripple(content: Drawable?) =
         RippleDrawable(ColorStateList.valueOf((fg and 0x00ffffff) or 0x1a000000), content, content ?: GradientDrawable().apply { setColor(0xff000000.toInt()) })
 
-    /** A Hivo line icon (hivomax/ui/icons.js) as a drawable. */
+    /** A Hivo line icon (hivowa/ui/icons.js) as a drawable. */
     class IconDrawable(name: String, color: Int, private val dp: Float) : Drawable() {
         private val path: Path = PathParser.createPathFromPathData(ICONS[name] ?: ICONS.getValue("info"))
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -308,7 +308,7 @@ class Sheet(private val activity: Activity) {
         val EASE_SLIDE = PathInterpolator(0.25f, 1f, 0.5f, 1f)
         val EASE_STANDARD = PathInterpolator(0.2f, 0f, 0f, 1f)
 
-        /** The Hivo icon set, 24×24 line paths (hivomax/ui/icons.js). */
+        /** The Hivo icon set, 24×24 line paths (hivowa/ui/icons.js). */
         val ICONS = mapOf(
             "edit" to "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
             "reload" to "M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6",
@@ -318,6 +318,9 @@ class Sheet(private val activity: Activity) {
             "trash" to "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6",
             "info" to "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v6M12 7.5v.5",
             "mic" to "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3",
+            "bot" to "M8 8h8a3.5 3.5 0 0 1 3.5 3.5v4A3.5 3.5 0 0 1 16 19H8a3.5 3.5 0 0 1-3.5-3.5v-4A3.5 3.5 0 0 1 8 8zM12 4.5V8M9.5 12.5v1M14.5 12.5v1M2.5 13v2M21.5 13v2",
+            "repeat" to "M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4",
+            "send" to "M22 2L11 13M22 2l-7 20-4-9-9-4z",
         )
     }
 }

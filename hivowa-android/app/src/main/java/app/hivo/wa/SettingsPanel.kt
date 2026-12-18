@@ -63,6 +63,7 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
         if (!ready) return
         view.evaluateJavascript("window.hvState && hvState(${hub.stateJson()})", null)
         view.evaluateJavascript("window.hvAi && hvAi(${hub.ai.view()})", null)
+        view.evaluateJavascript("window.hvRp && hvRp(${hub.repeat.view()})", null)
     }
 
     fun opened(section: String?) {
@@ -104,7 +105,8 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
                 hub.setDemo(a.optBoolean("on"))
             }
             "ai_open" -> activity.openSettings("ai")
-            // the «ИИ-ответы» module (hivomax/ui/autoreply.js): invoke(cmd, args) → hvAiResult(id, ok, value)
+            "repeat_open" -> activity.openSettings("rp")
+            // the «ИИ-ответы» module (hivowa/ui/autoreply.js): invoke(cmd, args) → hvAiResult(id, ok, value)
             "ai" -> {
                 val req = a.optInt("id")
                 hub.ai.command(a.optString("cmd"), a.optJSONObject("args") ?: JSONObject()) { ok, v ->
@@ -116,6 +118,30 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
                     }
                     view.evaluateJavascript("window.hvAiResult && hvAiResult($req, $ok, $value)", null)
                 }
+            }
+            // «Авто-повтор» (hivowa/ui/repeat.js), answered the same way
+            "rp" -> {
+                val req = a.optInt("id")
+                hub.repeat.command(a.optString("cmd"), a.optJSONObject("args") ?: JSONObject()) { ok, v ->
+                    if (gone) return@command
+                    val value = when (v) {
+                        null -> "null"
+                        is String -> JSONObject.quote(v)
+                        else -> v.toString()
+                    }
+                    view.evaluateJavascript("window.hvAiResult && hvAiResult($req, $ok, $value)", null)
+                }
+            }
+            // small commands of the shared pages answered by the app itself (templates)
+            "app" -> {
+                val req = a.optInt("id")
+                val args = a.optJSONObject("args") ?: JSONObject()
+                val (ok, value) = when (a.optString("cmd")) {
+                    "tpl_get" -> true to hub.templates.toString()
+                    "tpl_set" -> true to hub.setTemplates(args.optJSONArray("list") ?: org.json.JSONArray()).toString()
+                    else -> false to JSONObject.quote("unknown command")
+                }
+                view.evaluateJavascript("window.hvAiResult && hvAiResult($req, $ok, $value)", null)
             }
             "check_sleeping_now" -> hub.checkSleeping(2)
             "update_check" -> hub.checkUpdates(true)

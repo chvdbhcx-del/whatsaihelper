@@ -63,13 +63,13 @@ class SheetRenderTest {
     @Test
     fun remove() = shoot("sheet-remove-light") { a ->
         Sheet(a).header("Удалить «Личный»?", "#F7891F", null, avatarOf = "Личный")
-            .message("Вход в Max на этом телефоне для него будет удалён (куки и данные профиля). Сам аккаунт Max не удаляется.")
+            .message("Вход в WhatsApp на этом телефоне для него будет удалён (куки и данные профиля). Сам аккаунт WhatsApp не удаляется.")
             .buttons(Triple("Удалить", "danger") {}, Triple("Отмена", "ghost") {})
     }
 
     @Test
     fun mic() = shoot("sheet-mic-light") { a ->
-        Sheet(a).header("Работа", "#007AFF", "Max просит доступ к микрофону")
+        Sheet(a).header("Работа", "#007AFF", "WhatsApp просит доступ к микрофону")
             .message("Для звонка или голосового сообщения. Изменить выбор можно в настройках → «Звонки и микрофон».")
             .buttons(Triple("Разрешить", "primary") {}, Triple("Разрешать всегда", "ghost") {}, Triple("Запретить", "ghost") {})
     }

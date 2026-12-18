@@ -14,7 +14,7 @@ import javax.crypto.spec.GCMParameterSpec
  * (files/autoreply-key) is useless off this phone. The app has no backups (allowBackup=false) either.
  */
 object Secret {
-    private const val ALIAS = "hivomax_ai_key"
+    private const val ALIAS = "hivowa_ai_key"
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

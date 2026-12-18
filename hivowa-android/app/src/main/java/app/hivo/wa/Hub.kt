@@ -45,6 +45,40 @@ class Hub(val app: HivoApp) {
     val downloads = Downloads(this)
     /** «ИИ-ответы» (AiEngine): its accounts stay awake, its reports in page titles are not titles. */
     val ai = AiEngine(this)
+    /** «Авто-повтор» (RepeatEngine): its accounts stay awake too. */
+    val repeat = RepeatEngine(this)
+    /** Which module drives an account's page right now (one job at a time: «ai», «repeat», «broadcast»). */
+    private val pageJobs = HashMap<String, String>()
+
+    /** Takes the account's page for one job; false = another module has it. Any thread. */
+    fun pageClaim(id: String, who: String): Boolean = synchronized(pageJobs) {
+        val w = pageJobs[id]
+        if (w == null) {
+            pageJobs[id] = who
+            true
+        } else {
+            w == who
+        }
+    }
+
+    fun pageRelease(id: String) = synchronized(pageJobs) { pageJobs.remove(id) }
+
+    /** A job other than [who] drives the page now. Any thread. */
+    fun pageBusyFor(id: String, who: String) = synchronized(pageJobs) { pageJobs[id]?.let { it != who } ?: false }
+
+    /** A module needs the account's page loaded. */
+    fun moduleWantsAwake(id: String) = ai.wantsAwake(id) || repeat.wantsAwake(id)
+
+    /** The strip's «Модули» mark: "on" when one works, "paused" when the AI is paused and nothing else works. */
+    fun modulesMark(): String {
+        val a = ai.mark()
+        val (rpOn, _) = repeat.summary()
+        return when {
+            a == "on" || rpOn -> "on"
+            a == "paused" -> "paused"
+            else -> "off"
+        }
+    }
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val listeners = mutableListOf<() -> Unit>()
@@ -57,8 +91,8 @@ class Hub(val app: HivoApp) {
     var visible = false
         private set
     var panelOpen = false
-    /** The open panel is the «ИИ-ответы» module (from its button in the strip), not the settings. */
-    var panelAi = false
+    /** The open panel is a module page («ai», «rp»), not the settings (""). */
+    var panelModule = ""
 
     // updates
     var update: Updater.Update? = null
@@ -71,7 +105,7 @@ class Hub(val app: HivoApp) {
 
     private val guardTemplate by lazy { app.assets.open("guard.js").bufferedReader().use { it.readText() } }
 
-    /** Smooth transitions for what Max shows without one (shared with desktop: hivomax/ui/motion.js); top frame only. */
+    /** Smooth transitions for what WhatsApp shows without one (shared with desktop: hivowa/ui/motion.js); top frame only. */
     private val motionScript by lazy {
         runCatching { app.assets.open("ui/motion.js").bufferedReader().use { it.readText() } }.getOrDefault("")
     }
@@ -231,7 +265,7 @@ class Hub(val app: HivoApp) {
             id = a.id, name = a.name, color = a.color, unread = a.unread,
             selected = a.id == store.active && !panelOpen,
             asleep = p == null || p.asleep,
-            keep = (a.keepAwake || ai.wantsAwake(a.id)) && store.settings.sleep,
+            keep = (a.keepAwake || moduleWantsAwake(a.id)) && store.settings.sleep,
         )
     }
 
@@ -242,9 +276,52 @@ class Hub(val app: HivoApp) {
 
     fun guardScript(a: Account) = guardTemplate
         .replace("__FILES_OFF__", if (store.settings.files == FilesMode.OFF) "true" else "false")
-        .replace("__MEDIA__", mediaJson(a)) + "\n;" + motionScript
+        .replace("__MEDIA__", mediaJson(a)) + "\n;" + motionScript + "\n;" + phoneScript + "\n;" +
+        templatesScript.replace("__TPL__", templates.toString()) + "\n;" + labelsScript
 
-    /** What the guard script reports to Max for navigator.permissions: «granted», «denied» or «prompt». */
+    /** One pane at a time on a phone screen (assets/phone.js); top frame only. */
+    private val phoneScript by lazy { asset("phone.js") }
+    /** «/» templates in the message field (hivowa/src/templates.js, shared); top frame only. */
+    private val templatesScript by lazy { asset("inject/templates.js") }
+    /** Метки, статусы и заметки (hivowa/src/labels.js, shared): kept in the page's own storage; top frame only. */
+    private val labelsScript by lazy { asset("inject/labels.js") }
+
+    private fun asset(name: String) = runCatching { app.assets.open(name).bufferedReader().use { it.readText() } }.getOrDefault("")
+
+    // ---------- «Шаблоны ответов» (the settings card hivowa/ui/templates.js) ----------
+
+    private val templatesFile = android.util.AtomicFile(java.io.File(app.filesDir, "templates.json"))
+    /** [{title, text}], the same as the Windows app's store.templates. */
+    var templates: JSONArray = runCatching { JSONArray(String(templatesFile.readFully())) }.getOrDefault(JSONArray())
+        private set
+
+    fun setTemplates(list: JSONArray): JSONArray {
+        val clean = JSONArray()
+        for (i in 0 until list.length()) {
+            if (clean.length() >= TEMPLATES_MAX) break
+            val t = list.optJSONObject(i) ?: continue
+            val text = t.optString("text").trim().take(TEMPLATE_TEXT_MAX)
+            if (text.isEmpty()) continue
+            clean.put(JSONObject().put("title", t.optString("title").trim().take(80)).put("text", text))
+        }
+        templates = clean
+        val out = templatesFile.startWrite()
+        try {
+            out.write(clean.toString(1).toByteArray())
+            templatesFile.finishWrite(out)
+        } catch (_: Exception) {
+            templatesFile.failWrite(out)
+        }
+        // every page now, and every page loaded later (the document-start script carries the list)
+        val js = "window.__hvTplSet && window.__hvTplSet($clean);"
+        for (p in pages.values) {
+            p.installGuard()
+            p.web?.evaluateJavascript(js, null)
+        }
+        return clean
+    }
+
+    /** What the guard script reports to WhatsApp for navigator.permissions: «granted», «denied» or «prompt». */
     fun mediaJson(a: Account): String {
         fun state(x: Access, perm: String) = when (x) {
             Access.BLOCK -> "denied"
@@ -272,8 +349,8 @@ class Hub(val app: HivoApp) {
         store.accounts.filter { it.id != active }.sortedByDescending { it.lastUsed }
             .take(s.keepRecent).forEach { set.add(it.id) }
         store.accounts.filter { now - it.lastUsed < s.sleepAfterMin * 60_000L }.forEach { set.add(it.id) }
-        // the bot answers only in a loaded page
-        store.accounts.filter { ai.wantsAwake(it.id) }.forEach { set.add(it.id) }
+        // the bot and the repeats work only in a loaded page
+        store.accounts.filter { moduleWantsAwake(it.id) }.forEach { set.add(it.id) }
         return set
     }
 
@@ -336,7 +413,7 @@ class Hub(val app: HivoApp) {
 
     fun onTitle(p: Page, title: String?) {
         if (title.isNullOrBlank() || title.startsWith("about:") || title.startsWith("http")) return
-        // a report of the «ИИ-ответы» page script, not Max's title
+        // a report of the «ИИ-ответы» page script, not WhatsApp's title
         if (title.startsWith(AiEngine.TITLE_MARK)) return
         val a = p.account
         val n = Rules.parseUnread(title)
@@ -355,12 +432,12 @@ class Hub(val app: HivoApp) {
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CH_MESSAGES, "Новые сообщения", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Непрочитанные сообщения в аккаунтах Max"
+                description = "Непрочитанные сообщения в аккаунтах WhatsApp"
             },
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_SERVICE, "Работа в фоне", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "Hivo Max остаётся на связи, пока экран приложения закрыт"
+                description = "Hivo WA остаётся на связи, пока экран приложения закрыт"
                 setShowBadge(false)
             },
         )
@@ -402,7 +479,7 @@ class Hub(val app: HivoApp) {
 
     fun pickFiles(p: Page, cb: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
         if (store.settings.files == FilesMode.OFF) {
-            toast("Файлы отключены в настройках Hivo Max")
+            toast("Файлы отключены в настройках Hivo WA")
             cb.onReceiveValue(null)
             return true
         }
@@ -434,8 +511,8 @@ class Hub(val app: HivoApp) {
         val choice = if (device == "camera") a.camera else a.mic
         val perm = if (device == "camera") android.Manifest.permission.CAMERA else android.Manifest.permission.RECORD_AUDIO
         val text = when {
-            choice == Access.BLOCK -> "Доступ к $what запрещён для «${a.name}» в настройках Hivo Max"
-            !hasPermission(perm) -> "Android не даёт Hivo Max доступ к $what"
+            choice == Access.BLOCK -> "Доступ к $what запрещён для «${a.name}» в настройках Hivo WA"
+            !hasPermission(perm) -> "Android не даёт Hivo WA доступ к $what"
             error == "NotReadableError" -> "${if (device == "camera") "Камера занята" else "Микрофон занят"} другим приложением"
             else -> "Нет доступа к $what"
         }
@@ -494,7 +571,7 @@ class Hub(val app: HivoApp) {
         val u = update ?: return
         if (updateBusy) return
         if (!app.packageManager.canRequestPackageInstalls()) {
-            toast("Разрешите Hivo Max устанавливать приложения, затем нажмите «Установить» ещё раз")
+            toast("Разрешите Hivo WA устанавливать приложения, затем нажмите «Установить» ещё раз")
             activity?.openInstallPermission()
             return
         }
@@ -573,6 +650,8 @@ class Hub(val app: HivoApp) {
     }
 
     companion object {
+        const val TEMPLATES_MAX = 200
+        const val TEMPLATE_TEXT_MAX = 4000
         const val CH_MESSAGES = "messages"
         const val CH_SERVICE = "service"
         const val CH_FILES = "files"

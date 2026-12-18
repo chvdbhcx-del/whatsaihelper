@@ -1,4 +1,4 @@
-/* Settings on a phone: the desktop Hivo Max panel (hivomax/ui/settings.css) laid out for touch. */
+/* Settings on a phone: the desktop Hivo WA panel (hivowa/ui/settings.css) laid out for touch. */
 body { background: var(--color-background-secondary); color: var(--color-text); overflow: hidden; display: flex; flex-direction: column; user-select: none; -webkit-tap-highlight-color: transparent; }
 .head { flex: none; display: flex; align-items: center; gap: 0.5rem; height: 3.5rem; padding: 0 0.5rem 0 1.25rem; background: var(--color-background);
   border-bottom: 1px solid var(--color-borders); }

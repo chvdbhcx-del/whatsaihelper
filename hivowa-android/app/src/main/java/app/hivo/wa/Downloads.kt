@@ -20,7 +20,7 @@ import java.io.OutputStream
 import java.util.Base64
 
 /**
- * Files saved from Max go only to «Загрузки/Hivo Max» (Android 10+; on older phones to the app's own folder,
+ * Files saved from WhatsApp go only to «Загрузки/Hivo WA» (Android 10+; on older phones to the app's own folder,
  * since the app has no storage permission). The page never chooses the path; names are cleaned, nothing is
  * overwritten. https files go through Android's download manager with the account's cookies; blob: files
  * (made in the page) are read by a short script in that page and streamed here in chunks.
@@ -183,7 +183,7 @@ class Downloads(private val hub: Hub) {
     }
 
     companion object {
-        const val FOLDER = "Hivo Max"
+        const val FOLDER = "Hivo WA"
         private const val MAX_BYTES = 512L * 1024 * 1024
     }
 }

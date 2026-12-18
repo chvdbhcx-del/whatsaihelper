@@ -1,5 +1,5 @@
-/* The «ИИ-ответы» module on a phone: the desktop module (hivomax/ui/autoreply.css, shared) with the few
-   desktop classes it leans on (hivomax/ui/net.css) and the phone's row padding. */
+/* The «ИИ-ответы» module on a phone: the desktop module (hivowa/ui/autoreply.css, shared) with the few
+   desktop classes it leans on (hivowa/ui/net.css) and the phone's row padding. */
 .net-sub { margin: 0; padding: 0.75rem 1.125rem 0.125rem; font-size: 0.8125rem; font-weight: 600; color: var(--color-text-secondary); }
 .net-field { box-sizing: border-box; width: 100%; color: var(--color-text); background: var(--color-background); border: 1px solid var(--color-borders);
   border-radius: 0.625rem; padding: 0.5rem 0.75rem; outline: none; font: 0.875rem/1.45 ui-monospace, "Roboto Mono", monospace; user-select: text;

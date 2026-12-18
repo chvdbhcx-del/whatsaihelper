@@ -4,7 +4,7 @@
 Та же идея, что у [Hivo Max для Windows](../hivomax/): постоянные профили на аккаунт, полоса аккаунтов,
 сон неактивных, закрытый доступ к памяти устройства и облачные обновления с проверкой подписи.
 
-Скачать: [последний выпуск](https://github.com/chvdbhcx-del/maxpatcher/releases/latest), файл
+Скачать: [последний выпуск](https://github.com/chvdbhcx-del/whatsaihelper/releases/latest), файл
 `HivoMax-<версия>-android.apk` (на той же странице — установщик для Windows). Android 8 и новее. При первой установке Android попросит разрешить установку из
 браузера или файлового менеджера.
 
@@ -51,8 +51,8 @@
   ИИ ждёт не дольше 45 с, при ошибке ничего не отправляет и ставит аккаунт на паузу. Аккаунты с ИИ-ответами не
   засыпают (и работают в фоне при «Работать в фоне»). Ключ хранится только на телефоне, зашифрован ключом из
   хранилища Android (Keystore), в журнал и логи не попадает. Логика и скрипты общие с Windows:
-  `Ai.kt`/`AutoReply.kt` — порт `hivomax/src/ai.rs`/`autoreply.rs` (тесты `AiTest`, `AutoReplyTest`), страница модуля —
-  `hivomax/ui/autoreply.js`, скрипты в странице Max — `hivomax/src/autoreply.js` и `broadcast.js` (копируются при сборке).
+  `Ai.kt`/`AutoReply.kt` — порт `hivowa/src/ai.rs`/`autoreply.rs` (тесты `AiTest`, `AutoReplyTest`), страница модуля —
+  `hivowa/ui/autoreply.js`, скрипты в странице Max — `hivowa/src/autoreply.js` и `broadcast.js` (копируются при сборке).
 - **Облачные обновления** с проверкой подписи (ниже).
 - **Демо-режим** (Настройки → «Демо-режим»): пять выдуманных аккаунтов с выдуманными чатами вместо Max, чтобы
   посмотреть приложение или снять скриншоты. Настоящие аккаунты и входы не трогаются, после выключения всё
@@ -65,7 +65,7 @@
 - Max получает файл только когда вы сами выбрали его в системном окне выбора (Android выдаёт доступ к одному
   этому файлу). Режим «Полностью запретить» отключает и это.
 - Страница не может открыть `file://` и `content://`, нет File System Access API и загрузки папок
-  (`assets/guard.js`, порт `hivomax/src/guard.rs`), геолокация отклоняется без вопроса.
+  (`assets/guard.js`, порт `hivowa/src/guard.rs`), геолокация отклоняется без вопроса.
 - Скачанные файлы сохраняются только в «Загрузки/Hivo Max» (Android 10+, через MediaStore без разрешений;
   на Android 8–9 — в папку приложения). Имя очищается, путь страница не выбирает.
 - Ссылки на чужие сайты открываются в браузере; внутри остаются только домены Max/VK/OK.
@@ -84,12 +84,12 @@
 
 ## Обновления
 
-Выпуски публикует workflow `.github/workflows/hivomax.yml` (запуск вручную): одна страница
-`hivomax-vX.Y.Z-build.N` для Windows и Android. Файлы Android — APK и `SHA256SUMS-hivomax-android.txt`, подписанный
+Выпуски публикует workflow `.github/workflows/hivowa.yml` (запуск вручную): одна страница
+`hivowa-vX.Y.Z-build.N` для Windows и Android. Файлы Android — APK и `SHA256SUMS-hivowa-android.txt`, подписанный
 minisign тем же ключом Hivo Max, что и десктоп (`UPDATE_SIGNING_KEY`), со своим тегом в подписи. Версия у
 приложений общая (`appVersion` здесь = `version` в `hivomax/Cargo.toml`). Сам APK собирает
-`hivomax-android.yml` (на pull request — проверки и тестовый APK). Версии до 0.1.1 выходили отдельно с тегом
-`hivomax-android-v…`; приложение понимает оба тега. Приложение проверяет выпуски через 20 с после запуска и раз в час,
+`hivowa-android.yml` (на pull request — проверки и тестовый APK). Версии до 0.1.1 выходили отдельно с тегом
+`hivowa-android-v…`; приложение понимает оба тега. Приложение проверяет выпуски через 20 с после запуска и раз в час,
 по кнопке скачивает список сумм, проверяет подпись и тег, скачивает APK, сверяет SHA-256 и передаёт
 его установщику Android. Android дополнительно требует, чтобы обновление было подписано тем же ключом, что и
 установленное приложение.
@@ -106,7 +106,7 @@ minisign тем же ключом Hivo Max, что и десктоп (`UPDATE_SI
 ## Сборка
 
 ```
-cd hivomax-android
+cd hivowa-android
 echo "sdk.dir=$ANDROID_HOME" > local.properties
 HIVOMAX_KEYSTORE=/path/hivomax.jks HIVOMAX_KEYSTORE_PASSWORD=… ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
 ```
@@ -115,8 +115,8 @@ HIVOMAX_KEYSTORE=/path/hivomax.jks HIVOMAX_KEYSTORE_PASSWORD=… ./gradlew :app:
 Скриншоты:
 
 ```
-cd hivomax-android && ./gradlew :app:testDebugUnitTest --tests '*RenderTest*' -Phivo.shots=/tmp/bar && cd ..
-NODE_PATH=$(npm root -g) node hivomax-android/tools/preview/shoot.cjs hivomax-android/docs/screens /tmp/bar
+cd hivowa-android && ./gradlew :app:testDebugUnitTest --tests '*RenderTest*' -Phivo.shots=/tmp/bar && cd ..
+NODE_PATH=$(npm root -g) node hivowa-android/tools/preview/shoot.cjs hivowa-android/docs/screens /tmp/bar
 ```
 
-ИИ-ответы (страницы модуля и полоса над чатом, данные выдуманы): `NODE_PATH=$(npm root -g) node hivomax-android/tools/preview/shoot.cjs /tmp/ai --ai`.
+ИИ-ответы (страницы модуля и полоса над чатом, данные выдуманы): `NODE_PATH=$(npm root -g) node hivowa-android/tools/preview/shoot.cjs /tmp/ai --ai`.

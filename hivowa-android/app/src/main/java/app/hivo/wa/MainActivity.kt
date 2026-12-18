@@ -23,7 +23,7 @@ import androidx.core.content.edit
 import androidx.core.view.isVisible
 import androidx.core.net.toUri
 
-/** The one screen: the open account's Max page above the account strip; settings slide over the page. */
+/** The one screen: the open account's WhatsApp page above the account strip; settings slide over the page. */
 class MainActivity : Activity(), AccountBar.Listener {
     private lateinit var hub: Hub
     private lateinit var root: FrameLayout
@@ -173,8 +173,8 @@ class MainActivity : Activity(), AccountBar.Listener {
             // the open account's page stays under the settings panel, so closing the panel reveals it
             val show = p.account.id == active
             val was = w.isVisible
-            // a page «ИИ-ответы» works in keeps its size (laid out, not drawn): the page script measures Max's layout
-            val hidden = if (hub.ai.wantsAwake(p.account.id)) View.INVISIBLE else View.GONE
+            // a page «ИИ-ответы» works in keeps its size (laid out, not drawn): the page script measures WhatsApp's layout
+            val hidden = if (hub.moduleWantsAwake(p.account.id)) View.INVISIBLE else View.GONE
             w.visibility = if (show) View.VISIBLE else hidden
             if (show && !was) {
                 // switching accounts: the page fades in
@@ -188,7 +188,7 @@ class MainActivity : Activity(), AccountBar.Listener {
 
     private fun render() {
         if (isDestroyed) return
-        bar.render(hub.tiles(), hub.panelOpen, hub.update != null, hub.ai.mark(), hub.panelOpen && hub.panelAi)
+        bar.render(hub.tiles(), hub.panelOpen, hub.update != null, hub.modulesMark(), hub.panelOpen && hub.panelModule.isNotEmpty())
         aiBar.render(if (hub.panelOpen || fullscreen != null) null else hub.ai.bar(hub.store.active))
         showPages()
         panel?.push()
@@ -198,7 +198,7 @@ class MainActivity : Activity(), AccountBar.Listener {
 
     override fun onOpen(id: String) {
         if (id == hub.store.active && !hub.panelOpen) {
-            // a second tap on the open account scrolls Max to the top of its chat list
+            // a second tap on the open account scrolls WhatsApp to the top of its chat list
             hub.pages[id]?.web?.evaluateJavascript("window.scrollTo({top:0,behavior:'smooth'})", null)
             return
         }
@@ -213,11 +213,26 @@ class MainActivity : Activity(), AccountBar.Listener {
 
     override fun onSettings() {
         // from the «ИИ-ответы» page the gear goes to the settings
-        if (hub.panelOpen && !hub.panelAi) closeSettings() else openSettings()
+        if (hub.panelOpen && hub.panelModule.isEmpty()) closeSettings() else openSettings()
     }
 
-    override fun onAi() {
-        if (hub.panelOpen && hub.panelAi) closeSettings() else openSettings("ai")
+    /** «Модули»: what each one does now, tap opens its page. */
+    override fun onModules() {
+        val ai = when (hub.ai.mark()) {
+            "on" -> "включены"
+            "paused" -> "на паузе"
+            else -> "выключены"
+        }
+        val (rpOn, rpWaiting) = hub.repeat.summary()
+        val rp = when {
+            !rpOn -> "выключен"
+            rpWaiting > 0 -> "ждут повтора: $rpWaiting"
+            else -> "включён"
+        }
+        Sheet(this).header("Модули", null, "Работают для выбранных аккаунтов, пока Hivo WA на связи")
+            .item("bot", "ИИ-ответы · $ai") { openSettings("ai") }
+            .item("repeat", "Авто-повтор · $rp") { openSettings("rp") }
+            .show()
     }
 
     override fun onMenu(id: String, anchor: View) {
@@ -252,7 +267,7 @@ class MainActivity : Activity(), AccountBar.Listener {
 
     fun confirmRemove(a: Account) {
         Sheet(this).header("Удалить «${a.name}»?", a.color, null, avatarOf = a.name)
-            .message("Вход в Max на этом телефоне для него будет удалён (куки и данные профиля). Сам аккаунт Max не удаляется.")
+            .message("Вход в WhatsApp на этом телефоне для него будет удалён (куки и данные профиля). Сам аккаунт WhatsApp не удаляется.")
             .buttons(Triple("Удалить", "danger") { hub.remove(a.id) }, Triple("Отмена", "ghost") {})
             .show()
     }
@@ -266,12 +281,12 @@ class MainActivity : Activity(), AccountBar.Listener {
         }
         val wasOpen = hub.panelOpen
         hub.panelOpen = true
-        hub.panelAi = section == "ai"
+        hub.panelModule = if (section in MODULES) section!! else ""
         p.view.animate().cancel()
         p.view.visibility = View.VISIBLE
         p.view.bringToFront()
         if (!wasOpen) {
-            // slides up over the page, like a Max panel
+            // slides up over the page, like a WhatsApp panel
             p.view.alpha = 0f
             p.view.translationY = 32 * resources.displayMetrics.density
             p.view.animate().alpha(1f).translationY(0f).setDuration(240).setInterpolator(Sheet.EASE_SLIDE).start()
@@ -309,7 +324,15 @@ class MainActivity : Activity(), AccountBar.Listener {
             hub.panelOpen -> closeSettings()
             else -> {
                 val w = hub.store.active?.let { hub.pages[it]?.web }
-                if (w != null && w.canGoBack()) w.goBack() else moveTaskToBack(true)
+                if (w == null) {
+                    moveTaskToBack(true)
+                    return
+                }
+                // an open chat (or what is open over it) closes first, as in the WhatsApp app (assets/phone.js)
+                w.evaluateJavascript("window.__hvBack ? window.__hvBack() : false") { v ->
+                    if (v == "true" || isDestroyed) return@evaluateJavascript
+                    if (w.canGoBack()) w.goBack() else moveTaskToBack(true)
+                }
             }
         }
     }
@@ -406,14 +429,14 @@ class MainActivity : Activity(), AccountBar.Listener {
         startActivityForResult(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()), REQ_INSTALLS)
     }
 
-    /** The Hivo Max prompt for «Спрашивать»: allow once, refuse, or allow always for this account. */
+    /** The Hivo WA prompt for «Спрашивать»: allow once, refuse, or allow always for this account. */
     fun askMedia(a: Account, video: List<Boolean>, answer: (yes: Boolean, always: Boolean) -> Unit) {
         val what = when {
             video.all { it } -> "камере"
             video.none { it } -> "микрофону"
             else -> "микрофону и камере"
         }
-        Sheet(this).header(a.name, a.color, "Max просит доступ к $what")
+        Sheet(this).header(a.name, a.color, "WhatsApp просит доступ к $what")
             .message("Для звонка или голосового сообщения. Изменить выбор можно в настройках → «Звонки и микрофон».")
             .buttons(
                 Triple("Разрешить", "primary") { answer(true, false) },
@@ -474,6 +497,8 @@ class MainActivity : Activity(), AccountBar.Listener {
 
     companion object {
         const val EXTRA_ACCOUNT = "app.hivo.wa.ACCOUNT"
+        /** The panel sections that are module pages, not the settings. */
+        val MODULES = setOf("ai", "rp")
         private const val REQ_FILES = 1
         private const val REQ_INSTALLS = 2
     }

@@ -14,16 +14,16 @@ import java.util.concurrent.TimeUnit
 
 /**
  * «ИИ-ответы» at work: answers people who write to an account first, in private chats, with the AI service the
- * user set ([Ai], [AiNet]); the rules are [AutoReply]. The same design as the desktop's hivomax/src/autoreply.rs:
+ * user set ([Ai], [AiNet]); the rules are [AutoReply]. The same design as the desktop's hivowa/src/autoreply.rs:
  *
- * - every enabled account gets a worker thread that runs the desktop's page script (hivomax/src/autoreply.js,
+ * - every enabled account gets a worker thread that runs the desktop's page script (hivowa/src/autoreply.js,
  *   copied into assets/inject/ at build time) in the account's page about every 2.5 s ('scan'): chats with an
  *   unread counter in the list, the chat open now;
  * - a private chat with a new message from the person is opened ('open'), its last ~20 messages are read, the
  *   reply pause is waited out, the rules decide, the AI answers within 45 s, and the desktop's broadcast step
- *   (hivomax/src/broadcast.js, `job.here`) types the reply into that chat's field and presses send, checking the
+ *   (hivowa/src/broadcast.js, `job.here`) types the reply into that chat's field and presses send, checking the
  *   chat did not change and the field held no draft;
- * - on a phone Max shows the list or one chat, never both: after a chat the bot goes back to the list ('list').
+ * - on a phone WhatsApp shows the list or one chat, never both: after a chat the bot goes back to the list ('list').
  *
  * Results come back as the page title the script sets (read right after the script by evaluateJavascript);
  * [Hub.onTitle] ignores such titles. Accounts with the bot on are kept awake ([wantsAwake]). An account shown
@@ -506,16 +506,26 @@ class AiEngine(private val hub: Hub) {
 
     /** One look at the account; answers one chat if one is due. */
     private fun turn(id: String) {
+        // one module at a time drives the page (the repeat sends, the broadcast types)
+        if (!hub.pageClaim(id, "ai")) return setStatus(id, "ждёт: страницу занял другой модуль")
+        try {
+            turnClaimed(id)
+        } finally {
+            hub.pageRelease(id)
+        }
+    }
+
+    private fun turnClaimed(id: String) {
         if (synchronized(lock) { book.paused.containsKey(id) }) return
         if (!pageReady(id)) return setStatus(id, "загружается")
-        val scan = watch(id, JSONObject().put("mode", "scan"), 8000) ?: return setStatus(id, "страница Max не отвечает")
-        if (scan.optString("r") == "logged_out") return setStatus(id, "аккаунт не вошёл в Max")
+        val scan = watch(id, JSONObject().put("mode", "scan"), 8000) ?: return setStatus(id, "страница WhatsApp не отвечает")
+        if (scan.optString("r") == "logged_out") return setStatus(id, "аккаунт не вошёл в WhatsApp")
         val open = scan.optJSONObject("open")
         synchronized(lock) {
             if (open != null) openChat[id] = open.optString("href") to open.optString("name") else openChat.remove(id)
         }
         main.post { hub.changed() }
-        if (scan.optInt("list") == 0 && open == null) return setStatus(id, "не нашёл список чатов (Max изменил вид?)")
+        if (scan.optInt("list") == 0 && open == null) return setStatus(id, "не нашёл список чатов (WhatsApp изменил вид?)")
         val isShown = shown(id)
         if (isShown && (scan.optLong("idle") < AutoReply.IDLE_MS || scan.optBoolean("draft"))) {
             return setStatus(id, "ждёт: вы работаете в этом аккаунте")
@@ -656,11 +666,11 @@ class AiEngine(private val hub: Hub) {
                     save()
                 }
                 if (r == "limited_after_send") {
-                    return pauseAccount(id, recName, "После отправки Max написал об ограничении: «${res.optString("text")}»")
+                    return pauseAccount(id, recName, "После отправки WhatsApp написал об ограничении: «${res.optString("text")}»")
                 }
                 changed()
             }
-            "limited" -> pauseAccount(id, recName, "Max пишет об ограничении: «${res.optString("text")}»")
+            "limited" -> pauseAccount(id, recName, "WhatsApp пишет об ограничении: «${res.optString("text")}»")
             "draft_present" -> skip("Ответ не отправлен: в поле ввода появился текст")
             "interrupted" -> skip("Ответ не отправлен: во время отправки открыли другой чат")
             "recipient_blocked" -> skip("Человек не принимает сообщения")

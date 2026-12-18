@@ -24,8 +24,9 @@ import androidx.core.graphics.withTranslation
 /**
  * The Hivo account strip, at the bottom of the screen on a phone (the desktop has it on the left): a tile per
  * account with its colour and initials, unread badge, a pill under the open one, a moon on sleeping accounts
- * and a bolt on «Не усыплять»; then «+», «ИИ-ответы» (a robot with a dot: green on, grey paused) and the settings
- * gear (with a dot when an update is ready).
+ * and a bolt on «Не усыплять»; then «+», «Модули» (four squares with a dot: green when ИИ-ответы, авто-повтор or a
+ * broadcast work, grey when they are paused; it opens a menu of the modules) and the settings gear (with a dot when an
+ * update is ready).
  * Tap opens, long press opens the account menu.
  */
 @SuppressLint("ViewConstructor")
@@ -46,15 +47,15 @@ class AccountBar(context: Context, private val listener: Listener) : LinearLayou
         fun onMenu(id: String, anchor: View)
         fun onAdd()
         fun onSettings()
-        /** «ИИ-ответы»: the module page. */
-        fun onAi() {}
+        /** «Модули»: the menu of ИИ-ответы, авто-повтор, рассылка. */
+        fun onModules() {}
     }
 
     private val dp = resources.displayMetrics.density
     private val scroll = HorizontalScrollView(context)
     private val strip = PillStrip(context)
     private val add = Tile(context, Tile.Kind.ADD)
-    private val ai = Tile(context, Tile.Kind.AI)
+    private val ai = Tile(context, Tile.Kind.TOOLS)
     private val gear = Tile(context, Tile.Kind.SETTINGS)
     private val sep = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -73,8 +74,8 @@ class AccountBar(context: Context, private val listener: Listener) : LinearLayou
         addView(scroll, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         add.contentDescription = "Добавить аккаунт"
         add.setOnClickListener { listener.onAdd() }
-        ai.setOnClickListener { listener.onAi() }
-        gear.contentDescription = "Настройки Hivo Max"
+        ai.setOnClickListener { listener.onModules() }
+        gear.contentDescription = "Настройки Hivo WA"
         gear.setOnClickListener { listener.onSettings() }
         addView(add, LayoutParams((48 * dp).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
         addView(ai, LayoutParams((48 * dp).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
@@ -89,7 +90,7 @@ class AccountBar(context: Context, private val listener: Listener) : LinearLayou
         canvas.drawRect(0f, 0f, width.toFloat(), dp.coerceAtLeast(1f), sep)
     }
 
-    /** [aiMark]: «ИИ-ответы» "on", "paused" or "off"; [aiOpen]: its page is open. */
+    /** [aiMark]: the modules together "on", "paused" or "off"; [aiOpen]: a module page is open. */
     fun render(accounts: List<TileState>, settingsOpen: Boolean, updateReady: Boolean, aiMark: String = "off", aiOpen: Boolean = false) {
         while (strip.childCount > accounts.size) strip.removeViewAt(strip.childCount - 1)
         while (strip.childCount < accounts.size) {
@@ -125,8 +126,8 @@ class AccountBar(context: Context, private val listener: Listener) : LinearLayou
         gear.isSelected = settingsOpen && !aiOpen
         ai.isSelected = aiOpen
         ai.aiMark = aiMark
-        ai.contentDescription = "ИИ-ответы: " + when (aiMark) {
-            "on" -> "включены"
+        ai.contentDescription = "Модули: " + when (aiMark) {
+            "on" -> "работают"
             "paused" -> "на паузе"
             else -> "выключены"
         }
@@ -213,14 +214,14 @@ class AccountBar(context: Context, private val listener: Listener) : LinearLayou
 
     /** One tile of the strip, drawn by hand so it matches the desktop rail. */
     class Tile(context: Context, val kind: Kind) : View(context) {
-        enum class Kind { ACCOUNT, ADD, AI, SETTINGS }
+        enum class Kind { ACCOUNT, ADD, TOOLS, SETTINGS }
 
         var accountId: String? = null
         var label = ""
         var color = Color.GRAY
         var unread = 0
             set(v) {
-                // a new or bigger counter pops in, as the badges of Max / Web A do
+                // a new or bigger counter pops in, as the badges of WhatsApp / Web A do
                 if (v > field && v > 0 && isAttachedToWindow) pop()
                 field = v
             }
@@ -294,7 +295,7 @@ class AccountBar(context: Context, private val listener: Listener) : LinearLayou
             val cx = width / 2f
             val cy = height / 2f
             val r = 19 * dp
-            if (isSelected && (kind == Kind.SETTINGS || kind == Kind.AI)) {
+            if (isSelected && (kind == Kind.SETTINGS || kind == Kind.TOOLS)) {
                 p.color = pill
                 p.style = Paint.Style.FILL
                 rect.set(cx - 25 * dp, cy - 25 * dp, cx + 25 * dp, cy + 25 * dp)
@@ -327,8 +328,8 @@ class AccountBar(context: Context, private val listener: Listener) : LinearLayou
                     else if (keep) mark(canvas, cx + 14 * dp, cy + 14 * dp, moon = false)
                 }
                 Kind.ADD -> icon(canvas, cx, cy, PLUS, fg2)
-                Kind.AI -> {
-                    icon(canvas, cx, cy, BOT, if (isSelected) accent else fg2)
+                Kind.TOOLS -> {
+                    icon(canvas, cx, cy, TOOLS, if (isSelected) accent else fg2)
                     if (aiMark != "off") {
                         p.style = Paint.Style.FILL
                         p.color = surface
@@ -350,7 +351,7 @@ class AccountBar(context: Context, private val listener: Listener) : LinearLayou
             }
         }
 
-        /** A 24×24 line icon of the Hivo set (hivomax/ui/icons.js), 24dp, centred on (x, y). */
+        /** A 24×24 line icon of the Hivo set (hivowa/ui/icons.js), 24dp, centred on (x, y). */
         private fun icon(canvas: Canvas, x: Float, y: Float, path: Path, color: Int) {
             p.style = Paint.Style.STROKE
             p.strokeWidth = 1.8f
@@ -407,11 +408,13 @@ class AccountBar(context: Context, private val listener: Listener) : LinearLayou
 
         companion object {
             private val PLUS = PathParser.createPathFromPathData("M12 5v14M5 12h14")
-            private val ON = 0xFF22B07D.toInt()
-            /** The robot of the Hivo icon set (hivomax/ui/icons.js «bot»). */
-            private val BOT = PathParser.createPathFromPathData(
-                "M8 8h8a3.5 3.5 0 0 1 3.5 3.5v4A3.5 3.5 0 0 1 16 19H8a3.5 3.5 0 0 1-3.5-3.5v-4A3.5 3.5 0 0 1 8 8z" +
-                    "M12 4.5V8M9.5 12.5v1M14.5 12.5v1M2.5 13v2M21.5 13v2",
+            private val ON = 0xFF00A884.toInt()
+            /** «Модули»: four rounded squares. */
+            private val TOOLS = PathParser.createPathFromPathData(
+                "M5 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" +
+                    "M15 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" +
+                    "M5 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z" +
+                    "M15 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z",
             )
             private val GEAR = PathParser.createPathFromPathData(
                 "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" +

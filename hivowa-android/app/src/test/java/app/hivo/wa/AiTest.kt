@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** The AI provider layer, the same cases as the desktop's hivomax/src/ai.rs tests. */
+/** The AI provider layer, the same cases as the desktop's hivowa/src/ai.rs tests. */
 class AiTest {
     private fun m(out: Boolean, text: String) = Ai.ChatMsg(out, text)
     private val msgs = listOf("user" to "Привет")

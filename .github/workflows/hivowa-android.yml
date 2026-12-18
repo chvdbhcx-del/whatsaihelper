@@ -1,0 +1,87 @@
+# Hivo WA for Android (hivowa-android/): checks and an APK (artifact `hivowa-android`).
+# Releases are made by hivowa.yml, which calls this workflow: one release page `hivowa-vX.Y.Z-build.N` for both
+# apps, with the APK and its own signed SHA256SUMS-hivowa-android.txt for the in-app updater
+# (hivowa-android/.../Updater.kt, the Hivo WA minisign key, the same as the Windows app).
+# Secrets (for a release; without them a push still runs the checks and builds a test APK with a throwaway key):
+#   HIVOWA_KEYSTORE_B64       base64 of the Android release keystore (alias "hivowa"); every released APK must be
+#                             signed with it, or Android refuses to update the installed app
+#   HIVOWA_KEYSTORE_PASSWORD  its password
+name: Hivo WA Android
+
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - hivowa-android/**
+      - hivowa/ui/**
+      - hivowa/src/*.js
+      - .github/workflows/hivowa-android.yml
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: main
+      release:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    concurrency:
+      group: hivowa-android-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: hivowa-android
+    env:
+      HIVOWA_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Keystore
+        env:
+          HIVOWA_KEYSTORE_B64: ${{ secrets.HIVOWA_KEYSTORE_B64 }}
+          RELEASE: ${{ inputs.release || false }}
+        run: |
+          if [ -z "$HIVOWA_KEYSTORE_B64" ]; then
+            if [ "$RELEASE" = true ]; then
+              echo "::error::Secret HIVOWA_KEYSTORE_B64 is not set: a release APK must be signed with the Hivo WA key"
+              exit 1
+            fi
+            echo "::warning::HIVOWA_KEYSTORE_B64 is not set: test APK signed with the debug key (cannot update a released app)"
+            exit 0
+          fi
+          printf '%s' "$HIVOWA_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/hivowa.jks"
+          echo "HIVOWA_KEYSTORE=$RUNNER_TEMP/hivowa.jks" >> "$GITHUB_ENV"
+      - name: Checks and build
+        env:
+          HIVOWA_KEYSTORE_PASSWORD: ${{ secrets.HIVOWA_KEYSTORE_PASSWORD }}
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ./gradlew --no-daemon --console=plain :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Collect
+        run: |
+          VERSION=$(grep -m1 '^val appVersion' app/build.gradle.kts | cut -d'"' -f2)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Bad version '$VERSION'"; exit 1; }
+          echo "$VERSION" > ../version.txt
+          mkdir -p ../out
+          cp app/build/outputs/apk/release/app-release.apk "../out/HivoWA-${VERSION}-android.apk"
+          rm -f "$RUNNER_TEMP/hivowa.jks"
+          ls -l ../out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hivowa-android
+          path: |
+            out/*
+            version.txt
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error

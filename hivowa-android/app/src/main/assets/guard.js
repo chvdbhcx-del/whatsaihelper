@@ -1,11 +1,11 @@
-// What a Max page may touch on this phone. Runs in every frame of a Max page before the page's own code
-// (WebViewCompat.addDocumentStartJavaScript, see Guard.kt). The Android port of hivomax/src/guard.rs.
+// What a WhatsApp page may touch on this phone. Runs in every frame of a WhatsApp page before the page's own code
+// (WebViewCompat.addDocumentStartJavaScript, see Guard.kt). The Android port of hivowa/src/guard.rs.
 //
 // - No File System Access API: the page never gets a handle to a file or folder.
 // - No folder uploads. Files reach the page only one by one, when the user picks them in the system
 //   picker (the app has no storage permission at all). In the strict mode (FILES_OFF) not even that.
 // - Microphone / camera follow the account's choice (Settings → «Звонки и микрофон»).
-// - Blob URLs live a little longer, so that a file Max hands to the download manager can still be read.
+// - Blob URLs live a little longer, so that a file WhatsApp hands to the download manager can still be read.
 (() => {
   'use strict';
   if (window.__hvGuard) return;
@@ -18,9 +18,9 @@
   lock(window, '__hvMedia', (m) => { if (m && typeof m === 'object') MEDIA = m; });
   const post = (m) => { try { if (window.hivoWa) window.hivoWa.postMessage(JSON.stringify(m)); } catch (_) {} };
 
-  // Max asks navigator.permissions before a call or a voice message and shows «Разрешите доступ к
+  // WhatsApp asks navigator.permissions before a call or a voice message and shows «Разрешите доступ к
   // микрофону в настройках браузера» unless the answer is «granted». Android WebView does not answer
-  // these queries itself, so report the account's choice (the real prompt comes from Hivo Max).
+  // these queries itself, so report the account's choice (the real prompt comes from Hivo WA).
   if (window.Permissions && Permissions.prototype.query) {
     const query = Permissions.prototype.query;
     const keyOf = (d) => { const n = d && d.name; return n === 'microphone' ? 'mic' : n === 'camera' ? 'camera' : null; };
@@ -39,7 +39,7 @@
   }
 
   // A device the page could not get although the account allows it: tell the app, it shows how to fix
-  // it. Max's call code retries with other settings, so only a failure with no capture running a few
+  // it. WhatsApp's call code retries with other settings, so only a failure with no capture running a few
   // seconds later is reported; a later success takes the hint away.
   if (window.MediaDevices && MediaDevices.prototype.getUserMedia) {
     const gum = MediaDevices.prototype.getUserMedia;
@@ -101,7 +101,7 @@
     return setAttr.call(this, name, value);
   });
 
-  // Downloads: a blob: URL is read by Hivo Max after the page hands it over, so keep it a while.
+  // Downloads: a blob: URL is read by Hivo WA after the page hands it over, so keep it a while.
   if (window.URL && URL.revokeObjectURL) {
     const revoke = URL.revokeObjectURL;
     lock(URL, 'revokeObjectURL', function (u) { setTimeout(() => revoke.call(URL, u), 120000); });

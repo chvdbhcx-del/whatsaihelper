@@ -56,7 +56,7 @@ object Rules {
         return t.substring(start + 1, end).filter { it in '0'..'9' }.take(6).toIntOrNull() ?: 0
     }
 
-    /** Initials for an account tile, as hvInitials in hivomax/ui/icons.js: "Работа" → "РА", "Аккаунт 12" → "А12". */
+    /** Initials for an account tile, as hvInitials in hivowa/ui/icons.js: "Работа" → "РА", "Аккаунт 12" → "А12". */
     fun initials(name: String): String {
         val words = name.trim().split(Regex("\\s+"))
             .map { w -> w.filter { it.isLetterOrDigit() } }

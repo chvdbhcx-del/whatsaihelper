@@ -4,8 +4,8 @@ import android.Manifest
 import android.webkit.PermissionRequest
 
 /**
- * Microphone and camera for Max calls and voice messages, per account (Settings → «Звонки и микрофон»):
- * «Разрешить» grants at once, «Запретить» refuses, «Спрашивать» shows a Hivo Max prompt. Android's own
+ * Microphone and camera for WhatsApp calls and voice messages, per account (Settings → «Звонки и микрофон»):
+ * «Разрешить» grants at once, «Запретить» refuses, «Спрашивать» shows a Hivo WA prompt. Android's own
  * permission is asked only when an account actually needs the device. Everything else a page may ask for
  * (protected media ids, MIDI) is refused.
  */

@@ -9,12 +9,12 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Cloud updates, the same scheme as the desktop Hivo Max (hivomax/src/update.rs): releases in the public repo
- * chvdbhcx-del/maxpatcher, published by its workflow `hivomax.yml` with the tag `hivomax-vX.Y.Z-build.N`: one
+ * Cloud updates, the same scheme as the desktop Hivo WA (hivowa/src/update.rs): releases in the public repo
+ * chvdbhcx-del/whatsaihelper, published by its workflow `hivowa.yml` with the tag `hivowa-vX.Y.Z-build.N`: one
  * release page for both apps (the Windows installer and the APK, with separate checksums per platform). The
- * Android files are the APK and `SHA256SUMS-hivomax-android.txt` signed with minisign (the same Hivo Max key as
+ * Android files are the APK and `SHA256SUMS-hivowa-android.txt` signed with minisign (the same Hivo WA key as
  * the desktop app; the trusted comment names the tag). Releases up to 0.1.1 had their own tag
- * `hivomax-android-vX.Y.Z-build.N`, still accepted. Both apps share one version, so a tag's version is this app's. The app checks the list, and on the user's
+ * `hivowa-android-vX.Y.Z-build.N`, still accepted. Both apps share one version, so a tag's version is this app's. The app checks the list, and on the user's
  * click downloads the signed checksums, checks the signature, downloads the APK, checks its SHA-256 and hands it
  * to Android's package installer, which also insists that the APK is signed with the same key as this app.
  */
@@ -121,7 +121,7 @@ object Updater {
         if (file == name && hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) hex.lowercase() else null
     }
 
-    /** Throws unless [sig] signs [sums] with the Hivo Max key and its trusted comment names [tag]. */
+    /** Throws unless [sig] signs [sums] with the Hivo WA key and its trusted comment names [tag]. */
     fun checkSignature(sums: ByteArray, sig: String, tag: String) {
         val trusted = Minisign.verify(PUBLIC_KEY, sums, sig)
         if (trusted.split('\t', ' ').none { it == "tag:$tag" }) throw Minisign.Invalid("подпись от другого выпуска")

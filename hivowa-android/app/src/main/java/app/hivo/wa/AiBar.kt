@@ -17,7 +17,7 @@ import androidx.core.graphics.PathParser
 import androidx.core.graphics.withTranslation
 
 /**
- * The slim «ИИ-ответы» bar above the open account's page while Max shows a chat the bot works in: whether the
+ * The slim «ИИ-ответы» bar above the open account's page while WhatsApp shows a chat the bot works in: whether the
  * bot answers there or keeps quiet (and why), and «Пауза» / «Вернуть боту». The strip's surface colour, a
  * hairline under it, no outlines or coloured edges.
  */
@@ -93,7 +93,7 @@ class AiBar(context: Context, private val onAction: (AiEngine.Bar) -> Unit) : Li
         visibility = if (b == null) GONE else VISIBLE
         if (b == null) return
         val dot = SpannableStringBuilder("● ").apply {
-            setSpan(ForegroundColorSpan(if (b.quiet) 0xFF9AA0A6.toInt() else 0xFF22B07D.toInt()), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(if (b.quiet) 0xFF9AA0A6.toInt() else 0xFF00A884.toInt()), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             append(b.title)
         }
         title.text = dot

@@ -16,7 +16,7 @@ enum class Access(val key: String) {
     }
 }
 
-/** How a Max page may get files: only from the system picker, or not at all. */
+/** How a WhatsApp page may get files: only from the system picker, or not at all. */
 enum class FilesMode(val key: String) {
     PICKER("picker"), OFF("off");
 
@@ -169,8 +169,8 @@ class Store private constructor(private val file: AtomicFile?) {
     }
 
     companion object {
-        /** Tile colours offered for accounts (Max/Telegram-like avatar palette). */
-        val COLORS = listOf("#007AFF", "#F7891F", "#22B07D", "#E53935", "#8E44AD", "#00A3BF", "#E91E63", "#5C6BC0")
+        /** Tile colours offered for accounts (WhatsApp/Telegram-like avatar palette). */
+        val COLORS = listOf("#00A884", "#F7891F", "#7B61FF", "#E53935", "#8E44AD", "#00A3BF", "#E91E63", "#5C6BC0")
         private val rnd = SecureRandom()
 
         fun validId(s: String?) = s != null && s.length == 16 && s.all { it in '0'..'9' || it in 'a'..'f' }
@@ -178,7 +178,7 @@ class Store private constructor(private val file: AtomicFile?) {
         fun newId(): String = ByteArray(8).also(rnd::nextBytes).joinToString("") { "%02x".format(it) }
 
         /**
-         * Demo mode (Settings → «Демо-режим»): made-up accounts that show a local demo page instead of Max,
+         * Demo mode (Settings → «Демо-режим»): made-up accounts that show a local demo page instead of WhatsApp,
          * for a look around and for screenshots. Kept in memory only; the real accounts are not touched.
          */
         fun demo(settings: Settings): Store {
@@ -186,9 +186,9 @@ class Store private constructor(private val file: AtomicFile?) {
             val s = Store(null)
             s.settings = settings
             listOf(
-                Account("d000000000000001", "Работа", "#007AFF", keepAwake = true, lastUsed = now),
+                Account("d000000000000001", "Работа", "#00A884", keepAwake = true, lastUsed = now),
                 Account("d000000000000002", "Личный", "#F7891F", lastUsed = now - 60_000),
-                Account("d000000000000003", "Магазин «Ромашка»", "#22B07D", lastUsed = now - 120_000),
+                Account("d000000000000003", "Магазин «Ромашка»", "#7B61FF", lastUsed = now - 120_000),
                 Account("d000000000000004", "Доставка", "#8E44AD", unread = 2),
                 Account("d000000000000005", "Аккаунт 5", "#E53935", unread = 0),
             ).forEach(s.accounts::add)

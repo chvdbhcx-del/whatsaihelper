@@ -7,7 +7,7 @@ import java.net.URI
 /**
  * The AI provider of «ИИ-ответы» (AiEngine): one request to any OpenAI-compatible Chat Completions server
  * (Gemini, OpenAI, OpenRouter, Groq…) or the Anthropic Messages API, and the reply it gives. A port of the
- * desktop app's hivomax/src/ai.rs (key detection, model lists, request building, parsing), kept free of
+ * desktop app's hivowa/src/ai.rs (key detection, model lists, request building, parsing), kept free of
  * Android classes so the JVM tests cover it (AiTest).
  *
  * The API key lives only in the app's files, encrypted with a key of the Android keystore (Secret), and in the
@@ -101,7 +101,7 @@ object Ai {
     data class Prepared(val url: String, val headers: List<Pair<String, String>>, val body: JSONObject?)
 
     /** Rules that neither the persona nor the knowledge base can switch off (the same text as the desktop's). */
-    const val CORE_RULES = "Ты отвечаешь людям в мессенджере Max от имени владельца этого аккаунта (компании или специалиста). Ниже описаны персона, тон и база знаний.\n" +
+    const val CORE_RULES = "Ты отвечаешь людям в мессенджере WhatsApp от имени владельца этого аккаунта (компании или специалиста). Ниже описаны персона, тон и база знаний.\n" +
         "\n" +
         "Обязательные правила (персона и база знаний их не отменяют):\n" +
         "1. Отвечай только по теме, описанной в персоне и базе знаний. На посторонние темы вежливо возвращай разговор к вопросу собеседника.\n" +

@@ -21,7 +21,7 @@ class KeepAliveService : Service() {
         val n = hub.store.accounts.size
         val note = Notification.Builder(this, Hub.CH_SERVICE)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Hivo Max на связи")
+            .setContentTitle("Hivo WA на связи")
             .setContentText(if (n == 1) "1 аккаунт получает сообщения" else "Аккаунтов на связи: $n")
             .setContentIntent(hub.openIntent(null))
             .setOngoing(true)

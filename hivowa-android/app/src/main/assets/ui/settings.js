@@ -5,11 +5,11 @@ const native = window.HivoNative || { state: () => 'null', call: () => {} };
 const call = (cmd, args = {}) => native.call(cmd, JSON.stringify(args));
 const $ = (s) => document.querySelector(s);
 const page = $('#page');
-const COLORS = ['#007AFF', '#F7891F', '#22B07D', '#E53935', '#8E44AD', '#00A3BF', '#E91E63', '#5C6BC0'];
+const COLORS = ['#00A884', '#F7891F', '#7B61FF', '#E53935', '#8E44AD', '#00A3BF', '#E91E63', '#5C6BC0'];
 let snap = null;
 let paletteFor = null;
 
-// ---- the «ИИ-ответы» module (hivomax/ui/autoreply.js, shared with the desktop) talks Tauri-style:
+// ---- the «ИИ-ответы» module (hivowa/ui/autoreply.js, shared with the desktop) talks Tauri-style:
 // invoke(cmd, args) → Promise, listen(event, fn). Here both go through HivoNative: call('ai', {id, cmd, args})
 // and the app answers with hvAiResult(id, ok, value); hvAi(view) pushes the module's state.
 window.hvDevice = 'телефоне';
@@ -23,7 +23,7 @@ window.invoke = (cmd, args = {}) => {
   if (cmd === 'ai_open') { call('ai_open'); return Promise.resolve(); }
   if (cmd === 'repeat_open') { call('repeat_open'); return Promise.resolve(); }
   // «Повтор» (hivowa/ui/repeat.js) answers the same way, through its own channel call('rp', …)
-  const ch = cmd.startsWith('rp_') ? 'rp' : 'ai';
+  const ch = cmd.startsWith('rp_') ? 'rp' : cmd.startsWith('tpl_') ? 'app' : 'ai';
   return new Promise((resolve, reject) => {
     const id = ++aiReq;
     aiWaiting.set(id, { resolve, reject });

@@ -41,8 +41,20 @@
     <section class="card" style="--i:1" id="rpLink">
       <button class="row ai-go ripple" id="rpGo"><span class="ai-go-ic" data-icon="repeat"></span><span><b>Авто-повтор</b><small id="rpGoNote">Выключен</small></span><span class="ai-go-open">Открыть</span></button>
     </section>
+    <section class="card" style="--i:1" id="tpl">
+      <h2 data-icon="doc">Шаблоны ответов</h2>
+      <p class="hint">Готовые ответы для всех аккаунтов. В чате WhatsApp наберите <b>/</b> в начале поля ввода и коснитесь нужного шаблона. <b>{имя}</b> заменится именем собеседника, <b>{дата}</b> и <b>{время}</b> — сегодняшней датой и временем.</p>
+      <div id="tplList" role="list" aria-label="Шаблоны"></div>
+      <p class="empty" id="tplNone">Шаблонов пока нет.</p>
+      <div class="tpl-form" id="tplForm" hidden>
+        <label class="ai-field"><span>Название</span><input type="text" class="net-field ai-plain" id="tplTitle" maxlength="80" placeholder="Доставка"></label>
+        <label class="ai-field"><span>Текст</span><textarea id="tplText" rows="3" maxlength="4000" placeholder="{имя|Здравствуйте}, доставка по городу — 300 ₽, бесплатно от 5000 ₽."></textarea></label>
+        <div class="net-line"><button class="btn ripple" id="tplSave">Сохранить</button><button class="btn ghost ripple" id="tplCancel">Отмена</button></div>
+      </div>
+      <button class="row link ripple" id="tplAdd"><span class="ic" data-icon="plus"></span>Добавить шаблон</button>
+    </section>
 
-    <!-- The «ИИ-ответы» module (shared with the desktop: hivomax/ui/autoreply.js + autoreply.css), shown alone
+    <!-- The «ИИ-ответы» module (shared with the desktop: hivowa/ui/autoreply.js + autoreply.css), shown alone
          when opened from its button in the account strip. -->
     <div class="aim" id="aimod">
       <div class="ai-pane" id="aiPaneSettings" role="tabpanel" aria-labelledby="aiTabSettings">
@@ -240,5 +252,6 @@
   <script src="settings.js"></script>
   <script src="autoreply.js"></script>
   <script src="repeat.js"></script>
+  <script src="templates.js"></script>
 </body>
 </html>

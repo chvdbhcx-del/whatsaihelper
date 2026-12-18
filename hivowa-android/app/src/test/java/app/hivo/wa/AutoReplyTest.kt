@@ -14,7 +14,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 
-/** The rules of «ИИ-ответы», the same cases as the desktop's hivomax/src/autoreply.rs tests, and the shared files. */
+/** The rules of «ИИ-ответы», the same cases as the desktop's hivowa/src/autoreply.rs tests, and the shared files. */
 class AutoReplyTest {
     private fun m(out: Boolean, text: String, t: String = "") = ChatMsg(out, text, t)
 
@@ -51,12 +51,12 @@ class AutoReplyTest {
     fun ownerWritingByHandPausesTheChat() {
         // a chat the bot knows: an outgoing message it did not send and has not seen
         val rec = ChatRec()
-        AutoReply.remember(rec, "Ольга", "https://web.max.ru/1", listOf(m(false, "Привет"), m(true, "Добрый день!"), m(false, "Есть размер M?")), 10)
+        AutoReply.remember(rec, "Ольга", "https://web.whatsapp.com/1", listOf(m(false, "Привет"), m(true, "Добрый день!"), m(false, "Есть размер M?")), 10)
         rec.bot.add(AutoReply.botMark("Добрый день!"))
         assertEquals("Ольга", rec.name)
         val now = listOf(m(false, "Есть размер M?"), m(true, "Да, есть, отложить?"), m(false, "Да, пожалуйста"))
         assertEquals(Decision.OperatorPause, decide(rec, now))
-        // the bot's own reply with a link preview added by Max is still the bot's
+        // the bot's own reply with a link preview added by WhatsApp is still the bot's
         rec.bot.add(AutoReply.botMark("Каталог здесь: sad.example.ru"))
         assertEquals(Decision.Reply, decide(rec, listOf(m(true, "Каталог здесь: sad.example.ru Сад и дом — товары для дачи"), m(false, "Спасибо!"))))
         // a chat the bot never read: only an owner message from the last hour counts
@@ -75,7 +75,7 @@ class AutoReplyTest {
         // FNV-1a 64 of "a", the desktop's value
         assertEquals(0xaf63dc4c8601ec8cuL.toLong(), AutoReply.hash("a"))
         assertEquals("name:Анна", AutoReply.chatKey("", "Анна"))
-        assertEquals("https://web.max.ru/5", AutoReply.chatKey("https://web.max.ru/5", "Анна"))
+        assertEquals("https://web.whatsapp.com/5", AutoReply.chatKey("https://web.whatsapp.com/5", "Анна"))
         assertEquals(545, AutoReply.parseHm("9:05"))
         assertNull(AutoReply.parseHm("25:00"))
         assertEquals(2, AutoReply.sentInDay(listOf(10L, 90_000L, 100_000L), 100_000))
@@ -129,7 +129,7 @@ class AutoReplyTest {
         val b = AutoReply.Book()
         b.config.enabled = true
         b.config.accounts.add("a1")
-        b.recs("a1")["https://web.max.ru/1"] = ChatRec(name = "Ольга", stopped = "передан человеку", repliedAt = 5).also { it.known.add(AutoReply.hash("x")) }
+        b.recs("a1")["https://web.whatsapp.com/1"] = ChatRec(name = "Ольга", stopped = "передан человеку", repliedAt = 5).also { it.known.add(AutoReply.hash("x")) }
         b.sent["a1"] = mutableListOf(1L, 2L)
         b.paused["a1"] = "поставлено вами"
         repeat(AutoReply.JOURNAL_MAX + 5) { b.log(it.toLong(), "a1", "Ольга", "  текст \n ответа ", "sent", "") }
@@ -138,7 +138,7 @@ class AutoReplyTest {
         val c = AutoReply.Book.fromJson(JSONObject(b.toJson().toString()))
         assertTrue(c.config.enabled)
         assertEquals(setOf("a1"), c.config.accounts)
-        val r = c.chats["a1"]!!["https://web.max.ru/1"]!!
+        val r = c.chats["a1"]!!["https://web.whatsapp.com/1"]!!
         assertEquals("передан человеку", r.stopped)
         assertEquals(listOf(AutoReply.hash("x")), r.known)
         assertEquals(listOf(1L, 2L), c.sent["a1"])
@@ -190,8 +190,8 @@ class AutoReplyTest {
 
     @Test
     fun pageScriptsTakeTheJob() {
-        val watch = repo("hivomax/src/autoreply.js").readText()
-        val step = repo("hivomax/src/broadcast.js").readText()
+        val watch = repo("hivowa/src/autoreply.js").readText()
+        val step = repo("hivowa/src/broadcast.js").readText()
         for (s in listOf(watch, step)) assertEquals(1, Regex("__JOB__").findAll(s).count())
         // the phone's modes and reports
         assertTrue(watch.contains("case 'list'"))
@@ -208,8 +208,8 @@ class AutoReplyTest {
 
     @Test
     fun settingsPageHasEveryFieldOfTheSharedModule() {
-        val module = repo("hivomax/ui/autoreply.js").readText()
-        val page = repo("hivomax-android/app/src/main/assets/ui/settings.html").readText()
+        val module = repo("hivowa/ui/autoreply.js").readText()
+        val page = repo("hivowa-android/app/src/main/assets/ui/settings.html").readText()
         val ids = Regex("\\$\\('#([A-Za-z0-9]+)'\\)").findAll(module).map { it.groupValues[1] }.toSet() +
             Regex("'#(ai[A-Za-z0-9]+)'").findAll(module).map { it.groupValues[1] }.toSet()
         assertTrue(ids.size > 20)
