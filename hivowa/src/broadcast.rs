@@ -475,6 +475,85 @@ pub fn parse_list(
     (out, info)
 }
 
+/// «Из своих чатов»: the people of the accounts' own personal chats with a label or a status (labels.js
+/// records, as main.rs keeps them), one «+номер;имя» line each, for `import`. `filter` is "label:<name>"
+/// or "status:<id>". Only chats keyed by their WhatsApp id (<digits>@c.us) have a number.
+pub fn from_chats(
+    meta: &std::collections::BTreeMap<String, serde_json::Value>,
+    filter: &str,
+) -> String {
+    let (kind, want) = filter.split_once(':').unwrap_or(("", ""));
+    let mut out = String::new();
+    for m in meta.values() {
+        let Some(chats) = m.get("chats").and_then(|c| c.as_object()) else {
+            continue;
+        };
+        for (key, r) in chats {
+            let Some(digits) = key
+                .strip_suffix("@c.us")
+                .filter(|d| (8..=15).contains(&d.len()) && d.chars().all(|c| c.is_ascii_digit()))
+            else {
+                continue;
+            };
+            let hit = match kind {
+                "label" => r
+                    .get("labels")
+                    .and_then(|l| l.as_array())
+                    .is_some_and(|l| l.iter().any(|x| x.as_str() == Some(want))),
+                "status" => r.get("status").and_then(|x| x.as_str()) == Some(want),
+                _ => false,
+            };
+            if hit {
+                let name: String = r
+                    .get("name")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or_default()
+                    .replace([';', ',', '\t', '\n'], " ")
+                    .chars()
+                    .take(60)
+                    .collect();
+                out.push_str(&format!("+{digits};{name}\n"));
+            }
+        }
+    }
+    out
+}
+
+/// What «Из своих чатов» offers: each label and status with how many numbered chats have it.
+pub fn chat_filters(
+    meta: &std::collections::BTreeMap<String, serde_json::Value>,
+) -> Vec<(String, usize)> {
+    let mut count: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for m in meta.values() {
+        let Some(chats) = m.get("chats").and_then(|c| c.as_object()) else {
+            continue;
+        };
+        for (key, r) in chats {
+            if !key.ends_with("@c.us") {
+                continue;
+            }
+            if let Some(st) = r
+                .get("status")
+                .and_then(|x| x.as_str())
+                .filter(|x| !x.is_empty())
+            {
+                *count.entry(format!("status:{st}")).or_default() += 1;
+            }
+            for l in r
+                .get("labels")
+                .and_then(|l| l.as_array())
+                .into_iter()
+                .flatten()
+            {
+                if let Some(l) = l.as_str() {
+                    *count.entry(format!("label:{l}")).or_default() += 1;
+                }
+            }
+        }
+    }
+    count.into_iter().collect()
+}
+
 /// The user's variants: separated by a line of three or more dashes.
 pub fn split_variants(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -2010,6 +2089,31 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn numbers_from_own_chats() {
+        let mut meta = std::collections::BTreeMap::new();
+        meta.insert(
+            "a".to_string(),
+            serde_json::json!({"chats": {
+                "79001234567@c.us": {"name": "Ирина; С.", "status": "wait", "labels": ["VIP"]},
+                "79007654321@c.us": {"name": "Олег", "status": "done", "labels": []},
+                "1203630@g.us": {"name": "Группа", "labels": ["VIP"]},
+                "n:Без номера": {"name": "Без номера", "labels": ["VIP"]}
+            }}),
+        );
+        assert_eq!(from_chats(&meta, "label:VIP"), "+79001234567;Ирина  С.\n");
+        assert_eq!(from_chats(&meta, "status:done"), "+79007654321;Олег\n");
+        assert_eq!(from_chats(&meta, "x"), "");
+        let f = chat_filters(&meta);
+        assert!(f.contains(&("label:VIP".to_string(), 1)));
+        assert!(f.contains(&("status:wait".to_string(), 1)));
+        let (list, info) = parse_list(&from_chats(&meta, "label:VIP"), &[], &BTreeSet::new());
+        assert_eq!(
+            (list.len(), info.added, list[0].name.as_str()),
+            (1, 1, "Ирина  С.")
+        );
+    }
 
     #[test]
     fn phones() {

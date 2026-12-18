@@ -130,3 +130,4 @@ body.only-bc #broadcast > .card:first-child { padding-top: 0.75rem; }
 .bc-preview .df { width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--color-primary-fill); color: #fff; }
 .bc-att :is(select, .rm):disabled { opacity: 0.5; cursor: default; }
 .bc-att .rm:disabled:hover { background: none; }
+.bc-chats { height: 36px; border-radius: 10px; border: 1px solid var(--line, #d0d7de); background: transparent; color: inherit; font: inherit; padding: 0 10px; cursor: pointer; }

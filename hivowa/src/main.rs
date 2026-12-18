@@ -3889,6 +3889,37 @@ fn bc_import<R: Runtime>(
     broadcast::import(&app, &text)
 }
 
+/// «Из своих чатов»: the labels and statuses that have numbered chats, with their count.
+#[tauri::command(async)]
+fn bc_chat_filters<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+) -> Result<Vec<(String, usize)>, String> {
+    from_ui(&webview)?;
+    let state = app.state::<State>();
+    let store = state.store.lock().unwrap();
+    Ok(broadcast::chat_filters(&store.meta))
+}
+
+/// «Из своих чатов»: adds the people of the chats with this label or status to the list.
+#[tauri::command(async)]
+fn bc_from_chats<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    filter: String,
+) -> Result<broadcast::Imported, String> {
+    from_ui(&webview)?;
+    let text = {
+        let state = app.state::<State>();
+        let store = state.store.lock().unwrap();
+        broadcast::from_chats(&store.meta, &filter)
+    };
+    if text.is_empty() {
+        return Err("В чатах с такой меткой или статусом нет номеров".into());
+    }
+    broadcast::import(&app, &text)
+}
+
 #[tauri::command(async)]
 fn bc_configure<R: Runtime>(
     webview: Webview<R>,
@@ -4272,6 +4303,8 @@ pub fn main() {
             privacy_open,
             bc_get,
             bc_import,
+            bc_chat_filters,
+            bc_from_chats,
             bc_configure,
             bc_clear,
             bc_start,
