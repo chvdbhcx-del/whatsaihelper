@@ -2,6 +2,10 @@
 
 Бот отвечает клиентам, которые пишут вашему бизнесу в WhatsApp. Два режима: **обычный WhatsApp по QR-коду** (просто, но неофициально, с риском блокировки номера) и **официальный WhatsApp Business Platform** через партнёра Meta (BSP). Ответы пишет Claude по вашей базе знаний. Сотрудники видят все диалоги в панели оператора и перехватывают разговор в один клик.
 
+> **Hivo WA** — отдельное приложение из этого репозитория: несколько аккаунтов WhatsApp Web в одном окне (Windows, Android, iPhone) с авто-повтором, ИИ-ответами, рассылкой, метками и шаблонами. Описание, снимки экрана и установка: [docs/hivowa](docs/hivowa/README.md).
+>
+> <img src="docs/hivowa/windows/main-light.png" width="560" alt="Hivo WA для Windows"> <img src="docs/hivowa/android/repeat-chat.png" width="130" alt="Hivo WA для Android"> <img src="docs/hivowa/iphone/chats.png" width="130" alt="Hivo WA для iPhone">
+
 ## Программа для Windows (самый простой способ)
 
 Скачайте последний установщик `WhatsApp-AI-Assistant-Setup-<версия>.exe` в разделе [Releases](https://github.com/chvdbhcx-del/whatsaihelper/releases/latest) и запустите его: он за пару секунд поставит программу (без прав администратора) и создаст ярлык «ИИ-ассистент WhatsApp» на рабочем столе. Node.js и терминал не нужны.
