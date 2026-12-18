@@ -27,7 +27,7 @@ async function loggedIn(request, env) {
 function loginPage(error) {
   return new Response(
     `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Hivo WA"><link rel="apple-touch-icon" href="/_hv/a/icon-180.png"><link rel="manifest" href="/_hv/a/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Hivo WA"><link rel="apple-touch-icon" href="/_hv/a/icon-180.png"><link rel="icon" type="image/svg+xml" href="/_hv/a/favicon.svg"><link rel="icon" type="image/png" sizes="32x32" href="/_hv/a/favicon-32.png"><link rel="manifest" href="/_hv/a/manifest.webmanifest">
 <title>Hivo WA</title><style>
 body{margin:0;font:16px -apple-system,system-ui,sans-serif;background:#f0f2f5;color:#111b21;display:flex;min-height:100vh;align-items:center;justify-content:center}
 @media(prefers-color-scheme:dark){body{background:#0b141a;color:#e9edef}form{background:#111b21!important}input{background:#202c33!important;color:#e9edef!important;border-color:#2a3942!important}}
