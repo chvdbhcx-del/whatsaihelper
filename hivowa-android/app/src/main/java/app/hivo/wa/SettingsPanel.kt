@@ -55,6 +55,24 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
                 pendingSection?.let { opened(it) }
             }
         }
+        // the broadcast page picks its list and its photos, and asks before it clears the list
+        view.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onShowFileChooser(
+                w: WebView,
+                cb: android.webkit.ValueCallback<Array<android.net.Uri>>,
+                params: FileChooserParams,
+            ) = activity.pickFiles(cb, params)
+
+            override fun onJsConfirm(w: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                android.app.AlertDialog.Builder(activity)
+                    .setMessage(message)
+                    .setPositiveButton("Да") { _, _ -> result.confirm() }
+                    .setNegativeButton("Отмена") { _, _ -> result.cancel() }
+                    .setOnCancelListener { result.cancel() }
+                    .show()
+                return true
+            }
+        }
         view.addJavascriptInterface(SettingsBridge(), "HivoNative")
         view.loadUrl("https://$HOST/assets/ui/settings.html")
     }
@@ -64,6 +82,7 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
         view.evaluateJavascript("window.hvState && hvState(${hub.stateJson()})", null)
         view.evaluateJavascript("window.hvAi && hvAi(${hub.ai.view()})", null)
         view.evaluateJavascript("window.hvRp && hvRp(${hub.repeat.view()})", null)
+        view.evaluateJavascript("window.hvBc && hvBc(${hub.broadcast.view()})", null)
     }
 
     fun opened(section: String?) {
@@ -107,6 +126,7 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
             "ai_open" -> activity.openSettings("ai")
             "repeat_open" -> activity.openSettings("rp")
             "inbox_open" -> activity.openSettings("in")
+            "broadcast_open" -> activity.openSettings("bc")
             // the «ИИ-ответы» module (hivowa/ui/autoreply.js): invoke(cmd, args) → hvAiResult(id, ok, value)
             "ai" -> {
                 val req = a.optInt("id")
@@ -132,6 +152,22 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
                     }
                     view.evaluateJavascript("window.hvAiResult && hvAiResult($req, $ok, $value)", null)
                 }
+            }
+            // «Рассылка по базе» (hivowa/ui/broadcast.js); the sending runs on its own thread, so commands too
+            "bc" -> {
+                val req = a.optInt("id")
+                val cmd = a.optString("cmd")
+                val args = a.optJSONObject("args") ?: JSONObject()
+                Thread {
+                    hub.broadcast.command(cmd, args) { ok, v ->
+                        val value = when (v) {
+                            null -> "null"
+                            is String -> JSONObject.quote(v)
+                            else -> v.toString()
+                        }
+                        main.post { if (!gone) view.evaluateJavascript("window.hvAiResult && hvAiResult($req, $ok, $value)", null) }
+                    }
+                }.start()
             }
             // small commands of the shared pages answered by the app itself (templates)
             "app" -> {

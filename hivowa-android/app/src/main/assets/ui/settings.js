@@ -18,19 +18,46 @@ let aiReq = 0;
 const aiListeners = {};
 window.listen = (ev, fn) => { (aiListeners[ev] = aiListeners[ev] || []).push(fn); return Promise.resolve(() => {}); };
 const emitAi = (ev, payload) => (aiListeners[ev] || []).forEach((fn) => { try { fn({ payload }); } catch (e) { console.error(e); } });
-window.invoke = (cmd, args = {}) => {
+window.invoke = (cmd, args = {}, opts = {}) => {
   if (cmd === 'state_get') return Promise.resolve(aiState());
   if (cmd === 'ai_open') { call('ai_open'); return Promise.resolve(); }
   if (cmd === 'repeat_open') { call('repeat_open'); return Promise.resolve(); }
   if (cmd === 'inbox_open') { call('inbox_open'); return Promise.resolve(); }
+  if (cmd === 'broadcast_open') { call('broadcast_open'); return Promise.resolve(); }
+  // «Рассылка» hands a picked file over as bytes (Tauri's raw body): here it goes as base64
+  if (cmd === 'bc_attach_add' && args instanceof Uint8Array) {
+    const h = opts.headers || {};
+    args = { name: decodeURIComponent(h['x-name'] || ''), type: decodeURIComponent(h['x-type'] || ''), b64: toB64(args) };
+  }
   // «Повтор» (hivowa/ui/repeat.js) answers the same way, through its own channel call('rp', …)
-  const ch = cmd.startsWith('rp_') ? 'rp' : /^(tpl|inbox)_/.test(cmd) ? 'app' : 'ai';
+  const ch = cmd.startsWith('rp_') ? 'rp' : cmd.startsWith('bc_') ? 'bc' : /^(tpl|inbox)_/.test(cmd) ? 'app' : 'ai';
+  if (cmd === 'bc_attach_data') {
+    // the preview's bytes come back as base64
+    return new Promise((resolve, reject) => {
+      const id = ++aiReq;
+      aiWaiting.set(id, { resolve: (b) => resolve(fromB64(b)), reject });
+      call(ch, { id, cmd, args });
+    });
+  }
   return new Promise((resolve, reject) => {
     const id = ++aiReq;
     aiWaiting.set(id, { resolve, reject });
     call(ch, { id, cmd, args });
   });
 };
+function toB64(u8) {
+  let out = '';
+  for (let i = 0; i < u8.length; i += 0x8000) out += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+function fromB64(b) {
+  const bin = atob(b || '');
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8.buffer;
+}
+// the shared desktop pages that ask Tauri directly (broadcast.js) get the same invoke / listen
+window.__TAURI__ = { core: { invoke: (...a) => window.invoke(...a) }, event: { listen: (...a) => window.listen(...a), emit: () => Promise.resolve() } };
 window.hvAiResult = (id, ok, value) => {
   const w = aiWaiting.get(id);
   if (!w) return;
@@ -39,11 +66,12 @@ window.hvAiResult = (id, ok, value) => {
 };
 window.hvAi = (view) => emitAi('autoreply', view);
 window.hvRp = (view) => emitAi('repeat', view);
+window.hvBc = (view) => emitAi('broadcast', view);
 window.hvRpResult = window.hvAiResult;
 // the module page: «ai» when opened from its button in the account strip, '' for the settings
 let mode = '';
-const aiState = () => Object.assign({}, snap || { accounts: [] }, { panel_open: true, panel_ai: mode === 'ai', panel_repeat: mode === 'rp', panel_inbox: mode === 'in' });
-const TITLE = { ai: 'ИИ-ответы', rp: 'Авто-повтор', in: 'Входящие', '': 'Настройки' };
+const aiState = () => Object.assign({}, snap || { accounts: [] }, { panel_open: true, panel_ai: mode === 'ai', panel_repeat: mode === 'rp', panel_inbox: mode === 'in', panel_broadcast: mode === 'bc' });
+const TITLE = { ai: 'ИИ-ответы', rp: 'Авто-повтор', in: 'Входящие', bc: 'Рассылка', '': 'Настройки' };
 function setMode(m) {
   // a module starts on «Настройки» every time it is opened (autoreply.js / repeat.js see closed → open)
   emitAi('state', Object.assign(aiState(), { panel_open: false }));
@@ -51,6 +79,7 @@ function setMode(m) {
   document.body.classList.toggle('only-ai', m === 'ai');
   document.body.classList.toggle('only-rp', m === 'rp');
   document.body.classList.toggle('only-in', m === 'in');
+  document.body.classList.toggle('only-bc', m === 'bc');
   $('.head h1').textContent = TITLE[m];
   document.title = TITLE[m] + ' — Hivo WA';
   emitAi('state', aiState());
@@ -308,7 +337,7 @@ $('#permCam button').addEventListener('click', () => call('request_permission', 
 window.hvState = (s) => { snap = s; render(); emitAi('state', aiState()); };
 window.hvOpened = (section) => {
   paletteFor = null;
-  const isModule = ['ai', 'rp', 'in'].includes(section);
+  const isModule = ['ai', 'rp', 'in', 'bc'].includes(section);
   setMode(isModule ? section : '');
   if (isModule) section = '';
   page.classList.remove('enter');

@@ -47,6 +47,8 @@ class Hub(val app: HivoApp) {
     val ai = AiEngine(this)
     /** «Авто-повтор» (RepeatEngine): its accounts stay awake too. */
     val repeat = RepeatEngine(this)
+    /** «Рассылка по базе» (BroadcastEngine): holds the account it sends from awake. */
+    val broadcast = BroadcastEngine(this)
     /** «Входящие»: the chats that need an answer in all loaded accounts. */
     val inbox = Inbox(this)
     /** Which module drives an account's page right now (one job at a time: «ai», «repeat», «broadcast»). */
@@ -69,14 +71,14 @@ class Hub(val app: HivoApp) {
     fun pageBusyFor(id: String, who: String) = synchronized(pageJobs) { pageJobs[id]?.let { it != who } ?: false }
 
     /** A module needs the account's page loaded. */
-    fun moduleWantsAwake(id: String) = ai.wantsAwake(id) || repeat.wantsAwake(id)
+    fun moduleWantsAwake(id: String) = ai.wantsAwake(id) || repeat.wantsAwake(id) || broadcast.wantsAwake(id)
 
     /** The strip's «Модули» mark: "on" when one works, "paused" when the AI is paused and nothing else works. */
     fun modulesMark(): String {
         val a = ai.mark()
         val (rpOn, _) = repeat.summary()
         return when {
-            a == "on" || rpOn -> "on"
+            a == "on" || rpOn || broadcast.live -> "on"
             a == "paused" -> "paused"
             else -> "off"
         }

@@ -238,6 +238,7 @@ class MainActivity : Activity(), AccountBar.Listener {
             .item("inbox", "Входящие · все аккаунты") { openSettings("in") }
             .item("bot", "ИИ-ответы · $ai") { openSettings("ai") }
             .item("repeat", "Авто-повтор · $rp") { openSettings("rp") }
+            .item("send", "Рассылка по базе · ${if (hub.broadcast.live) "идёт" else "не идёт"}") { openSettings("bc") }
             .show()
     }
 
@@ -358,7 +359,10 @@ class MainActivity : Activity(), AccountBar.Listener {
         // the system picker: the app gets read access to the chosen files only, never to storage
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
         val types = params.acceptTypes.flatMap { it.split(',') }.map { it.trim().lowercase() }
-            .filter { Regex("^[a-z0-9.+-]+/[a-z0-9.+*-]+$").matches(it) }.distinct()
+            .filter { Regex("^[a-z0-9.+-]+/[a-z0-9.+*-]+$").matches(it) }
+            // a CSV from a table comes under several names on Android
+            .flatMap { if (it == "text/csv") listOf(it, "text/comma-separated-values", "application/vnd.ms-excel") else listOf(it) }
+            .distinct()
         when (types.size) {
             0 -> i.type = "*/*"
             1 -> i.type = types[0]
@@ -504,7 +508,7 @@ class MainActivity : Activity(), AccountBar.Listener {
     companion object {
         const val EXTRA_ACCOUNT = "app.hivo.wa.ACCOUNT"
         /** The panel sections that are module pages, not the settings. */
-        val MODULES = setOf("ai", "rp", "in")
+        val MODULES = setOf("ai", "rp", "in", "bc")
         private const val REQ_FILES = 1
         private const val REQ_INSTALLS = 2
     }
