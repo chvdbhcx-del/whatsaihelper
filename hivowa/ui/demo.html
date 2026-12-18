@@ -4,47 +4,81 @@
 <meta charset="utf-8">
 <title>Демо</title>
 <style>
-  /* WhatsApp Web palette (light / dark) */
-  :root { --bg:#fff; --side:#fff; --hdr:#f0f2f5; --fg:#111b21; --mut:#667781; --line:#e9edef; --sel:#f0f2f5; --me:#d9fdd3; --chatbg:#efeae2; --acc:#25d366; --accfg:#fff; --green:#008069; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#111b21; --side:#111b21; --hdr:#202c33; --fg:#e9edef; --mut:#8696a0; --line:#222d34; --sel:#2a3942; --me:#005c4b; --chatbg:#0b141a; --acc:#00a884; --accfg:#111b21; --green:#00a884; } }
+  /* A stand-in for web.whatsapp.com in the previews (the real page cannot load here): its layout,
+     sizes and colours, so the renders show the app as it will look. Icons and wallpaper are drawn here. */
+  :root { --bg:#fff; --side:#fff; --nav:#f0f2f5; --hdr:#f0f2f5; --fg:#111b21; --mut:#667781; --line:#e9edef; --sel:#f0f2f5; --hov:#f5f6f6; --me:#d9fdd3; --chatbg:#efeae2; --acc:#25d366; --accfg:#fff; --green:#008069; --ico:#54656f; --tick:#53bdeb; --in:#fff; --chip:#f0f2f5; --chipOn:#d9fdd3; --chipOnFg:#008069; --pill:#fff; --e2e:#ffeecd; --e2eFg:#54656f; --doodle:rgba(84,101,111,.07); }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111b21; --side:#111b21; --nav:#202c33; --hdr:#202c33; --fg:#e9edef; --mut:#8696a0; --line:#222d34; --sel:#2a3942; --hov:#202c33; --me:#005c4b; --chatbg:#0b141a; --acc:#00a884; --accfg:#111b21; --green:#00a884; --ico:#aebac1; --in:#202c33; --chip:#202c33; --chipOn:#0a332c; --chipOnFg:#00a884; --pill:#182229; --e2e:#182229; --e2eFg:#ffd279; --doodle:rgba(233,237,239,.045); } }
   * { box-sizing: border-box; }
-  body { margin:0; height:100vh; display:flex; font:14px/1.35 "Segoe UI", Roboto, system-ui, sans-serif; background:var(--bg); color:var(--fg); }
-  aside { width:330px; flex:none; background:var(--side); border-right:1px solid var(--line); display:flex; flex-direction:column; }
-  .search { margin:8px 12px 10px; padding:9px 14px; border-radius:8px; background:var(--sel); color:var(--mut); }
-  .side-h { height:59px; display:flex; align-items:center; padding:0 16px; font-size:22px; font-weight:700; color:var(--fg); }
+  body { margin:0; height:100vh; display:flex; font:14.2px/1.38 "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; background:var(--bg); color:var(--fg); overflow:hidden; }
+  svg.i { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  /* left navigation of WhatsApp Web */
+  nav.wa { width:64px; flex:none; background:var(--nav); border-right:1px solid var(--line); display:flex; flex-direction:column; align-items:center; padding:10px 0 12px; gap:6px; color:var(--ico); }
+  nav.wa .n { width:40px; height:40px; border-radius:50%; display:grid; place-items:center; position:relative; }
+  nav.wa .n.on { background:color-mix(in srgb, var(--ico) 16%, transparent); color:var(--fg); }
+  nav.wa .n .d { position:absolute; top:4px; right:3px; min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:var(--acc); color:var(--accfg); font-size:11px; font-weight:600; line-height:18px; text-align:center; }
+  nav.wa .sp { flex:1; }
+  nav.wa .me { width:32px; height:32px; border-radius:50%; background:#dfe5e7 center/100% no-repeat; }
+  /* chat list */
+  aside { width:clamp(340px, 33%, 430px); flex:none; background:var(--side); border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  .side-h { height:64px; flex:none; display:flex; align-items:center; padding:0 16px 0 20px; font-size:22px; font-weight:700; }
   @media (prefers-color-scheme: light) { .side-h { color:var(--green); } }
-  .chat { display:flex; gap:12px; padding:10px 14px; margin:0 8px; border-radius:10px; cursor:default; }
+  .side-h span { flex:1; }
+  .side-h .ib { width:40px; height:40px; display:grid; place-items:center; color:var(--ico); border-radius:50%; }
+  .search { margin:0 12px 8px; height:40px; display:flex; align-items:center; gap:14px; padding:0 14px; border-radius:20px; background:var(--sel); color:var(--mut); font-size:15px; }
+  .search svg.i { width:20px; height:20px; }
+  .chips { display:flex; gap:6px; padding:4px 14px 10px; }
+  .chips span { height:32px; padding:0 12px; border-radius:16px; background:var(--chip); color:var(--mut); font-size:14px; line-height:32px; white-space:nowrap; }
+  .chips span.on { background:var(--chipOn); color:var(--chipOnFg); font-weight:500; }
+  #list { flex:1; overflow:hidden; padding:0 8px; }
+  .chat { display:flex; align-items:center; gap:13px; height:72px; padding:0 12px; border-radius:10px; cursor:default; }
   .chat.on { background:var(--sel); }
-  .av { flex:none; width:49px; height:49px; border-radius:50%; display:grid; place-items:center; color:#fff; font-weight:600; }
-  .mid { flex:1; min-width:0; }
-  .row { display:flex; justify-content:space-between; gap:8px; }
-  .nm { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chat:hover:not(.on) { background:var(--hov); }
+  .av { flex:none; width:49px; height:49px; border-radius:50%; display:grid; place-items:center; color:#fff; font-weight:600; background:#dfe5e7 center/100% no-repeat; }
+  @media (prefers-color-scheme: dark) { .av, nav.wa .me { background-color:#6a7175; } }
+  .mid { flex:1; min-width:0; align-self:stretch; display:flex; flex-direction:column; justify-content:center; gap:2px; border-bottom:1px solid var(--line); }
+  .chat.on .mid, .chat:hover .mid { border-color:transparent; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .nm { font-size:17px; font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tm { color:var(--mut); font-size:12px; flex:none; }
-  .msg { color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tm.un { color:var(--acc); }
+  @media (prefers-color-scheme: light) { .tm.un { color:#1fa855; } }
+  .msg { color:var(--mut); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .msg .tk { color:var(--tick); margin-right:3px; letter-spacing:-3px; }
   .cnt { flex:none; min-width:20px; padding:0 6px; height:20px; border-radius:10px; background:var(--acc); color:var(--accfg); font-weight:600; font-size:12px; line-height:20px; text-align:center; }
-  main { flex:1; display:flex; flex-direction:column; background:var(--chatbg); }
-  header { height:59px; flex:none; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--hdr); border-left:1px solid var(--line); }
+  /* the open chat */
+  main { flex:1; min-width:0; display:flex; flex-direction:column; background:var(--chatbg); position:relative; }
+  main::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:1;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' fill='none' stroke='%2354656f' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='24' cy='26' r='9'/%3E%3Cpath d='M20 25h0M28 25h0M20 30q4 3 8 0'/%3E%3Cpath d='M70 14l6 12 13 2-9 9 2 13-12-6-12 6 2-13-9-9 13-2z'/%3E%3Crect x='122' y='18' width='26' height='18' rx='4'/%3E%3Cpath d='M126 36l-3 7 9-7'/%3E%3Cpath d='M30 86c-8-10-22-2-12 10l12 10 12-10c10-12-4-20-12-10z'/%3E%3Cpath d='M86 78h22v26H86zM92 78v-5h10v5'/%3E%3Ccircle cx='150' cy='92' r='12'/%3E%3Cpath d='M150 84v8l5 4'/%3E%3Cpath d='M18 150l16-16 8 8-16 16h-8z'/%3E%3Cpath d='M70 140q12-14 24 0t24 0'/%3E%3Cpath d='M138 138h22v20h-22zM138 145h22'/%3E%3C/svg%3E");
+    background-size:180px; filter:none; opacity:.045; }
+  @media (prefers-color-scheme: dark) { main::before { opacity:.035; filter:invert(1); } }
+  main > * { position:relative; }
+  header { height:64px; flex:none; display:flex; align-items:center; gap:13px; padding:0 16px; background:var(--hdr); color:var(--fg); }
   header .av { width:40px; height:40px; }
-  header small { display:block; color:var(--mut); font-size:12px; }
-  .msgs { flex:1; padding:20px 7%; display:flex; flex-direction:column; justify-content:flex-end; gap:4px; }
-  .b { max-width:62%; padding:6px 9px 6px; border-radius:7.5px; background:var(--side); box-shadow:0 1px .5px rgba(11,20,26,.13); }
-  @media (prefers-color-scheme: dark) { .b { background:#202c33; } }
-  .b.me { align-self:flex-end; background:var(--me); }
-  .b i { display:block; text-align:right; font-style:normal; font-size:11px; color:var(--mut); }
-  footer { flex:none; padding:10px 16px; background:var(--hdr); color:var(--mut); }
-  /* interactive demo: the same class names as web.whatsapp.com, so motion.js animates it like WhatsApp */
-  .msgs { overflow:hidden; }
-  .messageWrapper { display:flex; }
+  header > div:nth-child(2) { flex:1; min-width:0; }
+  header b { display:block; font-weight:400; font-size:16px; }
+  header small { display:block; color:var(--mut); font-size:13px; }
+  header .ib { width:40px; height:40px; display:grid; place-items:center; color:var(--ico); }
+  .msgs { flex:1; padding:12px 6% 8px; display:flex; flex-direction:column; justify-content:flex-end; gap:2px; overflow:hidden; }
+  .sys { align-self:center; margin:8px 0; padding:5px 12px; border-radius:7.5px; background:var(--pill); color:var(--mut); font-size:12.5px; box-shadow:0 1px .5px rgba(11,20,26,.13); text-transform:uppercase; }
+  .sys.e2e { max-width:520px; text-transform:none; text-align:center; background:var(--e2e); color:var(--e2eFg); line-height:1.4; }
+  .messageWrapper { display:flex; margin-top:2px; }
+  .messageWrapper.first { margin-top:10px; }
   .messageWrapper--out { justify-content:flex-end; }
+  .b { position:relative; max-width:65%; padding:6px 7px 8px 9px; border-radius:7.5px; background:var(--in); box-shadow:0 1px .5px rgba(11,20,26,.13); font-size:14.2px; white-space:pre-wrap; }
+  .b.me { background:var(--me); }
+  .first .b { border-top-left-radius:0; }
+  .first .b.me { border-top-left-radius:7.5px; border-top-right-radius:0; }
+  .first .b::before { content:''; position:absolute; top:0; left:-8px; width:8px; height:13px; background:var(--in); clip-path:polygon(0 0, 100% 0, 100% 100%); }
+  .first .b.me::before { left:auto; right:-8px; background:var(--me); clip-path:polygon(0 0, 100% 0, 0 100%); }
+  .b i { float:right; position:relative; top:7px; margin:0 0 0 10px; font-style:normal; font-size:11px; color:var(--mut); white-space:nowrap; }
+  .b.me i::after { content:'✓✓'; color:var(--tick); margin-left:3px; letter-spacing:-3px; font-size:12px; }
   .messageWrapper .b { cursor:default; }
   .sticker { font-size:64px; line-height:1; padding:4px; }
-  .chat:hover:not(.on) { background:color-mix(in srgb, var(--sel) 60%, transparent); }
-  footer { display:flex; align-items:center; gap:8px; padding:5px 16px; }
-  footer #input { background:var(--bg); border-radius:8px; padding:9px 12px !important; }
+  footer { flex:none; display:flex; align-items:center; gap:6px; min-height:62px; padding:8px 16px; background:var(--hdr); color:var(--ico); }
+  footer #input { flex:1; min-height:42px; border:0; outline:0; border-radius:8px; background:var(--side); color:var(--fg); font:15px/1.4 inherit; font-family:inherit; padding:10px 12px !important; white-space:pre-wrap; }
   @media (prefers-color-scheme: dark) { footer #input { background:#2a3942; } }
-  footer #input { flex:1; border:0; outline:0; background:none; color:var(--fg); font:inherit; padding:6px 0; white-space:pre-wrap; }
   footer #input:empty::before { content:attr(aria-label); color:var(--mut); }
-  footer button { border:0; background:none; font-size:20px; width:34px; height:34px; border-radius:50%; cursor:pointer; color:var(--mut); }
+  footer button { border:0; background:none; display:grid; place-items:center; width:40px; height:40px; border-radius:50%; cursor:pointer; color:var(--ico); padding:0; }
   footer button:hover { background:var(--sel); }
   .actionsMenu { position:fixed; z-index:10; min-width:190px; padding:6px; border-radius:14px; background:var(--side); box-shadow:0 8px 30px rgba(0,0,0,.22); }
   .actionsMenuItem { display:block; width:100%; text-align:left; border:0; background:none; color:var(--fg); font:inherit; padding:8px 12px; border-radius:9px; cursor:pointer; }
@@ -71,15 +105,27 @@
   .hv-rp button:hover { background:var(--sel); }
   .hv-rp button.q { color:var(--mut); }
   .b .rp-tag { display:inline-block; float:none; font-size:11px; color:var(--mut); margin-right:4px; }
-  .demo { position:fixed; left:12px; bottom:12px; right:auto; top:auto; padding:3px 9px; border-radius:8px; background:rgba(0,0,0,.55); color:#fff; font-size:11px; }
+  .demo { display:none; position:fixed; left:12px; bottom:12px; right:auto; top:auto; padding:3px 9px; border-radius:8px; background:rgba(0,0,0,.55); color:#fff; font-size:11px; }
 </style>
 </head>
 <body>
-<aside><div class="side-h">Чаты</div><div class="search">Поиск или новый чат</div><div id="list"></div></aside>
+<nav class="wa" aria-hidden="true">
+  <div class="n on"><svg class="i" viewBox="0 0 24 24"><path d="M4 18.5V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H8l-4 3.5z"/><path d="M8.5 9h7M8.5 12.5h4.5"/></svg><span class="d" id="navUnread"></span></div>
+  <div class="n"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" stroke-dasharray="4 2.6"/><circle cx="12" cy="12" r="4.5"/></svg></div>
+  <div class="n"><svg class="i" viewBox="0 0 24 24"><path d="M4 10v4h3l6 4V6l-6 4z"/><path d="M17 9.5a4 4 0 0 1 0 5M19.5 7a7.5 7.5 0 0 1 0 10"/></svg></div>
+  <div class="n"><svg class="i" viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><circle cx="16.5" cy="9" r="3"/><path d="M2.5 19c.7-3 3-4.5 5.5-4.5s4.8 1.5 5.5 4.5M12.5 15.2c1-.5 2.4-.7 4-.7 2.5 0 4.8 1.5 5.5 4.5"/></svg></div>
+  <div class="sp"></div>
+  <div class="n"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div>
+  <div class="me av-ph"></div>
+</nav>
+<aside><div class="side-h"><span>WhatsApp</span><div class="ib"><svg class="i" viewBox="0 0 24 24"><path d="M4 18.5V7a3 3 0 0 1 3-3h6M20 11v3a3 3 0 0 1-3 3H8l-4 3.5"/><path d="M18 3v6M15 6h6"/></svg></div><div class="ib"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r=".9" fill="currentColor"/><circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="12" cy="18.5" r=".9" fill="currentColor"/></svg></div></div>
+<div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>Поиск или новый чат</div>
+<div class="chips"><span class="on">Все</span><span>Непрочитанное</span><span>Избранное</span><span>Группы</span></div>
+<div id="list"></div></aside>
 <main id="main">
   <header id="head"></header>
   <div class="msgs" id="msgs"></div>
-  <footer><div id="input" contenteditable="true" role="textbox" aria-label="Сообщение"></div><button id="emoji" title="Эмодзи и стикеры" aria-label="Эмодзи и стикеры">🙂</button><button id="send" title="Отправить" aria-label="Отправить">➤</button></footer>
+  <footer><button aria-label="Прикрепить" title="Прикрепить"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="emoji" title="Эмодзи и стикеры" aria-label="Эмодзи и стикеры"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 14q3.5 3.5 7 0"/><path d="M9.2 9.8h0M14.8 9.8h0" stroke-width="2.4"/></svg></button><div id="input" contenteditable="true" role="textbox" aria-label="Введите сообщение"></div><button id="send" title="Голосовое сообщение" aria-label="Отправить"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button></footer>
 </main>
 <div class="demo">демо-данные</div>
 <script>window.__hvMotionDemo = true;</script>

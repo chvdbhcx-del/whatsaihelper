@@ -41,6 +41,13 @@
       <button class="row ai-go ripple" id="aiGo"><span class="ai-go-ic" data-icon="bot"></span><span><b>ИИ-автоответчик</b><small id="aiGoNote">Выключен</small></span><span class="ai-go-open">Открыть</span></button>
     </section>
 
+    <section class="card" style="--i:1" id="sort">
+      <h2 data-icon="sort">Сортировка чатов</h2>
+      <p class="hint">Hivo WA показывает список чатов WhatsApp в вашем порядке: правила работают сверху вниз, а внутри одинаковых чатов порядок по времени последнего сообщения. Статусы и метки ставятся в полосе под заголовком чата. В самом списке есть кнопка «Как в WhatsApp», а при поиске всегда показывается обычный список WhatsApp.</p>
+      <label class="row sw"><span><b>Сортировать список чатов</b><small id="sortNote">Включено.</small></span><input type="checkbox" id="sortOn"><i></i></label>
+      <div id="sortRules" role="list" aria-label="Правила сортировки"></div>
+    </section>
+
     <section class="card" style="--i:1" id="tpl">
       <h2 data-icon="doc">Шаблоны ответов</h2>
       <p class="hint">Готовые ответы для всех аккаунтов. В чате WhatsApp наберите <b>/</b> в начале поля ввода, выберите шаблон стрелками или мышью и нажмите Enter. <b>{имя}</b> заменится именем собеседника, <b>{дата}</b> и <b>{время}</b> — сегодняшней датой и временем.</p>
@@ -379,6 +386,7 @@
   <script src="repeat.js"></script>
   <script src="inbox.js"></script>
   <script src="templates.js"></script>
+  <script src="sort.js"></script>
   <script src="night.js"></script>
 </body>
 </html>

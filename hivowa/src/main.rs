@@ -185,6 +185,77 @@ struct Store {
     /// Шаблоны ответов: «/» in the message field of any account.
     #[serde(default)]
     templates: Vec<Template>,
+    /// Сортировка чатов: our order of WhatsApp's chat list (labels.js draws it).
+    #[serde(default)]
+    sort: SortConfig,
+}
+
+/// The chat list's order: rules applied top to bottom, then the time of the last message.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+struct SortConfig {
+    #[serde(default = "yes")]
+    enabled: bool,
+    #[serde(default = "SortConfig::default_rules")]
+    rules: Vec<SortRule>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+struct SortRule {
+    id: String,
+    #[serde(default)]
+    on: bool,
+}
+
+/// pinned: WhatsApp's pinned chats first; unread: chats with unread messages; status: Новый → В
+/// работе → Ждёт клиента → none; labels: chats with a label; done: «Готово» to the end.
+const SORT_RULES: &[(&str, bool)] = &[
+    ("pinned", true),
+    ("unread", true),
+    ("status", true),
+    ("labels", false),
+    ("done", true),
+];
+
+fn yes() -> bool {
+    true
+}
+
+impl SortConfig {
+    fn default_rules() -> Vec<SortRule> {
+        SORT_RULES
+            .iter()
+            .map(|(id, on)| SortRule {
+                id: id.to_string(),
+                on: *on,
+            })
+            .collect()
+    }
+
+    /// Known rules only, each once, in the user's order; a rule they never saw is added at its
+    /// default place at the end.
+    fn normalized(mut self) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        self.rules
+            .retain(|r| SORT_RULES.iter().any(|(id, _)| *id == r.id) && seen.insert(r.id.clone()));
+        for (id, on) in SORT_RULES {
+            if !seen.contains(*id) {
+                self.rules.push(SortRule {
+                    id: id.to_string(),
+                    on: *on,
+                });
+            }
+        }
+        self
+    }
+}
+
+impl Default for SortConfig {
+    fn default() -> Self {
+        SortConfig {
+            enabled: true,
+            rules: Self::default_rules(),
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -193,6 +264,62 @@ struct Template {
     title: String,
     #[serde(default)]
     text: String,
+}
+
+fn labels_script<R: Runtime>(app: &AppHandle<R>) -> String {
+    let sort = app
+        .state::<State>()
+        .store
+        .lock()
+        .unwrap()
+        .sort
+        .clone()
+        .normalized();
+    LABELS_SCRIPT.replace(
+        "__SORT__",
+        &serde_json::to_string(&sort).unwrap_or_else(|_| "null".into()),
+    )
+}
+
+#[tauri::command(async)]
+fn sort_get<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<SortConfig, String> {
+    from_ui(&webview)?;
+    Ok(app
+        .state::<State>()
+        .store
+        .lock()
+        .unwrap()
+        .sort
+        .clone()
+        .normalized())
+}
+
+/// Saves the chat order and hands it to every loaded account page at once.
+#[tauri::command(async)]
+fn sort_set<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    config: SortConfig,
+) -> Result<SortConfig, String> {
+    from_ui(&webview)?;
+    let config = config.normalized();
+    let ids: Vec<String> = {
+        let state = app.state::<State>();
+        let mut store = state.store.lock().unwrap();
+        store.sort = config.clone();
+        save_store(&app, &store);
+        store.accounts.iter().map(|a| a.id.clone()).collect()
+    };
+    let js = format!(
+        "window.__hvSortSet && window.__hvSortSet({});",
+        serde_json::to_string(&config).unwrap_or_else(|_| "null".into())
+    );
+    for id in ids {
+        if let Some(w) = app.get_webview(&label_of(&id)) {
+            let _ = w.eval(&js);
+        }
+    }
+    Ok(config)
 }
 
 fn templates_script<R: Runtime>(app: &AppHandle<R>) -> String {
@@ -1168,7 +1295,7 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
         .initialization_script_for_all_frames(guard::init_script(settings.files, &media))
         // «/» templates in the message field (src/templates.js); top frame only.
         .initialization_script(templates_script(app))
-        .initialization_script(LABELS_SCRIPT)
+        .initialization_script(labels_script(app))
         .initialization_script_for_all_frames(if proxied { NO_WEBTRANSPORT } else { "" })
         .on_permission_request(|webview, kind| permission(&webview, kind))
         .on_download(|webview, event| match event {
@@ -3180,6 +3307,8 @@ pub fn main() {
             ai_open,
             repeat_open,
             inbox_open,
+            sort_get,
+            sort_set,
             inbox_get,
             inbox_go,
             rp_get,
@@ -3226,6 +3355,35 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sort_config_keeps_known_rules_in_the_users_order() {
+        let c = super::SortConfig {
+            enabled: false,
+            rules: vec![
+                super::SortRule {
+                    id: "done".into(),
+                    on: false,
+                },
+                super::SortRule {
+                    id: "hack".into(),
+                    on: true,
+                },
+                super::SortRule {
+                    id: "done".into(),
+                    on: true,
+                },
+                super::SortRule {
+                    id: "unread".into(),
+                    on: false,
+                },
+            ],
+        }
+        .normalized();
+        let ids: Vec<_> = c.rules.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["done", "unread", "pinned", "status", "labels"]);
+        assert!(!c.rules[0].on && !c.enabled);
+    }
+
     use super::*;
 
     fn acc(id: &str, keep: bool) -> Account {
@@ -3351,6 +3509,7 @@ mod tests {
             media_v: 1,
             net: None,
             templates: vec![],
+            sort: SortConfig::default(),
         };
         let mut l = HashMap::new();
         l.insert("a".to_string(), live(false, 5000, now));

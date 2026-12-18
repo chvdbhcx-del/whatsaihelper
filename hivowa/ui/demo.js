@@ -20,31 +20,55 @@ if (RP) SETS.unshift({ chats: [
 let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
 const set = RP ? SETS[0] : SETS[h % SETS.length];
 const ini = (n) => n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+// WhatsApp's look for a chat without a photo: a grey circle with a person (a group: two people)
+const PERSON = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 212 212'%3E%3Cpath fill='%23fff' d='M106 45c22 0 38 17 38 38s-16 38-38 38-38-17-38-38 16-38 38-38zm0 90c38 0 66 17 76 43a106 106 0 0 1-152 0c10-26 38-43 76-43z'/%3E%3C/svg%3E\")";
+const GROUP = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 212 212'%3E%3Cg fill='%23fff'%3E%3Ccircle cx='80' cy='82' r='28'/%3E%3Ccircle cx='140' cy='90' r='22'/%3E%3Cpath d='M28 160c6-26 26-40 52-40s46 14 52 40a106 106 0 0 1-104 0zM128 124c24-2 44 10 52 34a106 106 0 0 1-30 18c-2-22-10-38-22-52z'/%3E%3C/g%3E%3C/svg%3E\")";
+const avatar = (el, sub) => { el.textContent = ''; el.style.backgroundImage = /участник/.test(sub || '') ? GROUP : PERSON; };
+document.querySelectorAll('.av-ph').forEach((e) => avatar(e));
 const list = document.getElementById('list');
 const TIMES = RP ? ['вчера', '15:20', '15:02', '14:47', '13:10'] : ['10:07','09:51','вчера','вчера','пн','вс'];
-set.chats.forEach(([n, m, c, col], i) => {
+set.chats.forEach(([n, m, c, col, , sub], i) => {
   const el = document.createElement('div');
   el.className = 'chat' + (i === 0 ? ' on' : '');
-  el.innerHTML = `<div class="av">${ini(n)}</div><div class="mid"><div class="row"><span class="nm"></span><span class="tm">${TIMES[i] || 'вс'}</span></div><div class="row"><span class="msg"></span>${c ? `<span class="cnt">${c}</span>` : ''}</div></div>`;
-  el.querySelector('.av').style.background = col;
-  el.querySelector('.nm').textContent = n; el.querySelector('.msg').textContent = m;
+  el.innerHTML = `<div class="av"></div><div class="mid"><div class="row"><span class="nm"></span><span class="tm${c ? ' un' : ''}">${TIMES[i] || 'вс'}</span></div><div class="row"><span class="msg"></span>${c ? `<span class="cnt">${c}</span>` : ''}</div></div>`;
+  avatar(el.querySelector('.av'), sub);
+  el.dataset.sub = sub || '';
+  el.querySelector('.nm').textContent = n;
+  const mine = m.startsWith('✓✓ ');
+  el.querySelector('.msg').textContent = mine ? m.slice(3) : m;
+  if (mine) el.querySelector('.msg').insertAdjacentHTML('afterbegin', '<span class="tk">✓✓</span>');
   list.append(el);
 });
+const navUnread = set.chats.filter((c) => c[2]).length;
+document.getElementById('navUnread').textContent = navUnread || '';
+document.getElementById('navUnread').hidden = !navUnread;
 const [n0, , , c0, , sub0] = set.chats[0];
-document.getElementById('head').innerHTML = `<div class="av">${ini(n0)}</div><div><b></b><small>${sub0 || 'в сети'}</small></div>`;
+document.getElementById('head').innerHTML = `<div class="av"></div><div><b></b><small>${sub0 || 'в сети'}</small></div><div class="ib"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3"/></svg></div><div class="ib"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></div><div class="ib"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r=".9" fill="currentColor"/><circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="12" cy="18.5" r=".9" fill="currentColor"/></svg></div>`;
 document.querySelector('#head b').textContent = n0;
-document.querySelector('#head .av').style.background = c0;
+avatar(document.querySelector('#head .av'), sub0);
 const msgs = document.getElementById('msgs');
 // Messages use web.whatsapp.com's class names (messageWrapper, sticker, actionsMenu, modal…), so the
 // motion layer (motion.js) animates this page exactly as it animates WhatsApp.
 function message(t, me, tm, sticker = false) {
   const w = document.createElement('div'); w.className = 'messageWrapper' + (me ? ' messageWrapper--out' : '');
+  const prev = msgs.lastElementChild;
+  if (!prev || !prev.classList.contains('messageWrapper') || prev.classList.contains('messageWrapper--out') !== !!me) w.classList.add('first');
   const b = document.createElement('div'); b.className = 'b' + (me ? ' me' : '');
   if (sticker) { b.className = 'sticker'; b.textContent = t; } else { b.textContent = t; const i = document.createElement('i'); i.textContent = tm; b.append(i); }
   w.append(b); msgs.append(w);
   return w;
 }
-const showChat = (i = 0) => { msgs.textContent = ''; for (const [t, me, tm] of set.chats[i][4] || set.talk) message(t, me, tm); };
+const pill = (t, cls = '') => { const d = document.createElement('div'); d.className = 'sys ' + cls; d.textContent = t; msgs.append(d); };
+const showChat = (i = 0) => {
+  msgs.textContent = '';
+  pill('Сообщения и звонки защищены сквозным шифрованием. Никто, даже WhatsApp, не может их прочитать или прослушать.', 'e2e');
+  let day = '';
+  for (const [t, me, tm] of set.chats[i][4] || set.talk) {
+    const d = /вчера/.test(tm) ? 'Вчера' : 'Сегодня';
+    if (d !== day) { pill(d); day = d; }
+    message(t, me, /вчера/.test(tm) ? '18:20' : tm);
+  }
+};
 showChat();
 const clock = () => new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const input = document.getElementById('input');
@@ -98,7 +122,7 @@ list.addEventListener('click', (e) => {
   const [n, , , col, , sub] = set.chats[i];
   c.querySelector('.cnt')?.remove();
   document.querySelector('#head small').textContent = sub || 'в сети';
-  document.querySelector('#head b').textContent = n; document.querySelector('#head .av').textContent = ini(n); document.querySelector('#head .av').style.background = col;
+  document.querySelector('#head b').textContent = n; avatar(document.querySelector('#head .av'), sub);
   history.pushState(null, '', '?chat=' + i + location.hash);
   showChat(i);
 });
