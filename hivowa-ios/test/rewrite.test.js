@@ -53,3 +53,7 @@ test("заголовки запроса: Origin WhatsApp, Safari на Mac, бе�
   assert.equal(out.get("cf-connecting-ip"), null);
   assert.equal(requestHeaders(h, "https://mmg.whatsapp.net/x").get("cookie"), null);
 });
+
+test("метка аккаунта у воркеров не уходит в WhatsApp", () => {
+  assert.equal(upstreamUrl(new URL(`${O}/worker.js?v=2&hvacc=a1`)), "https://web.whatsapp.com/worker.js?v=2");
+});

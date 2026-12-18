@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html><head><meta charset="utf-8"><script src="/_hv/a/boot.js"></script><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:#eae6df;height:100vh;overflow:hidden}
 body.dark{background:#0b141a;color:#e9edef}
@@ -37,7 +37,8 @@ const wid = (u, s='c.us') => ({ user: u, server: s, _serialized: u + '@' + s, is
 let seq = 0;
 const msg = (fromMe, agoSec, body, type='chat') => ({ id: { fromMe, _serialized: 'M' + (++seq) }, t: Math.floor(NOW/1000) - agoSec, type, body });
 const mk = (u, name, color, msgs) => ({ id: wid(u), isGroup: false, formattedTitle: name, color, active: false, _arr: msgs, msgs: { getModelsArray(){ return this.c._arr; }, msgLoadState: { noEarlierMsgs: true } } });
-const chats = [
+const SETS = {};
+SETS.a1 = [
  mk('79120000001','Ирина Соколова','#0aa3b0',[msg(true, 23*H+24*60, 'Здравствуйте, Ирина! Это «Сад и дом». Вы оставляли заявку на доставку саженцев, удобно обсудить сегодня?')]),
  mk('79120000002','Алексей К.','#7a5af8',[msg(false, 600, 'Да, давайте в пятницу после обеда')]),
  mk('79123456780','+7 912 345-67-80','#8a959e',[msg(true, 20*H+48*60, 'Добрый вечер! Пишу по вашей заявке на сайте. Удобно созвониться завтра?')]),
@@ -46,7 +47,13 @@ const chats = [
  mk('79120000006','Пётр Волков','#e08a1e',[msg(true, 26*H, '', 'document')]),
  mk('79120000007','Сергей','#3a8ee6',[msg(true, 40*H, 'Спасибо, получил'), msg(false, 41*H, 'Отправил документы')]),
 ];
-chats[5]._arr[0].caption = '';
+SETS.a2 = [
+ mk('79120000011','Пётр Волков','#7a5af8',[msg(true, 15*H+12*60, '', 'document')]),
+ mk('79120000012','Склад, смена 2','#2f9e6e',[msg(false, 1800, 'Паллеты на утро собраны')]),
+ mk('79120000013','Кафе «Терраса»','#e08a1e',[msg(false, 3*H, 'Можно перенести доставку на среду?')]),
+];
+SETS.a3 = [ mk('79120000021','Мама','#c0399b',[msg(false, 600, 'Позвони, как освободишься')]) ];
+const chats = SETS[window.__hvAccount] || SETS.a1;
 chats.forEach(c => c.msgs.c = c);
 window.__forwards = [];
 window.require = (n) => ({
@@ -68,5 +75,5 @@ function openChat(c){
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { chats.forEach(x => x.active = false); document.querySelector('.maincol').innerHTML = '<div class="intro">WhatsApp Web</div>'; } });
 renderList();
 </script>
-<script src="../public/_hv/a/boot.js"></script><link rel="stylesheet" href="../public/_hv/a/app.css"><script src="../public/_hv/a/app.js"></script>
+<link rel="stylesheet" href="/_hv/a/app.css"><script src="/_hv/a/app.js"></script>
 </body></html>

@@ -93,6 +93,12 @@ export default {
       if (request.headers.get("sec-fetch-mode") === "navigate" || url.pathname === "/") return loginPage();
       return new Response("Нужно войти", { status: 401 });
     }
+    // Оболочка с аккаунтами — на главной; WhatsApp открывается в её фреймах (sec-fetch-dest: iframe).
+    if (request.headers.get("sec-fetch-dest") === "document" && request.method === "GET") {
+      if (url.pathname !== "/") return Response.redirect(`${url.origin}/`, 302);
+      const shell = await env.ASSETS.fetch(new URL("/_hv/a/shell.html", url.origin));
+      return new Response(shell.body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+    }
     return proxy(request, env, url);
   },
 };

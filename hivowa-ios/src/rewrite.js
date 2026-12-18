@@ -13,6 +13,11 @@ export function allowedHost(host) {
 
 /** Куда отправить запрос, пришедший на наш адрес. null — не проксировать. */
 export function upstreamUrl(url) {
+  // метка аккаунта у скриптов воркеров (?hvacc=…) нужна только нам, в WhatsApp её не передаём
+  if (url.searchParams.has("hvacc")) {
+    url = new URL(url);
+    url.searchParams.delete("hvacc");
+  }
   const m = /^\/_hv\/p\/([^/]+)(\/.*)?$/.exec(url.pathname);
   if (m) {
     if (!allowedHost(m[1])) return null;

@@ -1,49 +1,66 @@
-// Hivo WA для iPhone: мобильная раскладка WhatsApp Web и модуль «Авто-повтор».
+// Hivo WA для iPhone: скрипт внутри страницы WhatsApp Web (в каждом фрейме аккаунта).
+//  - мобильная раскладка: одна колонка (список чатов или открытый чат) и кнопка «‹»;
+//  - авто-повтор для этого аккаунта: находит чаты, где ждут повтора, и отправляет повтор, когда срок
+//    подошёл. Настройки, журнал и общий список «Ждут» — в оболочке (shell.js), она же вызывает
+//    «Повторить сейчас» и «Не повторять». Что уже повторено в этом аккаунте, хранится в его
+//    localStorage (у каждого аккаунта своё, см. boot.js).
 //
 // Авто-повтор. Мы первыми написали новому клиенту, а он не ответил. Через заданное время
 // (по умолчанию сутки) то же сообщение уходит в чат ещё раз, один раз. iPhone не даёт сайту
 // работать в фоне, поэтому проверка идёт, пока Hivo WA открыт: просроченные повторы уходят
-// при следующем открытии (если с нашего сообщения прошло не больше срока + 3 суток).
+// при следующем открытии (если со срока прошло не больше 3 суток).
 //
 // Данные WhatsApp берутся из внутренних модулей WhatsApp Web (window.require), как в
 // библиотеке whatsapp-web.js; если WhatsApp переименует модуль, сломается только повтор.
 (function () {
   "use strict";
-  var KEY = "hv.repeat.v1";
-  var DAY = 86400000;
-  var CATCH_UP = 3 * DAY;
+  var KEY = "hv.repeat.v2";
+  var CATCH_UP = 3 * 86400000;
   var REAL = { chat: 1, image: 1, video: 1, ptt: 1, audio: 1, document: 1, sticker: 1, vcard: 1, location: 1, multi_vcard: 1 };
   var LABEL = { image: "📷 Фото", video: "🎥 Видео", ptt: "🎤 Голосовое сообщение", audio: "🎵 Аудио", document: "📄 Документ", sticker: "Стикер", vcard: "👤 Контакт", location: "📍 Геопозиция" };
+  var ACC = window.__hvAccount || "default";
 
-  // ---------- хранилище ----------
-  var DEFAULTS = {
-    settings: { enabled: false, enabledAt: 0, delayHours: 24, mode: "same", customText: "Здравствуйте! Напомню о своём сообщении выше 🙂", nightHold: false, nightFrom: 21, nightTo: 9, dailyLimit: 30 },
-    old: {}, // чаты, которые были до включения или где клиент уже писал: их не трогаем
-    done: {}, // chatId → {ts, result}: повтор в этом чате уже был или отменён
-    mine: {}, // id сообщений, отправленных повтором
-    daily: { date: "", count: 0 },
-    journal: [],
-  };
+  function host() {
+    try {
+      return window.parent !== window && window.parent.__hvHost ? window.parent.__hvHost : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  var FALLBACK = { enabled: false, enabledAt: 0, delayHours: 24, mode: "same", customText: "", nightHold: false, nightFrom: 21, nightTo: 9, dailyLimit: 30 };
+  function settings() {
+    var h = host();
+    return (h && h.settings()) || FALLBACK;
+  }
+  /** С какого момента повтор действует для этого аккаунта (0 — выключен). */
+  function onAt() {
+    var h = host();
+    return h ? h.onAt(ACC) : 0;
+  }
+
+  // ---------- хранилище аккаунта ----------
   function load() {
     try {
       var s = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (s) {
-        for (var k in DEFAULTS) if (!(k in s)) s[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
-        s.settings = Object.assign({}, DEFAULTS.settings, s.settings);
+      if (s && typeof s === "object") {
+        s.old = s.old || {};
+        s.done = s.done || {};
+        s.mine = s.mine || {};
+        s.daily = s.daily || { date: "", count: 0 };
         return s;
       }
     } catch (e) {}
-    return JSON.parse(JSON.stringify(DEFAULTS));
+    return { old: {}, done: {}, mine: {}, daily: { date: "", count: 0 } };
   }
   var st = load();
   function save() {
-    if (st.journal.length > 300) st.journal.length = 300;
-    localStorage.setItem(KEY, JSON.stringify(st));
+    try {
+      localStorage.setItem(KEY, JSON.stringify(st));
+    } catch (e) {}
   }
   function log(entry) {
-    entry.ts = Date.now();
-    st.journal.unshift(entry);
-    save();
+    var h = host();
+    if (h) h.log(ACC, entry);
   }
   function today() {
     var d = new Date();
@@ -98,7 +115,8 @@
     return id._serialized;
   }
   async function resend(chat, m) {
-    if (st.settings.mode === "custom" && st.settings.customText.trim()) return sendText(chat, st.settings.customText.trim());
+    var s = settings();
+    if (s.mode === "custom" && String(s.customText || "").trim()) return sendText(chat, s.customText.trim());
     var before = {};
     realMsgs(chat).forEach(function (x) {
       before[x.id._serialized] = 1;
@@ -112,14 +130,25 @@
   }
 
   // ---------- проверка ----------
-  var waiting = []; // [{chatId, name, preview, sentAt, due}]
+  var waiting = []; // [{chatId, name, preview, sentAt, due, chat, msg}]
   var busy = false;
+  function publicList() {
+    return waiting.map(function (w) {
+      return { chatId: w.chatId, name: w.name, preview: w.preview, sentAt: w.sentAt, due: w.due };
+    });
+  }
+  function report() {
+    var h = host();
+    if (h) h.report(ACC, { waiting: publicList(), checkedAt: Date.now() });
+    renderChatBar(document.getElementById("main"));
+  }
   async function scan(opts) {
     var C = collections();
-    if (!C || busy) return;
+    if (!C || busy) return false;
     busy = true;
     try {
-      var s = st.settings;
+      var s = settings();
+      var start = onAt();
       var now = Date.now();
       var list = [];
       var chats = C.Chat.getModelsArray();
@@ -153,17 +182,20 @@
         }
         var m = ours[0];
         var sentAt = m.t * 1000;
-        if (!s.enabled || sentAt < s.enabledAt) continue;
+        if (!start) continue;
+        if (sentAt < start) {
+          st.old[cid] = 1; // переписка началась до включения повтора
+          continue;
+        }
         if (chat.msgs.msgLoadState && chat.msgs.msgLoadState.noEarlierMsgs === false) continue; // есть непрогруженная история
         if (st.done[cid]) continue;
-        var due = sentAt + s.delayHours * 3600000;
-        list.push({ chatId: cid, name: chatName(chat), preview: msgText(m), sentAt: sentAt, due: due, chat: chat, msg: m });
+        list.push({ chatId: cid, name: chatName(chat), preview: msgText(m), sentAt: sentAt, due: sentAt + s.delayHours * 3600000, chat: chat, msg: m });
       }
       list.sort(function (a, b) {
         return a.due - b.due;
       });
       waiting = list;
-      if (s.enabled && !(opts && opts.dry)) {
+      if (start && !(opts && opts.dry)) {
         for (var j = 0; j < list.length; j++) {
           var w = list[j];
           if (w.due > now) continue;
@@ -177,13 +209,18 @@
           if (st.daily.count >= s.dailyLimit) continue;
           await fire(w, false);
         }
+        waiting = waiting.filter(function (x) {
+          return !st.done[x.chatId];
+        });
       }
       save();
+      return true;
     } catch (e) {
       console.warn("[Hivo WA] repeat scan failed", e);
+      return false;
     } finally {
       busy = false;
-      render();
+      report();
     }
   }
 
@@ -195,13 +232,22 @@
       if (st.daily.date !== today()) st.daily = { date: today(), count: 0 };
       st.daily.count++;
       log({ chatId: w.chatId, name: w.name, result: "sent", preview: w.preview, manual: !!manual });
-      waiting = waiting.filter(function (x) {
-        return x.chatId !== w.chatId;
-      });
     } catch (e) {
       log({ chatId: w.chatId, name: w.name, result: "error", reason: String((e && e.message) || e), preview: w.preview });
     }
+    waiting = waiting.filter(function (x) {
+      return !st.done[x.chatId];
+    });
     save();
+  }
+  async function repeatNow(chatId) {
+    var w = waiting.find(function (x) {
+      return x.chatId === chatId;
+    });
+    if (!w) return false;
+    await fire(w, true);
+    report();
+    return true;
   }
   function cancel(chatId) {
     var w = waiting.find(function (x) {
@@ -212,52 +258,38 @@
     waiting = waiting.filter(function (x) {
       return x.chatId !== chatId;
     });
-    render();
-  }
-  function setEnabled(on) {
-    var s = st.settings;
-    if (on && !s.enabled) {
-      // Всё, что есть сейчас, — старые чаты: повтор только для новых, начатых после включения.
-      s.enabledAt = Date.now();
-      var C = collections();
-      if (C)
-        C.Chat.getModelsArray().forEach(function (c) {
-          if (c.id && c.id._serialized) st.old[c.id._serialized] = 1;
-        });
-    }
-    s.enabled = on;
     save();
+    report();
   }
 
   // ---------- мобильная раскладка ----------
-  var mobile = function () {
-    return window.innerWidth < 760;
-  };
   function markLayout() {
     var side = document.getElementById("side");
     var main = document.getElementById("main");
-    document.body.classList.toggle("hv-mobile", mobile());
+    document.body.classList.toggle("hv-mobile", window.innerWidth < 760);
     document.body.classList.toggle("hv-chat", !!main);
-    if (!side) return;
-    var col = side;
-    while (col.parentElement && col.parentElement.children.length < 2 && col.parentElement !== document.body) col = col.parentElement;
-    var row = col.parentElement;
-    if (!row || row === document.body) return;
-    if (!col.classList.contains("hv-side-col")) {
-      col.classList.add("hv-side-col");
-      row.classList.add("hv-cols");
-      for (var el = row; el && el !== document.documentElement; el = el.parentElement) el.style.minWidth = "0";
-    }
-    // Слева от списка чатов — узкая полоса разделов WhatsApp, справа — открытый чат.
-    var after = false;
-    Array.prototype.forEach.call(row.children, function (c) {
-      if (c === col) {
-        after = true;
-        return;
+    if (side) {
+      var col = side;
+      while (col.parentElement && col.parentElement.children.length < 2 && col.parentElement !== document.body) col = col.parentElement;
+      var row = col.parentElement;
+      if (row && row !== document.body) {
+        if (!col.classList.contains("hv-side-col")) {
+          col.classList.add("hv-side-col");
+          row.classList.add("hv-cols");
+          for (var el = row; el && el !== document.documentElement; el = el.parentElement) el.style.minWidth = "0";
+        }
+        // Слева от списка чатов — узкая полоса разделов WhatsApp, справа — открытый чат.
+        var after = false;
+        Array.prototype.forEach.call(row.children, function (c) {
+          if (c === col) {
+            after = true;
+            return;
+          }
+          c.classList.toggle("hv-rail", !after);
+          c.classList.toggle("hv-main-col", after);
+        });
       }
-      c.classList.toggle("hv-rail", !after);
-      c.classList.toggle("hv-main-col", after);
-    });
+    }
     if (main) addBackButton(main);
     renderChatBar(main);
   }
@@ -288,153 +320,14 @@
     true,
   );
 
-  // ---------- интерфейс ----------
+  // ---------- плашка в открытом чате, который ждёт повтора ----------
   var ICON_REP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>';
-  var tab = "settings";
-  var fab, panel;
-  function esc(t) {
-    return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
-    });
-  }
   function left(ms) {
-    var s = Math.max(0, Math.floor(ms / 1000));
-    if (s < 60) return "меньше минуты";
-    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-    return h ? h + " ч " + m + " мин" : m + " мин";
+    var sec = Math.max(0, Math.floor(ms / 1000));
+    if (sec < 60) return "меньше минуты";
+    var h = Math.floor(sec / 3600), mi = Math.floor((sec % 3600) / 60);
+    return h ? h + " ч " + mi + " мин" : mi + " мин";
   }
-  function when(ts) {
-    var d = new Date(ts), now = new Date();
-    var hm = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-    if (d.toDateString() === now.toDateString()) return "сегодня в " + hm;
-    var y = new Date(now); y.setDate(now.getDate() - 1);
-    if (d.toDateString() === y.toDateString()) return "вчера в " + hm;
-    return d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) + " в " + hm;
-  }
-  function dueText(w) {
-    var ms = w.due - Date.now();
-    return ms > 0 ? "через " + left(ms) : "при открытии";
-  }
-  var RESULT = { sent: ["повтор отправлен", "ok"], replied: ["клиент ответил", "hand"], own: ["вы написали сами", "hand"], cancel: ["отменено вами", "mute"], late: ["не отправлено: прошло больше 3 суток", "bad"], error: ["ошибка", "bad"] };
-
-  function ensureUi() {
-    if (fab) return;
-    fab = document.createElement("button");
-    fab.className = "hv-fab";
-    fab.setAttribute("aria-label", "Авто-повтор");
-    fab.addEventListener("click", function () {
-      open(true);
-    });
-    document.body.appendChild(fab);
-    panel = document.createElement("div");
-    panel.className = "hv-panel";
-    panel.addEventListener("click", onPanelClick);
-    panel.addEventListener("change", onPanelChange);
-    document.body.appendChild(panel);
-  }
-  function open(on) {
-    ensureUi();
-    panel.classList.toggle("open", on);
-    if (on) scan({ dry: true });
-    render();
-  }
-  function render() {
-    if (!fab) return;
-    var n = waiting.length;
-    fab.innerHTML = ICON_REP + (n ? '<span class="hv-badge">' + n + "</span>" : "") + (st.settings.enabled ? '<span class="hv-dot"></span>' : "");
-    fab.classList.toggle("off", !st.settings.enabled);
-    if (!panel.classList.contains("open")) return;
-    var s = st.settings;
-    var head =
-      '<div class="hv-head"><h1>Авто-повтор</h1><button class="hv-x" data-act="close" aria-label="Закрыть">✕</button></div>' +
-      '<div class="hv-seg">' +
-      [["settings", "Настройки"], ["waiting", "Ждут" + (n ? " · " + n : "")], ["journal", "Журнал"]]
-        .map(function (t) {
-          return '<button data-tab="' + t[0] + '" class="' + (tab === t[0] ? "on" : "") + '">' + t[1] + "</button>";
-        })
-        .join("") +
-      "</div>";
-    var body = "";
-    if (tab === "settings") {
-      body =
-        '<div class="hv-card"><label class="hv-row"><div><b>Включить авто-повтор</b><small>' +
-        (s.enabled ? "Повтор через " + (s.delayHours === 24 ? "сутки" : s.delayHours + " ч") + ", если клиент не ответил" : "Выключен") +
-        '</small></div><input type="checkbox" class="hv-sw" data-k="enabled"' + (s.enabled ? " checked" : "") + "></label>" +
-        '<p class="hv-note">Только личные чаты, начатые после включения, где пока одно ваше сообщение и ни одного от клиента. Ответил клиент или вы написали сами — повтор отменяется.</p></div>' +
-        '<div class="hv-sec">Когда и что отправлять</div><div class="hv-card">' +
-        '<label class="hv-row"><div><b>Повторить, если нет ответа</b></div><select data-k="delayHours">' +
-        [[6, "через 6 ч"], [12, "через 12 ч"], [24, "через сутки"], [48, "через 2 суток"], [72, "через 3 суток"]]
-          .map(function (o) {
-            return '<option value="' + o[0] + '"' + (s.delayHours === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
-          })
-          .join("") +
-        "</select></label>" +
-        '<label class="hv-row"><div><b>Что отправить</b></div><select data-k="mode"><option value="same"' + (s.mode === "same" ? " selected" : "") + '>то же сообщение</option><option value="custom"' + (s.mode === "custom" ? " selected" : "") + ">свой текст</option></select></label>" +
-        (s.mode === "custom" ? '<textarea data-k="customText" rows="3">' + esc(s.customText) + "</textarea>" : "") +
-        '<label class="hv-row"><div><b>Не отправлять ночью</b><small>' + s.nightFrom + ":00–" + s.nightTo + ":00 → уйдёт утром</small></div><input type=\"checkbox\" class=\"hv-sw\" data-k=\"nightHold\"" + (s.nightHold ? " checked" : "") + "></label>" +
-        '<label class="hv-row"><div><b>Повторов в сутки</b><small>Отправлено сегодня: ' + (st.daily.date === today() ? st.daily.count : 0) + '</small></div><input type="number" min="1" max="500" data-k="dailyLimit" value="' + s.dailyLimit + '"></label></div>' +
-        '<div class="hv-sec">Как это работает на iPhone</div><div class="hv-card"><p class="hv-note">iPhone не даёт сайтам работать в фоне, поэтому повтор отправляется, пока Hivo WA открыт. Если срок прошёл, пока он был закрыт, повтор уйдёт при следующем открытии, но не позже чем через 3 суток после срока.</p></div>';
-    } else if (tab === "waiting") {
-      body = waiting.length
-        ? '<p class="hv-hint">Клиент пока не ответил на ваше первое сообщение.</p><div class="hv-card">' +
-          waiting
-            .map(function (w) {
-              var soon = w.due - Date.now() < 3600000;
-              return '<div class="hv-item"><div class="hv-top"><b>' + esc(w.name) + '</b><span class="' + (soon ? "soon" : "due") + '">' + dueText(w) + "</span></div>" +
-                '<div class="hv-prev">Вы, ' + when(w.sentAt) + ": " + esc(w.preview) + "</div>" +
-                '<div class="hv-acts"><button data-act="now" data-id="' + esc(w.chatId) + '">Повторить сейчас</button><button class="mute" data-act="cancel" data-id="' + esc(w.chatId) + '">Не повторять</button></div></div>';
-            })
-            .join("") +
-          "</div>"
-        : '<p class="hv-empty">' + (s.enabled ? "Сейчас никто не ждёт повтора." : "Авто-повтор выключен.") + "</p>";
-    } else {
-      body = st.journal.length
-        ? '<div class="hv-card">' +
-          st.journal
-            .slice(0, 100)
-            .map(function (j) {
-              var r = RESULT[j.result] || [j.result, "mute"];
-              return '<div class="hv-item"><div class="hv-top"><b>' + esc(j.name) + '</b><span class="hv-time">' + when(j.ts) + "</span></div>" +
-                '<div class="hv-res ' + r[1] + '">' + r[0] + (j.manual ? " (вручную)" : "") + (j.reason ? ": " + esc(j.reason) : "") + "</div>" +
-                (j.preview ? '<div class="hv-prev">' + esc(j.preview) + "</div>" : "") + "</div>";
-            })
-            .join("") +
-          "</div>"
-        : '<p class="hv-empty">Журнал пуст.</p>';
-    }
-    panel.innerHTML = head + '<div class="hv-body">' + body + "</div>";
-  }
-  function onPanelClick(e) {
-    var t = e.target.closest("[data-tab],[data-act]");
-    if (!t) return;
-    if (t.dataset.tab) {
-      tab = t.dataset.tab;
-      return render();
-    }
-    var act = t.dataset.act;
-    if (act === "close") return open(false);
-    var w = waiting.find(function (x) {
-      return x.chatId === t.dataset.id;
-    });
-    if (act === "cancel") cancel(t.dataset.id);
-    if (act === "now" && w) {
-      t.disabled = true;
-      fire(w, true).then(render);
-    }
-  }
-  function onPanelChange(e) {
-    var k = e.target.dataset.k;
-    if (!k) return;
-    var s = st.settings;
-    if (k === "enabled") setEnabled(e.target.checked);
-    else if (k === "nightHold") s.nightHold = e.target.checked;
-    else if (k === "delayHours" || k === "dailyLimit") s[k] = Math.max(1, Math.min(500, Number(e.target.value) || s[k]));
-    else s[k] = e.target.value;
-    save();
-    scan({ dry: true });
-  }
-
-  // Плашка в открытом чате, который ждёт повтора.
   function renderChatBar(main) {
     var old = document.querySelector(".hv-chatbar");
     var C = collections();
@@ -444,13 +337,14 @@
     var w = active && waiting.find(function (x) {
       return x.chatId === active.id._serialized;
     });
-    if (!main || !w) {
+    var footer = main && main.querySelector("footer");
+    if (!w || !footer) {
       if (old) old.remove();
       return;
     }
-    var footer = main.querySelector("footer");
-    if (!footer) return;
-    var html = '<div class="hv-cb-t">' + ICON_REP + "Авто-повтор " + dueText(w) + '</div><div class="hv-cb-s">Если клиент не ответит, это сообщение уйдёт ещё раз.</div><div class="hv-acts"><button data-act="now">Повторить сейчас</button><button class="mute" data-act="cancel">Не повторять</button></div>';
+    var ms = w.due - Date.now();
+    var html = '<div class="hv-cb-t">' + ICON_REP + "Авто-повтор " + (ms > 0 ? "через " + left(ms) : "при следующей проверке") +
+      '</div><div class="hv-cb-s">Если клиент не ответит, это сообщение уйдёт ещё раз.</div><div class="hv-acts"><button data-act="now">Повторить сейчас</button><button class="mute" data-act="cancel">Не повторять</button></div>';
     var bar = old && old.parentElement === footer.parentElement ? old : null;
     if (!bar) {
       if (old) old.remove();
@@ -459,12 +353,11 @@
       bar.addEventListener("click", function (e) {
         var b = e.target.closest("[data-act]");
         if (!b) return;
-        var cur = waiting.find(function (x) {
-          return x.chatId === bar.dataset.id;
-        });
         if (b.dataset.act === "cancel") cancel(bar.dataset.id);
-        if (b.dataset.act === "now" && cur) fire(cur, true).then(render);
-        setTimeout(markLayout, 50);
+        if (b.dataset.act === "now") {
+          b.disabled = true;
+          repeatNow(bar.dataset.id);
+        }
       });
       footer.parentElement.insertBefore(bar, footer);
     }
@@ -486,8 +379,6 @@
     });
   }
   function start() {
-    ensureUi();
-    render();
     new MutationObserver(queueLayout).observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", queueLayout);
     markLayout();
@@ -506,7 +397,15 @@
       if (document.visibilityState === "visible") setTimeout(scan, 3000);
     });
   }
-  window.__hvRepeat = { scan: scan, state: function () { return st; }, waiting: function () { return waiting; } };
+  window.__hvRepeat = {
+    scan: scan,
+    now: repeatNow,
+    cancel: cancel,
+    ready: function () {
+      return !!collections();
+    },
+    waiting: publicList,
+  };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();
