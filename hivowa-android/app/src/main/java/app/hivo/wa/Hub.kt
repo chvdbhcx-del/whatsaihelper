@@ -92,6 +92,7 @@ class Hub(val app: HivoApp) {
         private set
     var visible = false
         private set
+    @Volatile var touchedAt = 0L
     var panelOpen = false
     /** The open panel is a module page («ai», «rp»), not the settings (""). */
     var panelModule = ""

@@ -100,6 +100,11 @@ class MainActivity : Activity(), AccountBar.Listener {
         super.onDestroy()
     }
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        hub.touchedAt = android.os.SystemClock.elapsedRealtime()
+    }
+
     override fun onStart() {
         super.onStart()
         hub.setVisible(true)

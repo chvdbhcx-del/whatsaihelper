@@ -55,6 +55,34 @@
       <button class="row link ripple" id="tplAdd"><span class="ic" data-icon="plus"></span>Добавить шаблон</button>
     </section>
 
+    <section class="card" style="--i:1" id="night">
+      <h2 data-icon="moon">Автоответ в нерабочее время</h2>
+      <p class="hint">Если клиент пишет в личный чат в нерабочие часы, а Hivo WA у вас не на экране, ему один раз за ночь уходит ваш готовый текст. Без ИИ и без ключа. Группы и каналы не трогает, первым никому не пишет.</p>
+      <label class="row sw"><span><b>Включить автоответ</b><small id="nNote">Выключен.</small></span><input type="checkbox" id="nOn"><i></i></label>
+      <div class="ai-dep" id="nDep">
+        <div class="ai-pad">
+          <div class="n-hours">
+            <label class="ai-field"><span>С</span><input type="text" class="net-field n-time" id="nFrom" inputmode="numeric" maxlength="5" placeholder="19:00" autocomplete="off"></label>
+            <label class="ai-field"><span>До</span><input type="text" class="net-field n-time" id="nTo" inputmode="numeric" maxlength="5" placeholder="09:00" autocomplete="off"></label>
+            <label class="ai-field"><span>Часовой пояс</span><select id="nZone"><option value="kyiv">Киев</option><option value="moscow">Москва</option></select></label>
+          </div>
+          <label class="ai-field"><span>Текст автоответа</span><textarea id="nText" rows="3" maxlength="1000"></textarea></label>
+          <small class="n-help"><b>{до}</b> и <b>{с}</b> заменяются временем из настроек. Пример, как увидит клиент:</small>
+          <div class="n-bubble" id="nPreview" aria-live="polite"></div>
+        </div>
+        <label class="row sel"><span><b>«Менеджер не в сети», если</b><small id="nAwayNote">Hivo WA свёрнут, экран погас или вы не трогаете телефон.</small></span><select id="nAway">
+          <option value="0">всегда в эти часы</option><option value="5">5 мин не в Hivo WA</option><option value="10">10 мин не в Hivo WA</option><option value="15">15 мин не в Hivo WA</option><option value="30">30 мин не в Hivo WA</option><option value="60">1 ч не в Hivo WA</option></select></label>
+        <h3 class="net-sub">Аккаунты</h3>
+        <div id="nAccounts"></div>
+        <p class="hint" id="nAccHint"></p>
+        <div id="nLogBox" hidden>
+          <h3 class="net-sub">Кому ответил</h3>
+          <div id="nLog" role="list" aria-label="Последние автоответы"></div>
+        </div>
+      </div>
+      <p class="hint n-warn"><b>Важно:</b> автоответ работает, только пока Hivo WA запущен на этом телефоне — включите «Работать в фоне» в настройках, иначе Android может его остановить. WhatsApp помечает открытые чаты прочитанными — список «Кому ответил» показывает, кому ответить утром.</p>
+    </section>
+
     <!-- The «ИИ-ответы» module (shared with the desktop: hivowa/ui/autoreply.js + autoreply.css), shown alone
          when opened from its button in the account strip. -->
     <div class="aim" id="aimod">
@@ -263,5 +291,6 @@
   <script src="repeat.js"></script>
   <script src="templates.js"></script>
   <script src="inbox.js"></script>
+  <script src="night.js"></script>
 </body>
 </html>
