@@ -1,3 +1,5 @@
+<p align="right"><b>Русский</b> · <a href="README.en.md">English</a></p>
+
 <p align="center"><img src="docs/screens/icon.png" width="96" alt=""></p>
 
 <h1 align="center">Hivo WA</h1>
@@ -6,7 +8,19 @@
 5, 10, 20 аккаунтов: все входящие одним списком, авто-повтор для молчащих клиентов, ИИ-ответы, рассылки, статусы, метки и шаблоны.</p>
 
 <p align="center">
+<a href="https://github.com/chvdbhcx-del/whatsaihelper/releases/latest"><img src="https://img.shields.io/github/v/release/chvdbhcx-del/whatsaihelper?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=25d366&labelColor=3a3f47" alt="Версия"></a>
+<img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?labelColor=3a3f47" alt="Windows 10 и 11">
+<img src="https://img.shields.io/badge/Android-8%2B-3ddc84?labelColor=3a3f47" alt="Android 8+">
+<img src="https://img.shields.io/badge/iPhone-Safari-999999?labelColor=3a3f47" alt="iPhone, Safari">
+<img src="https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-%D0%BD%D0%B5%20%D1%83%D0%BA%D0%B0%D0%B7%D0%B0%D0%BD%D0%B0-6e7681?labelColor=3a3f47" alt="Лицензия не указана">
+</p>
+
+<p align="center">
 <a href="#скачать"><b>Скачать: Windows, Android, iPhone</b></a>
+</p>
+
+<p align="center">
+<a href="#кому-это-нужно">Кому это нужно</a> · <a href="#что-hivo-wa-добавляет-к-whatsapp">Возможности</a> · <a href="#версии">Версии</a> · <a href="#ограничения">Ограничения</a> · <a href="#лицензия">Лицензия</a>
 </p>
 
 ## Скачать
@@ -21,7 +35,7 @@
 
 - **Windows** — если SmartScreen ругается: «Подробнее» → «Выполнить в любом случае». Ставится в папку пользователя, права администратора не нужны.
 - **Android** — разрешите установку из неизвестных источников. Для нескольких аккаунтов нужен Android System WebView не старше 2024 года (обновляется в Google Play), на старом работает один аккаунт.
-- **iPhone** — Hivo WA для iPhone работает как ваш сайт на Cloudflare, [как его выложить](#iphone). Открыть в Safari → «Поделиться» → «На экран „Домой“».
+- **iPhone** — Hivo WA для iPhone работает как ваш сайт на Cloudflare. Открыть в Safari → «Поделиться» → «На экран „Домой“».
 
 Дальше Windows и Android обновляются сами. Старые сборки: [все релизы](https://github.com/chvdbhcx-del/whatsaihelper/releases).
 
@@ -31,7 +45,7 @@
 
 <p align="center"><img src="docs/screens/grid-phone-main.png" width="100%" alt="Телефон: Android чат и модули, iPhone чаты и авто-повтор"></p>
 
-<sub>Скриншоты в демо-режиме, аккаунты и переписка выдуманные. На месте WhatsApp демо-копия его веб-версии с выдуманными чатами, в приложении там открывается настоящая. ПК: окно 1440×900. Телефон: экран 390×844. Снимают их инструменты превью клиентов, сетки собирает `python3 docs/make-grids.py`.</sub>
+<sub>Скриншоты в демо-режиме, аккаунты и переписка выдуманные. На месте WhatsApp демо-копия его веб-версии с выдуманными чатами, в приложении там открывается настоящая. ПК: окно 1440×900. Телефон: экран 390×844.</sub>
 
 ## Кому это нужно
 
@@ -96,26 +110,24 @@
 
 На iPhone нельзя поставить своё приложение для WhatsApp Web, поэтому Hivo WA для iPhone — ваш сайт на Cloudflare Workers (бесплатного тарифа достаточно), закрытый паролем. Он показывает настоящий web.whatsapp.com, подогнанный под экран телефона, с теми же модулями. Подробнее: [hivowa-ios/README.md](hivowa-ios/README.md).
 
-Как выложить (без компьютера):
-
-1. Cloudflare: My Profile → API Tokens → Create Token → шаблон «Edit Cloudflare Workers». Account ID — на странице Workers & Pages.
-2. GitHub: Settings → Secrets and variables → Actions, секреты `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `HIVOWA_APP_PASSWORD`.
-3. Actions → «Hivo WA iPhone: выложить на Cloudflare» → Run workflow. Адрес будет вида `https://hivowa.<поддомен>.workers.dev`.
-
 <p align="center"><img src="docs/screens/grid-phone-iphone.png" width="100%" alt="iPhone: чат, меню аккаунта, ждут повтора, ИИ-ответы, «Входящие», метки, рассылка, тёмная тема"></p>
 
 ## Ограничения
+
+<details>
+<summary>Что важно знать до начала работы</summary>
 
 - **Все клиенты:** это WhatsApp Web, а не официальный API. Автоматические ответы, повторы и рассылки нарушают правила WhatsApp и могут привести к блокировке номера, особенно рассылки незнакомым. Начинайте с малых лимитов. Если WhatsApp изменит веб-версию, отдельные модули могут перестать работать до исправления.
 - **Windows:** модули работают, пока программа открыта (можно свернуть, есть автозапуск).
 - **Android:** система может выгрузить приложение при нехватке памяти; уведомления берутся из счётчиков, а не из Web Notifications.
 - **iPhone:** сайты не работают в фоне, поэтому повтор, ИИ-ответы и рассылка идут, пока Hivo WA открыт; просроченный повтор уходит при следующем открытии (не позже 3 суток). Одновременно загружено 1–4 аккаунта, весь трафик идёт через Cloudflare (нет прокси на аккаунт), фото в рассылке пока нет. Если iOS очистит данные сайта, войти придётся заново.
 
-## Ключи и выпуск релизов
+</details>
 
-- Каждое изменение Hivo WA в `main` собирается в GitHub Actions (`.github/workflows/hivowa.yml`) и выходит полноценным релизом «Latest» с установщиком Windows и APK; установленные приложения обновляются сами. Сборки других веток выходят тестовыми pre-release, обновлялка их пропускает. Ручной запуск с `stable=true` делает полноценный релиз из любой ветки. Изменения только в `.md` сборку не запускают.
-- Секреты репозитория: `UPDATE_SIGNING_KEY` — ключ minisign для подписи обновлений (открытая часть в `hivowa/src/update.rs`); `HIVOWA_KEYSTORE_B64` и `HIVOWA_KEYSTORE_PASSWORD` — ключ подписи APK. Без них сборка выйдет, но установленные приложения не смогут с неё обновиться. Ключ API сервиса ИИ хранится только на устройстве пользователя.
+## Лицензия
 
-## Старый «ИИ-ассистент для WhatsApp»
+Лицензия пока не указана.
+
+## Архив
 
 Раньше в этом репозитории было отдельное приложение «ИИ-ассистент WhatsApp» (Electron, Baileys, версии до 1.10.1). Его функции — ИИ-ответы, журнал, перехват оператором — теперь в Hivo WA, и код удалён из `main`. Старые релизы `v1.x` остались на странице релизов, код — в истории git (тег `v1.10.1`). Установленные копии старого приложения больше не обновляются.
