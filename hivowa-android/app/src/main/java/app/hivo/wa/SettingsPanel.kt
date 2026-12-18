@@ -106,6 +106,7 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
             }
             "ai_open" -> activity.openSettings("ai")
             "repeat_open" -> activity.openSettings("rp")
+            "inbox_open" -> activity.openSettings("in")
             // the «ИИ-ответы» module (hivowa/ui/autoreply.js): invoke(cmd, args) → hvAiResult(id, ok, value)
             "ai" -> {
                 val req = a.optInt("id")
@@ -136,12 +137,19 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
             "app" -> {
                 val req = a.optInt("id")
                 val args = a.optJSONObject("args") ?: JSONObject()
-                val (ok, value) = when (a.optString("cmd")) {
-                    "tpl_get" -> true to hub.templates.toString()
-                    "tpl_set" -> true to hub.setTemplates(args.optJSONArray("list") ?: org.json.JSONArray()).toString()
-                    else -> false to JSONObject.quote("unknown command")
+                fun answer(ok: Boolean, value: String) {
+                    if (!gone) view.evaluateJavascript("window.hvAiResult && hvAiResult($req, $ok, $value)", null)
                 }
-                view.evaluateJavascript("window.hvAiResult && hvAiResult($req, $ok, $value)", null)
+                when (a.optString("cmd")) {
+                    "tpl_get" -> answer(true, hub.templates.toString())
+                    "tpl_set" -> answer(true, hub.setTemplates(args.optJSONArray("list") ?: org.json.JSONArray()).toString())
+                    "inbox_get" -> hub.inbox.get { answer(true, it.toString()) }
+                    "inbox_go" -> {
+                        val err = hub.inbox.go(args.optString("account"), args.optString("key"))
+                        answer(err == null, if (err == null) "null" else JSONObject.quote(err))
+                    }
+                    else -> answer(false, JSONObject.quote("unknown command"))
+                }
             }
             "check_sleeping_now" -> hub.checkSleeping(2)
             "update_check" -> hub.checkUpdates(true)

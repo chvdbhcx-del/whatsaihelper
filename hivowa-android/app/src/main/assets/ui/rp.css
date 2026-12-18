@@ -23,3 +23,11 @@ body.only-rp .foot { display: none; }
 .rp-act { grid-column: 2; grid-row: 4; padding-top: 0; }
 .tpl-row { padding: 0.5rem 0.75rem 0.5rem 1.125rem; }
 .tpl-form { padding: 0.5rem 1.125rem 0.75rem; }
+/* «Входящие» on a phone */
+body.only-in .head { padding-left: 0.75rem; }
+body.only-in .foot { display: none; }
+.in-lead, .in-filters { padding-left: 1.125rem; padding-right: 1.125rem; }
+.in-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.in-f { flex: none; height: 2.25rem; }
+.in-row { padding: 0.5rem 1.125rem; }
+.in-row:active { background: var(--color-background-secondary); }

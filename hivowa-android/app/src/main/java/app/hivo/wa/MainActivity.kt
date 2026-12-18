@@ -230,6 +230,7 @@ class MainActivity : Activity(), AccountBar.Listener {
             else -> "включён"
         }
         Sheet(this).header("Модули", null, "Работают для выбранных аккаунтов, пока Hivo WA на связи")
+            .item("inbox", "Входящие · все аккаунты") { openSettings("in") }
             .item("bot", "ИИ-ответы · $ai") { openSettings("ai") }
             .item("repeat", "Авто-повтор · $rp") { openSettings("rp") }
             .show()
@@ -498,7 +499,7 @@ class MainActivity : Activity(), AccountBar.Listener {
     companion object {
         const val EXTRA_ACCOUNT = "app.hivo.wa.ACCOUNT"
         /** The panel sections that are module pages, not the settings. */
-        val MODULES = setOf("ai", "rp")
+        val MODULES = setOf("ai", "rp", "in")
         private const val REQ_FILES = 1
         private const val REQ_INSTALLS = 2
     }

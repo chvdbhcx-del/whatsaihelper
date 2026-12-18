@@ -47,6 +47,8 @@ class Hub(val app: HivoApp) {
     val ai = AiEngine(this)
     /** «Авто-повтор» (RepeatEngine): its accounts stay awake too. */
     val repeat = RepeatEngine(this)
+    /** «Входящие»: the chats that need an answer in all loaded accounts. */
+    val inbox = Inbox(this)
     /** Which module drives an account's page right now (one job at a time: «ai», «repeat», «broadcast»). */
     private val pageJobs = HashMap<String, String>()
 

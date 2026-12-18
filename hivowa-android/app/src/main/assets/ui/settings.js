@@ -22,8 +22,9 @@ window.invoke = (cmd, args = {}) => {
   if (cmd === 'state_get') return Promise.resolve(aiState());
   if (cmd === 'ai_open') { call('ai_open'); return Promise.resolve(); }
   if (cmd === 'repeat_open') { call('repeat_open'); return Promise.resolve(); }
+  if (cmd === 'inbox_open') { call('inbox_open'); return Promise.resolve(); }
   // «Повтор» (hivowa/ui/repeat.js) answers the same way, through its own channel call('rp', …)
-  const ch = cmd.startsWith('rp_') ? 'rp' : cmd.startsWith('tpl_') ? 'app' : 'ai';
+  const ch = cmd.startsWith('rp_') ? 'rp' : /^(tpl|inbox)_/.test(cmd) ? 'app' : 'ai';
   return new Promise((resolve, reject) => {
     const id = ++aiReq;
     aiWaiting.set(id, { resolve, reject });
@@ -41,14 +42,15 @@ window.hvRp = (view) => emitAi('repeat', view);
 window.hvRpResult = window.hvAiResult;
 // the module page: «ai» when opened from its button in the account strip, '' for the settings
 let mode = '';
-const aiState = () => Object.assign({}, snap || { accounts: [] }, { panel_open: true, panel_ai: mode === 'ai', panel_repeat: mode === 'rp' });
-const TITLE = { ai: 'ИИ-ответы', rp: 'Авто-повтор', '': 'Настройки' };
+const aiState = () => Object.assign({}, snap || { accounts: [] }, { panel_open: true, panel_ai: mode === 'ai', panel_repeat: mode === 'rp', panel_inbox: mode === 'in' });
+const TITLE = { ai: 'ИИ-ответы', rp: 'Авто-повтор', in: 'Входящие', '': 'Настройки' };
 function setMode(m) {
   // a module starts on «Настройки» every time it is opened (autoreply.js / repeat.js see closed → open)
   emitAi('state', Object.assign(aiState(), { panel_open: false }));
   mode = m;
   document.body.classList.toggle('only-ai', m === 'ai');
   document.body.classList.toggle('only-rp', m === 'rp');
+  document.body.classList.toggle('only-in', m === 'in');
   $('.head h1').textContent = TITLE[m];
   document.title = TITLE[m] + ' — Hivo WA';
   emitAi('state', aiState());
@@ -306,8 +308,9 @@ $('#permCam button').addEventListener('click', () => call('request_permission', 
 window.hvState = (s) => { snap = s; render(); emitAi('state', aiState()); };
 window.hvOpened = (section) => {
   paletteFor = null;
-  setMode(section === 'ai' || section === 'rp' ? section : '');
-  if (section === 'ai' || section === 'rp') section = '';
+  const isModule = ['ai', 'rp', 'in'].includes(section);
+  setMode(isModule ? section : '');
+  if (isModule) section = '';
   page.classList.remove('enter');
   void page.offsetWidth;
   page.classList.add('enter');
