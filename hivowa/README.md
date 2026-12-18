@@ -4,7 +4,7 @@
 Из линейки Hivo: тот же подход, что у Hivogram (Tauri 2, WebView2), та же полоса аккаунтов, сон
 неактивных аккаунтов и облачные обновления.
 
-Скачать: [выпуски Hivo WA](https://github.com/chvdbhcx-del/whatsaihelper/releases?q=hivowa-v&expanded=true), файл
+Скачать: [последний выпуск](https://github.com/chvdbhcx-del/whatsaihelper/releases/latest), файл
 `HivoWA-<версия>-windows-x64-setup.exe` (на той же странице лежит и [версия для Android](../hivowa-android/)). Установка — для текущего пользователя, без прав администратора.
 Установщик не подписан: если SmartScreen предупредит, нажмите **Подробнее → Выполнить в любом случае**.
 
@@ -43,17 +43,33 @@
 - **Закрытый доступ к памяти устройства** (ниже).
 - **Облачные обновления** с проверкой подписи.
 
-| Аккаунты | Сон и файлы | Общие и обновления |
-|---|---|---|
-| ![](docs/screens/settings-accounts.png) | ![](docs/screens/settings-sleep-files.png) | ![](docs/screens/settings-general.png) |
-
-| Прокси и WireGuard | Конфиг WireGuard | Новый аккаунт с прокси |
-|---|---|---|
-| ![](docs/screens/settings-network.png) | ![](docs/screens/settings-network-edit.png) | ![](docs/screens/add-account-proxy.png) |
-
-| Звонки и микрофон | Запрос микрофона |
+| Тёмная тема | Входящие |
 |---|---|
-| ![](docs/screens/settings-calls.png) | ![](docs/screens/ask-mic.png) |
+| ![](docs/screens/main-dark.png) | ![](docs/screens/inbox.png) |
+
+| Авто-повтор | Ждут повтора | Плашка повтора в чате |
+|---|---|---|
+| ![](docs/screens/repeat-settings.png) | ![](docs/screens/repeat-waiting.png) | ![](docs/screens/repeat-chat.png) |
+
+| ИИ-ответы | ИИ: чаты | Нерабочее время |
+|---|---|---|
+| ![](docs/screens/ai.png) | ![](docs/screens/ai-chats.png) | ![](docs/screens/night.png) |
+
+| Рассылка по базе | Метки и заметки | Статус чата |
+|---|---|---|
+| ![](docs/screens/broadcast.png) | ![](docs/screens/labels.png) | ![](docs/screens/labels-status.png) |
+
+| Шаблоны через «/» | Сортировка чатов | Быстрый переход Ctrl+K |
+|---|---|---|
+| ![](docs/screens/templates.png) | ![](docs/screens/sort.png) | ![](docs/screens/switch.png) |
+
+| Аккаунты | Тёмная тема | Резервная копия |
+|---|---|---|
+| ![](docs/screens/settings-accounts.png) | ![](docs/screens/settings-dark.png) | ![](docs/screens/backup.png) |
+
+| Прокси и WireGuard | Новый аккаунт с прокси | Звонки и микрофон | Запрос микрофона |
+|---|---|---|---|
+| ![](docs/screens/settings-network.png) | ![](docs/screens/add-account-proxy.png) | ![](docs/screens/settings-calls.png) | ![](docs/screens/ask-mic.png) |
 
 ## Как устроено
 
