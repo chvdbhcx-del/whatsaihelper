@@ -31,7 +31,7 @@ permissions:
 jobs:
   android:
     concurrency:
-      group: hivowa-android-${{ github.event_name }}-${{ github.ref }}
+      group: hivowa-android-${{ github.event_name }}-${{ github.ref }}-${{ inputs.release && 'release' || 'test' }}
       cancel-in-progress: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -92,7 +92,7 @@ jobs:
       # with a throwaway key, so a released build later needs this one removed first. Never «latest» (that is the
       # Electron helper's updater).
       - name: Test prerelease
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && !inputs.release
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
