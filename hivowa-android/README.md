@@ -4,9 +4,27 @@
 Тот же набор функций, что у [Hivo WA для Windows](../hivowa/): полоса аккаунтов, сон неактивных, авто-повтор,
 ИИ-ответы, рассылка, «Входящие», метки и облачные обновления с проверкой подписи.
 
-Скачать: [выпуски Hivo WA](https://github.com/chvdbhcx-del/whatsaihelper/releases?q=hivowa-v&expanded=true),
+Скачать: [последний выпуск](https://github.com/chvdbhcx-del/whatsaihelper/releases/latest),
 файл `HivoWA-<версия>-android.apk` (на той же странице — установщик для Windows). Android 8 и новее. При первой
 установке Android попросит разрешить установку из браузера или файлового менеджера.
+
+| Главный экран | Тёмная тема | Модули | Настройки |
+|---|---|---|---|
+| ![](docs/screens/main-light.png) | ![](docs/screens/main-dark.png) | ![](docs/screens/modules.png) | ![](docs/screens/settings-light.png) |
+
+| Авто-повтор | Ждут повтора | Повтор в чате | ИИ-ответы |
+|---|---|---|---|
+| ![](docs/screens/repeat-settings.png) | ![](docs/screens/repeat-waiting.png) | ![](docs/screens/repeat-chat.png) | ![](docs/screens/ai.png) |
+
+| ИИ: чаты | Рассылка | Нерабочее время | Прокси |
+|---|---|---|---|
+| ![](docs/screens/ai-chats.png) | ![](docs/screens/broadcast.png) | ![](docs/screens/night.png) | ![](docs/screens/proxy.png) |
+
+| Сортировка чатов | Звонки и микрофон | Тёмные настройки |
+|---|---|---|
+| ![](docs/screens/sort.png) | ![](docs/screens/settings-calls.png) | ![](docs/screens/settings-dark.png) |
+
+<sub>Скриншоты сняты в демо-режиме превью (`tools/preview/shoot.cjs`): чаты, имена и счётчики выдуманы.</sub>
 
 ## Возможности
 

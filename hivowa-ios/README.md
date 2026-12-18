@@ -6,6 +6,24 @@ iPhone, с теми же модулями, что в Windows-версии (`hivo
 статусы и заметки чатов. Открывается в Safari и ставится на экран «Домой» как приложение.
 Мультиаккаунт сделан так же, как в Hovi Space (gemspaceallinone, `web/`).
 
+| Чаты | Тёмная тема | Чат | Меню аккаунта |
+|---|---|---|---|
+| ![](docs/screens/main-light.png) | ![](docs/screens/main-dark.png) | ![](docs/screens/chat.png) | ![](docs/screens/account-menu.png) |
+
+| Авто-повтор | Ждут повтора | ИИ-ответы | Ответ ИИ |
+|---|---|---|---|
+| ![](docs/screens/repeat-settings.png) | ![](docs/screens/repeat-waiting.png) | ![](docs/screens/ai.png) | ![](docs/screens/ai-answer.png) |
+
+| Входящие | Метки | Шаблоны | Рассылка |
+|---|---|---|---|
+| ![](docs/screens/inbox.png) | ![](docs/screens/labels.png) | ![](docs/screens/templates.png) | ![](docs/screens/broadcast.png) |
+
+| Нерабочее время | Настройки |
+|---|---|
+| ![](docs/screens/night.png) | ![](docs/screens/settings-dark.png) |
+
+<sub>Снято на макете (`tools/shoot.cjs`, `tools/shoot-mods.cjs`): чаты, имена и номера выдуманы.</sub>
+
 ## Как устроено
 
 - **Cloudflare Worker** (`src/worker.js`, `src/rewrite.js`) проксирует `web.whatsapp.com`:

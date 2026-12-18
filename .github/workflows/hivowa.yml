@@ -21,7 +21,7 @@ on:
         default: false
   push:
     branches: [main, 'claude/**']
-    paths: ['hivowa/**', 'hivowa-android/**', '.github/workflows/hivowa.yml', '.github/workflows/hivowa-android.yml', '!hivowa/**/*.md', '!hivowa-android/**/*.md']
+    paths: ['hivowa/**', 'hivowa-android/**', '.github/workflows/hivowa.yml', '.github/workflows/hivowa-android.yml', '!hivowa/**/*.md', '!hivowa-android/**/*.md', '!hivowa/docs/**', '!hivowa-android/docs/**']
 
 permissions:
   contents: read

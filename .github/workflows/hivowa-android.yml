@@ -18,6 +18,7 @@ on:
       - .github/workflows/hivowa-android.yml
       - '!hivowa/**/*.md'
       - '!hivowa-android/**/*.md'
+      - '!hivowa-android/docs/**'
   workflow_call:
     inputs:
       ref:
