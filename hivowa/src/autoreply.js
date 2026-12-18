@@ -1,4 +1,4 @@
-// The auto-reply's eyes in a Max page (web.max.ru), run by Hivo Max with webview.eval() about
+// The auto-reply's eyes in a WhatsApp page (web.whatsapp.com), run by Hivo WA with webview.eval() about
 // once a second until it reports (autoreply.rs). Like broadcast.js it never waits on its own
 // timers (a hidden page gets them throttled) and reports through the page title (no IPC).
 //
@@ -9,14 +9,14 @@
 //   'open'  — clicks the chat job.name / job.href in the list, waits until it is open, then reads it.
 //   'read'  — reads the open chat: its header (a group or channel says «участники» / «подписчики»)
 //             and the last ~20 messages with their direction.
-//   'list'  — a narrow page (a phone: Hivo Max for Android) shows either the chat list or one chat:
-//             goes back from the open chat to the list (Max's back button, else history.back()).
+//   'list'  — a narrow page (a phone: Hivo WA for Android) shows either the chat list or one chat:
+//             goes back from the open chat to the list (WhatsApp's back button, else history.back()).
 // Narrow pages (under 700 px) have no list beside the chat: the list is read only while no chat is
 // open, and the header and the counters may sit anywhere across the width.
-// Selectors: Max (Svelte) marks messages with .messageWrapper and own ones with
+// Selectors: WhatsApp (Svelte) marks messages with .messageWrapper and own ones with
 // .messageWrapper--out / --isOut (as motion.js knows them); the chat list, the counters and the
-// header are found by shape (a short number in a pill, the first line of a row), because Max's
-// class names there change. If Max changes its layout, scan finds nothing and the bot simply stays
+// header are found by shape (a short number in a pill, the first line of a row), because WhatsApp's
+// class names there change. If WhatsApp changes its layout, scan finds nothing and the bot simply stays
 // quiet; it never guesses where to type (the send step is broadcast.js, which checks the chat).
 (() => {
   const job = __JOB__;

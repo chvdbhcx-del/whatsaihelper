@@ -1,13 +1,13 @@
 //! Автоответ в нерабочее время: from «с» till «до» (19:00–09:00 by default, Kyiv time), when a
-//! person writes to an account in a private chat and the manager is not at Hivo Max, a ready text
+//! person writes to an account in a private chat and the manager is not at Hivo WA, a ready text
 //! the user wrote goes to that chat once per night. No AI and no key: the same watcher and send
 //! step as the AI auto-reply (autoreply.rs drives it, this file holds the settings and the rules).
 //!
-//! «Менеджер не в сети» = Hivo Max has not been the window in front with someone at the keyboard or
+//! «Менеджер не в сети» = Hivo WA has not been the window in front with someone at the keyboard or
 //! the mouse for `away_min` minutes (minimised, another program in front, or nobody touched the
 //! computer). `away_min` = 0: answer in these hours always.
 //!
-//! It works only while Hivo Max runs on the computer: the app reads the chats in its own Max pages,
+//! It works only while Hivo WA runs on the computer: the app reads the chats in its own WhatsApp pages,
 //! there is no server.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -253,7 +253,7 @@ pub fn decide(c: &Ctx) -> Decision {
     Decision::Reply
 }
 
-/// Someone works in Hivo Max right now: its window is in front, not minimised, and the keyboard or
+/// Someone works in Hivo WA right now: its window is in front, not minimised, and the keyboard or
 /// the mouse was used in the last minute. `hwnd` = the main window's handle.
 #[cfg(windows)]
 pub fn present_now(hwnd: isize) -> bool {

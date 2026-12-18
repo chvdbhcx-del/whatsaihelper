@@ -35,7 +35,7 @@ use crate::wg;
 /// The lane of the shared browser (accounts that follow the app's setting).
 pub const APP_LANE: &str = "app";
 /// A check opens this site.
-const CHECK_HOST: &str = "web.max.ru";
+const CHECK_HOST: &str = "web.whatsapp.com";
 /// One step with a proxy (connect, log in, open) may take this long.
 const STEP: Duration = Duration::from_secs(20);
 
@@ -689,7 +689,7 @@ async fn wg_pump(mut c: TcpStream, stack: wg::Stack, target: wg::Target, port: u
     tokio::join!(up, down);
 }
 
-/// Tries a setting before it is saved: how long it takes to open web.max.ru through it, in ms.
+/// Tries a setting before it is saved: how long it takes to open web.whatsapp.com through it, in ms.
 pub async fn check(net: Net) -> Result<u64, String> {
     match net.normalized()? {
         Net::Direct => Ok(0),

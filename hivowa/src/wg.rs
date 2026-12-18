@@ -2,7 +2,7 @@
 //!
 //! WireGuard on Windows is normally a system-wide network adapter: every program goes through it, and
 //! a second tunnel needs a second adapter and admin rights. Here each account gets a tunnel of its own
-//! inside Hivo Max instead, in user space, so nothing changes in the system's network:
+//! inside Hivo WA instead, in user space, so nothing changes in the system's network:
 //!
 //! ```text
 //! account's browser (WebView2) ──SOCKS5──▶ 127.0.0.1:<port> ──▶ smoltcp (TCP/IP) ──▶ boringtun ──UDP──▶ WireGuard server
@@ -41,7 +41,7 @@ use tokio::{
 };
 
 /// The site a check opens through the tunnel.
-const CHECK_HOST: &str = "web.max.ru";
+const CHECK_HOST: &str = "web.whatsapp.com";
 /// DNS inside the tunnel when the config names none.
 const FALLBACK_DNS: Ipv4Addr = Ipv4Addr::new(1, 1, 1, 1);
 const TCP_RX: usize = 256 * 1024;
@@ -808,7 +808,7 @@ fn service(
     moved
 }
 
-/// Tries a config before it is saved: a tunnel of its own, a connection to web.max.ru through it.
+/// Tries a config before it is saved: a tunnel of its own, a connection to web.whatsapp.com through it.
 /// Returns how long the connection took, in milliseconds.
 pub async fn check(cfg: Config) -> Result<u64, String> {
     check_target(cfg, Target::Host(CHECK_HOST.into()), 443).await

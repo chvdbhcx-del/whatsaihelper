@@ -1,10 +1,10 @@
-//! Calls: microphone, camera and screen sharing for the Max pages, decided per account.
+//! Calls: microphone, camera and screen sharing for the WhatsApp pages, decided per account.
 //!
-//! Max calls run inside web.max.ru (WebRTC, getUserMedia / getDisplayMedia), so a call works in
-//! Hivo Max as soon as the page gets the device. What each account may use is kept in
+//! WhatsApp calls run inside web.whatsapp.com (WebRTC, getUserMedia / getDisplayMedia), so a call works in
+//! Hivo WA as soon as the page gets the device. What each account may use is kept in
 //! accounts.json (`Account::media`) and shown in Settings → «Звонки и микрофон»:
 //!
-//! - «Спрашивать»: Hivo Max shows its own prompt above the page («Разрешить» / «Запретить»),
+//! - «Спрашивать»: Hivo WA shows its own prompt above the page («Разрешить» / «Запретить»),
 //!   with «Запомнить для этого аккаунта».
 //! - «Разрешить» / «Запретить»: answered without a prompt; a refused request shows a hint with a
 //!   button that allows it, so it is always clear where the microphone is switched on.
@@ -44,7 +44,7 @@ pub struct Media {
 }
 
 impl Default for Media {
-    /// Calls just work: Max's own page asks before a call anyway («Разрешите доступ…» otherwise).
+    /// Calls just work: WhatsApp's own page asks before a call anyway («Разрешите доступ…» otherwise).
     fn default() -> Self {
         Self {
             mic: Access::Allow,
@@ -75,7 +75,7 @@ impl Media {
     }
 }
 
-/// A request shown in the prompt above the Max page.
+/// A request shown in the prompt above the WhatsApp page.
 #[derive(Clone, Debug, Serialize)]
 pub struct Ask {
     pub id: u64,
@@ -85,7 +85,7 @@ pub struct Ask {
     pub device: Device,
     /// Already refused by the account's setting: the prompt only explains and offers to allow.
     pub blocked: bool,
-    /// Allowed in Hivo Max, but the page could not get the device (Windows privacy switch off, or
+    /// Allowed in Hivo WA, but the page could not get the device (Windows privacy switch off, or
     /// see `busy`).
     #[serde(default)]
     pub system: bool,
@@ -96,7 +96,7 @@ pub struct Ask {
 }
 
 /// What the page reports through `navigator.permissions` (guard.rs keeps it in step):
-/// Max shows «Разрешите доступ к микрофону в настройках браузера» whenever it is not «granted».
+/// WhatsApp shows «Разрешите доступ к микрофону в настройках браузера» whenever it is not «granted».
 pub fn page_state(media: &Media) -> String {
     let s = |a: Access| match a {
         Access::Allow => "granted",
@@ -172,7 +172,7 @@ pub mod win {
     }
 
     /// Writes the account's choice into its WebView2 profile, so the browser itself (and so
-    /// `navigator.permissions` and every Max code path) agrees with accounts.json: «Разрешить»
+    /// `navigator.permissions` and every WhatsApp code path) agrees with accounts.json: «Разрешить»
     /// is saved as allowed, «Запретить» as denied, «Спрашивать» clears what was saved.
     /// UI thread only.
     pub fn sync_profile(core: &ICoreWebView2, origins: &[&str], media: &Media) {
@@ -230,7 +230,7 @@ pub mod win {
                     // Not a string (Tauri's own IPC is a string too, but never ours): ignore.
                     if args.TryGetWebMessageAsString(&mut text).is_ok() {
                         let text = CoTaskMemPWSTR::from(text).to_string();
-                        if text.starts_with("hivomax:") {
+                        if text.starts_with("hivowa:") {
                             on_message(src, text);
                         }
                     }

@@ -1,6 +1,6 @@
 //! Cloud updates, the same scheme as Hivogram (src-tauri/src/update.rs): releases are published
-//! in the public repo chvdbhcx-del/maxpatcher by its workflow `hivomax.yml` with the tag
-//! `hivomax-vX.Y.Z-build.N`, an NSIS installer and `SHA256SUMS-hivomax.txt` signed with minisign
+//! in the public repo chvdbhcx-del/whatsaihelper by its workflow `hivowa.yml` with the tag
+//! `hivowa-vX.Y.Z-build.N`, an NSIS installer and `SHA256SUMS-hivowa.txt` signed with minisign
 //! (secret UPDATE_SIGNING_KEY there, public key below; the signature's trusted comment names the
 //! tag). Since 0.2.0 the same page also has the Android APK with its own checksums, which this app
 //! never reads. The app checks the release list 20 s after start and every hour, shows a button on
@@ -13,16 +13,16 @@ use std::io::Read;
 
 use serde::{Deserialize, Serialize};
 
-const RELEASES: &str = "https://api.github.com/repos/chvdbhcx-del/maxpatcher/releases?per_page=100";
-const RELEASE_PREFIX: &str = "https://github.com/chvdbhcx-del/maxpatcher/releases/download/";
-const TAG_PREFIX: &str = "hivomax-v";
-const SUMS_NAME: &str = "SHA256SUMS-hivomax.txt";
+const RELEASES: &str = "https://api.github.com/repos/chvdbhcx-del/whatsaihelper/releases?per_page=100";
+const RELEASE_PREFIX: &str = "https://github.com/chvdbhcx-del/whatsaihelper/releases/download/";
+const TAG_PREFIX: &str = "hivowa-v";
+const SUMS_NAME: &str = "SHA256SUMS-hivowa.txt";
 const MAX_INSTALLER: u64 = 200 * 1024 * 1024;
 const MAX_SMALL: u64 = 2 * 1024 * 1024;
 
-/// The update signing key of Hivo Max (minisign, key id D6022E365AB58E35). The secret half is the
-/// maxpatcher secret UPDATE_SIGNING_KEY (.github/scripts/minisign.mjs signs with it).
-const UPDATE_PUBLIC_KEY: &str = "RWQ1jrVaNi4C1t+8CrboABU47ay/EUXl8w2LYFiTLyGnofg1QKRDlF9Y";
+/// The update signing key of Hivo WA (minisign, key id 806BBCF0A4B204D5). The secret half is the
+/// whatsaihelper secret UPDATE_SIGNING_KEY (.github/scripts/minisign.mjs signs with it).
+const UPDATE_PUBLIC_KEY: &str = "RWTVBLKk8LxrgECpv+S3vys0VoR4VRl6DlnPK3eByrdJbRjLDw4EjVu7";
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Update {
@@ -142,7 +142,7 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(20))
         .timeout_read(std::time::Duration::from_secs(60))
-        .user_agent("HivoMax-updater")
+        .user_agent("HivoWA-updater")
         .build()
 }
 
@@ -211,7 +211,7 @@ pub fn download(update: &Update) -> Result<std::path::PathBuf, String> {
         for e in entries.flatten() {
             if e.file_name()
                 .to_string_lossy()
-                .starts_with("HivoMax-update-")
+                .starts_with("HivoWA-update-")
             {
                 let _ = std::fs::remove_dir_all(e.path());
             }
@@ -220,7 +220,7 @@ pub fn download(update: &Update) -> Result<std::path::PathBuf, String> {
     let mut rnd = [0u8; 16];
     getrandom::getrandom(&mut rnd).map_err(|e| e.to_string())?;
     let suffix: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
-    let dir = tmp.join(format!("HivoMax-update-{suffix}"));
+    let dir = tmp.join(format!("HivoWA-update-{suffix}"));
     std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(&update.installer_name);
     let mut f = std::fs::OpenOptions::new()
@@ -245,8 +245,8 @@ mod tests {
             prerelease: pre,
             assets: vec![
                 Asset {
-                    name: "HivoMax-0.2.0-windows-x64-setup.exe".into(),
-                    browser_download_url: format!("{base}HivoMax-0.2.0-windows-x64-setup.exe"),
+                    name: "HivoWA-0.2.0-windows-x64-setup.exe".into(),
+                    browser_download_url: format!("{base}HivoWA-0.2.0-windows-x64-setup.exe"),
                 },
                 Asset {
                     name: SUMS_NAME.into(),
@@ -258,10 +258,10 @@ mod tests {
 
     #[test]
     fn tags() {
-        assert!(is_newer("hivomax-v0.2.0-build.3", "0.1.0", 9));
-        assert!(is_newer("hivomax-v0.1.0-build.10", "0.1.0", 9));
-        assert!(!is_newer("hivomax-v0.1.0-build.9", "0.1.0", 9));
-        assert!(!is_newer("hivomax-v0.1.0-build.10", "0.1.0", 0));
+        assert!(is_newer("hivowa-v0.2.0-build.3", "0.1.0", 9));
+        assert!(is_newer("hivowa-v0.1.0-build.10", "0.1.0", 9));
+        assert!(!is_newer("hivowa-v0.1.0-build.9", "0.1.0", 9));
+        assert!(!is_newer("hivowa-v0.1.0-build.10", "0.1.0", 0));
         assert!(!is_newer("lite-v9.0.0-build.1", "0.1.0", 1));
         assert!(!is_newer("hivogram-v9.0.0-build.1", "0.1.0", 1));
     }
@@ -270,47 +270,47 @@ mod tests {
     fn picks_newest_stable() {
         let u = pick(
             vec![
-                rel("hivomax-v0.1.0-build.5", false),
-                rel("hivomax-v0.3.0-build.7", true),
-                rel("hivomax-v0.2.0-build.6", false),
+                rel("hivowa-v0.1.0-build.5", false),
+                rel("hivowa-v0.3.0-build.7", true),
+                rel("hivowa-v0.2.0-build.6", false),
             ],
             "0.1.0",
             4,
         )
         .unwrap();
-        assert_eq!(u.tag, "hivomax-v0.2.0-build.6");
+        assert_eq!(u.tag, "hivowa-v0.2.0-build.6");
         assert_eq!(u.build, 6);
     }
 
     #[test]
     fn foreign_urls_refused() {
-        let mut r = rel("hivomax-v0.2.0-build.6", false);
+        let mut r = rel("hivowa-v0.2.0-build.6", false);
         r.assets[0].browser_download_url = "https://evil.example/x-setup.exe".into();
         assert!(pick(vec![r], "0.1.0", 1).is_none());
     }
 
     #[test]
     fn sums() {
-        let s = format!("{}  HivoMax-setup.exe\n", "a".repeat(64));
-        assert_eq!(expected_sum(&s, "HivoMax-setup.exe"), Some("a".repeat(64)));
+        let s = format!("{}  HivoWA-setup.exe\n", "a".repeat(64));
+        assert_eq!(expected_sum(&s, "HivoWA-setup.exe"), Some("a".repeat(64)));
         assert_eq!(expected_sum(&s, "other.exe"), None);
     }
 
-    /// Signed by .github/scripts/minisign.mjs with the real Hivo Max key.
-    const SIGNED_SUMS: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  HivoMax-9.9.9-windows-x64-setup.exe\n";
-    const SIGNED_SIG: &str = "untrusted comment: signature from Hivo Max update key D6022E365AB58E35\nRUQ1jrVaNi4C1hgBy9UwK6E1SDf12IQ1D+7NWRV5e4e/K61wHnf2pmlFOYf7rcfpRC78bM+KI5irLXtEW6qna5k2CduSEw/a6gU=\ntrusted comment: timestamp:1796311816\tfile:SHA256SUMS-hivomax.txt\ttag:hivomax-v9.9.9-build.1\nnW9kdUHa8ljVxgcHrORydsJlUibZFKfMhtuz3nG0scZmeZdHbqa5NN9jlAAeMbsE1jVss8hk5ENqfkUR9lEiBQ==\n";
+    /// Signed by .github/scripts/minisign.mjs with the real Hivo WA key.
+    const SIGNED_SUMS: &str = "x  a.exe\n";
+    const SIGNED_SIG: &str = "untrusted comment: signature from Hivo WA update key 806BBCF0A4B204D5\nRUTVBLKk8LxrgBipqcJiTY5dzOLVRIj19ZZ77Dct4/NsXeuchLl4MHBAVTlUKrV+Oy7URVyOzcJISB2AAusPwsgXDBngmNzFoA4=\ntrusted comment: timestamp:1\tfile:S.txt\ttag:hivowa-v9.9.9-build.1\nyGVN77lNUao047fn2J6QLeuKnKNzk6DnL3C2c7tHGMicPlKtxIslnW6GbPeRFeMSishKU7t8UFysnhnfK6NqBg==\n";
 
     #[test]
     fn real_signature() {
         assert!(
-            check_signature(SIGNED_SUMS.as_bytes(), SIGNED_SIG, "hivomax-v9.9.9-build.1").is_ok()
+            check_signature(SIGNED_SUMS.as_bytes(), SIGNED_SIG, "hivowa-v9.9.9-build.1").is_ok()
         );
         // another release's tag
         assert!(
-            check_signature(SIGNED_SUMS.as_bytes(), SIGNED_SIG, "hivomax-v9.9.9-build.2").is_err()
+            check_signature(SIGNED_SUMS.as_bytes(), SIGNED_SIG, "hivowa-v9.9.9-build.2").is_err()
         );
         // tampered list
         let bad = SIGNED_SUMS.replace('a', "b");
-        assert!(check_signature(bad.as_bytes(), SIGNED_SIG, "hivomax-v9.9.9-build.1").is_err());
+        assert!(check_signature(bad.as_bytes(), SIGNED_SIG, "hivowa-v9.9.9-build.1").is_err());
     }
 }

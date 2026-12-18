@@ -1,19 +1,19 @@
-// One step of sending one broadcast message in a Max page (web.max.ru), run by Hivo Max with
-// webview.eval() about once a second until it reports. Hivo Max drives the timing from Rust: a
+// One step of sending one broadcast message in a WhatsApp page (web.whatsapp.com), run by Hivo WA with
+// webview.eval() about once a second until it reports. Hivo WA drives the timing from Rust: a
 // hidden page gets its timers throttled, so this script never waits on its own timers.
 //
 // It does what a person does by hand: types the number into the chat search, presses
-// «Найти по номеру» (Max opens the chat with that person, nothing is added to contacts), puts the
+// «Найти по номеру» (WhatsApp opens the chat with that person, nothing is added to contacts), puts the
 // text into the message field as a normal new message (not a forward) and presses send.
-// Photos and documents: Hivo Max puts their bytes into window.__hvbParts beforehand (base64
-// pieces); they are pasted into the field the way a pasted file is, Max uploads them and shows
+// Photos and documents: Hivo WA puts their bytes into window.__hvbParts beforehand (base64
+// pieces); they are pasted into the field the way a pasted file is, WhatsApp uploads them and shows
 // them above the field, and the message is sent once every upload is done.
 // Bold, italic, strikethrough: broadcast.rs takes the user's **…**, __…__, ~~…~~ out of the text
 // and passes where they were (job.marks, UTF-16 offsets). The text is pasted as rich text (HTML
-// with <strong>/<em>/<s>), which Max's field (Lexical) turns into its own formatting; if that does
-// not take, it is typed piece by piece with Max's own hotkeys in between (Ctrl+B, Ctrl+I,
-// Ctrl+Shift+X). Max sends formatted text as message elements STRONG / EMPHASIZED / STRIKETHROUGH.
-// The result goes back through the page title: the Max page has no IPC (see main.rs).
+// with <strong>/<em>/<s>), which WhatsApp's field (Lexical) turns into its own formatting; if that does
+// not take, it is typed piece by piece with WhatsApp's own hotkeys in between (Ctrl+B, Ctrl+I,
+// Ctrl+Shift+X). WhatsApp sends formatted text as message elements STRONG / EMPHASIZED / STRIKETHROUGH.
+// The result goes back through the page title: the WhatsApp page has no IPC (see main.rs).
 // job.here (the auto-reply, autoreply.rs): no search, the chat that is open now gets the text;
 // a draft in its field is left alone (draft_present), and after the send the step checks that the
 // text appeared as our last message (`appeared`).
@@ -39,7 +39,7 @@
   const all = (sel) => Array.from(document.querySelectorAll(sel)).filter(shown);
   const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim();
   const text = (el) => norm(el && (el.innerText || el.textContent));
-  // Max telling the account to slow down or that it is restricted.
+  // WhatsApp telling the account to slow down or that it is restricted.
   const LIMIT = /слишком много|слишком часто|попробуйте позже|повторите попытку позже|ограничен|заблокирован|подозрительн|спам|превышен|лимит/i;
   const notices = () => all('dialog[open], [role=alert], [role=status], [class*=snack], [class*=toast], [class*=Snack], [class*=Toast]')
     .map(text).filter(Boolean);
@@ -48,7 +48,7 @@
     const list = all('[contenteditable][role=textbox]').filter((el) => !el.closest('dialog'));
     return list[list.length - 1] || null;
   };
-  // The chat search above the chat list. Max (2026-12) labels it «Найти»; earlier «Поиск».
+  // The chat search above the chat list. WhatsApp (2026-12) labels it «Найти»; earlier «Поиск».
   // Inputs inside a dialog or a chat (search in the chat's history) do not count; the chat list
   // is on the left, so the leftmost one wins.
   const SEARCH = /^(найти|поиск|search)(\s|$)/i;
@@ -56,7 +56,7 @@
   const searchInput = () => all('input').filter((i) => i.type !== 'tel' && !i.closest('dialog') && leftSide(i)
     && (SEARCH.test(norm(i.placeholder)) || SEARCH.test(norm(i.getAttribute('aria-label')))))
     .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0];
-  // A narrow Max shows a search button instead of the field.
+  // A narrow WhatsApp shows a search button instead of the field.
   const searchButton = () => all('button, [role=button]').find((b) => !b.closest('dialog, [role=menu]') && leftSide(b)
     && /^(найти|поиск|search)$/i.test(norm(b.getAttribute('aria-label') || b.title || text(b))));
   const setInput = (el, value) => {
@@ -64,7 +64,7 @@
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  // Max's field (Lexical) ignores execCommand('delete') on a selection it has not seen yet; it
+  // WhatsApp's field (Lexical) ignores execCommand('delete') on a selection it has not seen yet; it
   // takes the same delete as an input event.
   const clearComposer = (c) => {
     c.focus();
@@ -78,7 +78,7 @@
     if (!ev.defaultPrevented) document.execCommand('delete');
   };
   const files = job.files || [];
-  // The attachments shown above the message field (Max: «Вложения сообщения»).
+  // The attachments shown above the message field (WhatsApp: «Вложения сообщения»).
   const attachList = (c) => {
     let box = c;
     for (let i = 0; i < 10 && box; i++) {
@@ -136,7 +136,7 @@
     if (k.includes('b')) h = '<strong>' + h + '</strong>';
     return h;
   }).join('') + '</span>';
-  // Which formats a piece of the field shows (Max draws them as <strong>, <em>, a struck class).
+  // Which formats a piece of the field shows (WhatsApp draws them as <strong>, <em>, a struck class).
   const fmtOf = (node, c) => {
     let k = '';
     for (let el = node.parentElement; el && el !== c.parentElement; el = el.parentElement) {
@@ -198,7 +198,7 @@
   const RECIPIENT = /ограничил|запретил|не принимает|только (от )?контакт|нельзя написать/i;
   const limit = s.phase !== 'start' && limitNotice();
   if (limit && RECIPIENT.test(limit)) return fin('recipient_blocked', { text: limit.slice(0, 200) });
-  // A file Max could not take is about the file, not about the account.
+  // A file WhatsApp could not take is about the file, not about the account.
   if (limit && ['attach', 'upload'].includes(s.phase) && /не удалось (загрузить|добавить|подготовить|отправить файл)/i.test(limit)) {
     const c = composer();
     if (c) { clearAttaches(c); if (text(c)) clearComposer(c); }
@@ -220,8 +220,8 @@
         const btn = searchButton();
         if (btn && (s.searchTried || 0) < 3 && age > 1000 * (s.searchTried || 0)) { s.searchTried = (s.searchTried || 0) + 1; btn.click(); return; }
         if (age > 15000) {
-          // What the page showed instead: tells a page that did not load (proxy) from a changed Max.
-          const what = !document.body || !location.host.endsWith('max.ru') ? 'не страница Max: ' + location.href
+          // What the page showed instead: tells a page that did not load (proxy) from a changed WhatsApp.
+          const what = !document.body || !location.host.endsWith('whatsapp.com') ? 'не страница WhatsApp: ' + location.href
             : norm(document.title + ' · ' + document.body.innerText).slice(0, 160);
           return fin('no_search', { text: what });
         }
@@ -323,7 +323,7 @@
       const bad = items.map((it) => it.querySelector('[class*=error], [role=alert]')).find(Boolean);
       const failed = (r, t) => { clearAttaches(c); if (text(c)) clearComposer(c); return fin(r, { text: String(t || '').slice(0, 200) }); };
       if (bad) return failed('attach_failed', text(bad) || fresh());
-      // Max refused some files (not allowed in this chat, too many…): a snackbar says so.
+      // WhatsApp refused some files (not allowed in this chat, too many…): a snackbar says so.
       if (age > 1500 && items.length < files.length && /не удалось|слишком много|нельзя|недоступ/i.test(fresh())) return failed('attach_failed', fresh());
       if (items.length < files.length) return age > 15000 ? failed('attach_failed', fresh()) : undefined;
       const busy = items.some((it) => it.querySelector('[class*=progress]'));
@@ -364,14 +364,14 @@
         return;
       }
       if (age > 9000) {
-        // The text is still in the field: Max did not take it, nothing was sent.
+        // The text is still in the field: WhatsApp did not take it, nothing was sent.
         if (c) { clearAttaches(c); if (text(c)) clearComposer(c); }
         return fin('send_failed');
       }
       return;
     }
     case 'settle':
-      // A short look for Max's «слишком часто» / restriction notices after the send.
+      // A short look for WhatsApp's «слишком часто» / restriction notices after the send.
       if (age <= 2500) return undefined;
       if (job.here) {
         // Our text is now the last outgoing message of the chat.

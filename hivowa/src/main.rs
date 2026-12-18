@@ -1,18 +1,18 @@
-// Hivo Max: several Max (web.max.ru) accounts in one window.
+// Hivo WA: several WhatsApp (web.whatsapp.com) accounts in one window.
 //
-// web.max.ru forbids being framed (X-Frame-Options: DENY, frame-ancestors 'none'), so unlike
+// web.whatsapp.com forbids being framed (X-Frame-Options: DENY, frame-ancestors 'none'), so unlike
 // Hivogram (one iframe per account) every account here is a native child webview of the main
 // window. Each account has its own browsing-data profile (cookies, localStorage, IndexedDB,
 // Cache Storage, Service Workers): on Windows a WebView2 named profile inside the app's data
 // directory (`profile_identifier`), elsewhere a separate data directory. Profiles live on disk
 // and survive restarts, so the session stays signed in after a reboot.
 //
-// Only our two local pages get IPC: the rail (left strip) and the settings panel. The Max pages
-// are remote and have no capability. The app itself never reads the user's files, and the Max
+// Only our two local pages get IPC: the rail (left strip) and the settings panel. The WhatsApp pages
+// are remote and have no capability. The app itself never reads the user's files, and the WhatsApp
 // pages get as little of the device as a messenger can work with (see guard.rs).
 //
-// Calls (media.rs): Max calls work right in the page (WebRTC). Microphone, camera and screen
-// sharing are allowed, refused or asked per account; Hivo Max shows its own prompt above the page
+// Calls (media.rs): WhatsApp calls work right in the page (WebRTC). Microphone, camera and screen
+// sharing are allowed, refused or asked per account; Hivo WA shows its own prompt above the page
 // (the `ask` webview) and Settings → «Звонки и микрофон» says where to switch them on.
 //
 // Network (net.rs, wg.rs): the whole app and, if needed, each account separately goes online
@@ -20,7 +20,7 @@
 // app: no driver, no admin rights). A proxied browser only knows a local SOCKS5 port of ours. A proxy
 // is set for a whole WebView2 browser, so an account with a setting of its own gets a browser of its
 // own; its profile moves there with the sign-in. Calls go through the proxy too: WebRTC may only use
-// the proxy (TURN over TCP, which Max offers), and WebTransport is off in proxied pages.
+// the proxy (TURN over TCP, which WhatsApp offers), and WebTransport is off in proxied pages.
 //
 // Sleep mode (as in Hivogram, docs/ARCHITECTURE.md «Спящий режим»): only the active account, the
 // last few used ones and accounts marked «Не усыплять» stay loaded; the rest are unloaded
@@ -63,19 +63,19 @@ use tauri::{
 };
 use tauri_plugin_notification::NotificationExt;
 
-const APP_NAME: &str = "Hivo Max";
-const MAX_URL: &str = "https://web.max.ru/";
+const APP_NAME: &str = "Hivo WA";
+const MAX_URL: &str = "https://web.whatsapp.com/";
 const BLANK: &str = "about:blank";
 const RAIL_LABEL: &str = "rail";
 const PANEL_LABEL: &str = "panel";
-/// Hivo Max's own microphone / camera prompt, above the Max page.
+/// Hivo WA's own microphone / camera prompt, above the WhatsApp page.
 const ASK_LABEL: &str = "ask";
 const ASK_WIDTH: f64 = 400.0;
 const ASK_HEIGHT: f64 = 184.0;
-/// Where Max asks for the microphone and camera (the profile keeps the choice per origin).
+/// Where WhatsApp asks for the microphone and camera (the profile keeps the choice per origin).
 #[cfg_attr(not(windows), allow(dead_code))]
-const MAX_ORIGINS: &[&str] = &["https://web.max.ru", "https://max.ru"];
-/// Entry / exit animations for the Max page (shared with the Android app).
+const MAX_ORIGINS: &[&str] = &["https://web.whatsapp.com"];
+/// Entry / exit animations for the WhatsApp page (shared with the Android app).
 const MOTION_SCRIPT: &str = include_str!("../ui/motion.js");
 const RAIL_WIDTH: f64 = 72.0;
 const ACCOUNT_PREFIX: &str = "acc-";
@@ -85,21 +85,12 @@ const CHECK_SECS: u64 = 75;
 /// Sleeping accounts checked per cycle.
 const CHECK_BATCH: usize = 2;
 
-/// Hosts a Max page may navigate to inside its own webview (sign-in, CDN, VK ID).
+/// Hosts a WhatsApp page may navigate to inside its own webview (sign-in, CDN, VK ID).
 /// Anything else opens in the system browser.
 const ALLOWED_HOSTS: &[&str] = &[
-    "max.ru",
-    "oneme.ru",
-    "vk.ru",
-    "vk.com",
-    "vkontakte.ru",
-    "ok.ru",
-    "okcdn.ru",
-    "mycdn.me",
-    "vkuser.net",
-    "userapi.com",
-    "mail.ru",
-    "gosuslugi.ru",
+    "whatsapp.com",
+    "whatsapp.net",
+    "wa.me",
 ];
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -139,7 +130,7 @@ struct Settings {
     sleep_after_min: u32,
     /// Sleeping accounts are checked this often.
     check_every_min: u32,
-    /// Page zoom for every Max page, percent.
+    /// Page zoom for every WhatsApp page, percent.
     zoom: u32,
     notifications: bool,
     autostart: bool,
@@ -268,7 +259,7 @@ struct AccountView {
     net_now: net::View,
     /// The profile still has to move for a network change: the account stays closed till then.
     net_waiting: bool,
-    /// ...and it can only move after a restart of Hivo Max.
+    /// ...and it can only move after a restart of Hivo WA.
     net_restart: bool,
     /// The AI auto-reply in this account (`None` = off).
     ai: Option<autoreply::Badge>,
@@ -388,8 +379,8 @@ fn browser_args(port: Option<u16>, calls_direct: bool) -> String {
     a
 }
 
-/// In a proxied page: Max's call signalling would use WebTransport (QUIC over UDP), which no proxy
-/// carries. Without it Max uses its WebSocket, which goes through the proxy.
+/// In a proxied page: WhatsApp's call signalling would use WebTransport (QUIC over UDP), which no proxy
+/// carries. Without it WhatsApp uses its WebSocket, which goes through the proxy.
 const NO_WEBTRANSPORT: &str = "try{Object.defineProperty(window,'WebTransport',{value:undefined,writable:false,configurable:false})}catch(e){}";
 
 /// Moves a named profile from one WebView2 data directory to another (same disk: a rename). With
@@ -487,7 +478,7 @@ fn load_store<R: Runtime>(app: &AppHandle<R>) -> Store {
     store
 }
 
-/// 0.1.4 asked before every call, and Max showed its own «Разрешите доступ к микрофону в
+/// 0.1.4 asked before every call, and WhatsApp showed its own «Разрешите доступ к микрофону в
 /// настройках браузера» on top: calls now just work; «Запретить» stays as chosen.
 /// Returns true if something changed.
 fn migrate_media(store: &mut Store) -> bool {
@@ -555,7 +546,7 @@ fn settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
 // ---------- webviews ----------
 
 /// Demo mode for screenshots (`HIVOMAX_DEMO=1`): accounts show a local demo page with made-up
-/// chats instead of web.max.ru, nothing goes to the network.
+/// chats instead of web.whatsapp.com, nothing goes to the network.
 fn demo() -> bool {
     std::env::var("HIVOMAX_DEMO").is_ok_and(|v| v == "1")
 }
@@ -598,12 +589,12 @@ fn host_allowed(url: &Url) -> bool {
         .any(|h| host == *h || host.ends_with(&format!(".{h}")))
 }
 
-/// web.max.ru itself: the messenger, not a link that belongs in the browser.
+/// web.whatsapp.com itself: the messenger, not a link that belongs in the browser.
 fn is_web_max(url: &Url) -> bool {
-    url.scheme() == "https" && url.host_str() == Some("web.max.ru")
+    url.scheme() == "https" && url.host_str() == Some("web.whatsapp.com")
 }
 
-/// A request from an account's page to open Max in a new window: switches to that account
+/// A request from an account's page to open WhatsApp in a new window: switches to that account
 /// in the main window and, for a deep link (a chat), opens it there.
 fn open_in_app<R: Runtime>(app: &AppHandle<R>, id: &str, url: Url) {
     let app = app.clone();
@@ -714,7 +705,7 @@ fn layout<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// The prompt sits in the top right corner of the Max page, like a browser's.
+/// The prompt sits in the top right corner of the WhatsApp page, like a browser's.
 fn ask_bounds(
     pos: LogicalPosition<f64>,
     size: LogicalSize<f64>,
@@ -790,7 +781,7 @@ fn media_decide<R: Runtime>(
     origin: &str,
 ) -> media::win::Decision {
     use media::win::Decision;
-    // Only Max itself (web.max.ru and its call frames), never a page it linked to.
+    // Only WhatsApp itself (web.whatsapp.com and its call frames), never a page it linked to.
     let trusted = Url::parse(origin)
         .ok()
         .is_some_and(|u| u.scheme() == "https" && host_allowed(&u));
@@ -808,7 +799,7 @@ fn media_decide<R: Runtime>(
 }
 
 /// The page could not get a device although the account allows it (guard.rs waits a few seconds
-/// first, so a fallback that Max's call code tries next, such as another microphone, is not
+/// first, so a fallback that WhatsApp's call code tries next, such as another microphone, is not
 /// reported). Only when Windows' own privacy switch is off does the hint say Windows refused;
 /// otherwise the device is busy, missing or held by another program (Krisp, another call app),
 /// and the hint says that. `media-ok` (the page got the device after all) takes the hint away.
@@ -976,7 +967,7 @@ fn asks_changed<R: Runtime>(app: &AppHandle<R>) {
     }
     // Built off the current thread: this may run inside a WebView2 event, and building a webview
     // there would wait for the very thread it blocks. Built anew each time, so it is above every
-    // Max page (they are created later, on demand).
+    // WhatsApp page (they are created later, on demand).
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<State>();
@@ -1093,7 +1084,7 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
     let media = account_media(app, id);
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         .initialization_script_for_all_frames(guard::init_script(settings.files, &media))
-        // Smooth transitions for what Max shows without one (ui/motion.js); top frame only.
+        // Smooth transitions for what WhatsApp shows without one (ui/motion.js); top frame only.
         .initialization_script(MOTION_SCRIPT)
         .initialization_script_for_all_frames(if proxied { NO_WEBTRANSPORT } else { "" })
         .on_permission_request(|webview, kind| permission(&webview, kind))
@@ -1114,7 +1105,7 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
         .on_navigation(|url| {
             if !page_scheme(url) {
                 // max://, ms-…: and other app links would start another program (the
-                // desktop MAX app) next to Hivo Max.
+                // desktop MAX app) next to Hivo WA.
                 false
             } else if demo() || host_allowed(url) {
                 true
@@ -1128,14 +1119,14 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
             let id = id.to_string();
             move |url, _features| {
                 if is_web_max(&url) {
-                    // The Max page asks for another Max window (a click on its notification,
+                    // The WhatsApp page asks for another WhatsApp window (a click on its notification,
                     // «open in new tab»): show this account in the app instead of a second
-                    // Max in a browser / popup window.
+                    // WhatsApp in a browser / popup window.
                     open_in_app(&app, &id, url);
                     NewWindowResponse::Deny
                 } else if url.scheme() == "https"
                     && host_allowed(&url)
-                    && url.host_str().is_some_and(|h| !h.ends_with("max.ru"))
+                    && url.host_str().is_some_and(|h| !h.ends_with("whatsapp.com"))
                 {
                     // VK ID / Gosuslugi sign-in popups: same profile, inside the app.
                     NewWindowResponse::Allow
@@ -1262,7 +1253,7 @@ fn on_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) {
         checking
     };
     // A background check found new messages: one summary toast per account
-    // (a loaded Max page shows its own notifications).
+    // (a loaded WhatsApp page shows its own notifications).
     if checking && n > previous.unwrap_or(0) && settings(app).notifications {
         let name = state
             .store
@@ -1467,7 +1458,7 @@ fn downloads_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     Some(base.join(APP_NAME))
 }
 
-/// Every download lands in Downloads\Hivo Max under the name the page suggested (cleaned),
+/// Every download lands in Downloads\Hivo WA under the name the page suggested (cleaned),
 /// never over an existing file.
 fn download_target<R: Runtime>(app: &AppHandle<R>, suggested: &std::path::Path) -> Option<PathBuf> {
     let dir = downloads_dir(app)?;
@@ -2053,7 +2044,7 @@ fn apply_net<R: Runtime>(app: &AppHandle<R>, id: &str) {
     });
 }
 
-/// Tries a network setting before it is saved: milliseconds to open web.max.ru through it.
+/// Tries a network setting before it is saved: milliseconds to open web.whatsapp.com through it.
 #[tauri::command]
 async fn net_check<R: Runtime>(webview: Webview<R>, net: Net) -> Result<u64, String> {
     from_ui(&webview)?;
@@ -2162,7 +2153,7 @@ async fn account_remove<R: Runtime>(
     Ok(())
 }
 
-/// Native context menu for an account tile (a page menu could not draw over the Max webview).
+/// Native context menu for an account tile (a page menu could not draw over the WhatsApp webview).
 #[tauri::command(async)]
 fn account_menu<R: Runtime>(
     webview: Webview<R>,
@@ -3029,7 +3020,7 @@ pub fn main() {
             ai_models
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Hivo Max");
+        .expect("error while running Hivo WA");
 }
 
 #[cfg(test)]
@@ -3053,7 +3044,7 @@ mod tests {
     /// with the sign-in key, and back; a new account has nothing to move.
     #[test]
     fn profile_moves_for_wireguard() {
-        let base = std::env::temp_dir().join(format!("hivomax-move-{}", new_id()));
+        let base = std::env::temp_dir().join(format!("hivowa-move-{}", new_id()));
         let (shared, own) = (base.join("webview"), base.join("wg").join("ab"));
         let prof = shared.join("EBWebView").join("WV2Profile_ab");
         std::fs::create_dir_all(prof.join("Network")).unwrap();
@@ -3203,9 +3194,9 @@ mod tests {
 
     #[test]
     fn unread_from_title() {
-        assert_eq!(parse_unread("(3) MAX"), 3);
-        assert_eq!(parse_unread("MAX (12)"), 12);
-        assert_eq!(parse_unread("MAX"), 0);
+        assert_eq!(parse_unread("(3) WhatsApp"), 3);
+        assert_eq!(parse_unread("WhatsApp (12)"), 12);
+        assert_eq!(parse_unread("WhatsApp"), 0);
     }
 
     #[test]
