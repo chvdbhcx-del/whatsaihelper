@@ -166,6 +166,19 @@
   const rows = () => Array.from(document.querySelectorAll('#pane-side [role="listitem"], #pane-side [role="row"], #list .chat'));
   const rowName = (r) => { const s = r.querySelector('span[title]'); return norm(s ? s.getAttribute('title') : (r.querySelector('.nm') || {}).textContent); };
   const byName = () => { const m = {}; Object.values(meta.chats).forEach((r) => { if (r.name) m[r.name] = r; }); return m; };
+  const rowBg = (row) => {
+    // the row itself (a selected or hovered chat), else what is behind it; never its avatar
+    for (let e = row, i = 0; e && i < 2; e = e.firstElementChild && !e.firstElementChild.querySelector('img, [style*="background-image"]') && e.firstElementChild.offsetWidth > row.offsetWidth * 0.9 ? e.firstElementChild : null, i++) {
+      const c = getComputedStyle(e).backgroundColor;
+      if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) return c;
+    }
+    for (let e = row.parentElement; e; e = e.parentElement) {
+      const c = getComputedStyle(e).backgroundColor;
+      if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) return c;
+    }
+    return pal().bg;
+  };
+  const hasBadge = (row) => !!row.querySelector('[aria-label*="непрочитан" i], [aria-label*="unread" i], .cnt');
   let layer = null;
   const drawList = () => {
     const names = byName();
@@ -178,15 +191,17 @@
       if (!r || (!r.status && !r.labels.length)) return;
       const b = row.getBoundingClientRect();
       if (!clip || b.bottom < clip.top || b.top > clip.bottom || !b.height) return;
-      want.push({ r, b });
+      want.push({ r, b, row });
     });
-    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width)]).concat(meta.labels.length));
+    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width), rowBg(w.row), hasBadge(w.row)]).concat(meta.labels.length));
     if (layer.dataset.sig === sig) return;
     layer.dataset.sig = sig; layer.textContent = '';
-    want.forEach(({ r, b }) => {
-      const box = el('div', `position:absolute;display:flex;gap:4px;justify-content:flex-end;max-width:${Math.round(b.width * 0.6)}px;overflow:hidden;right:${Math.round(innerWidth - b.right + 46)}px;top:${Math.round(b.bottom - 19)}px`);
+    want.forEach(({ r, b, row }) => {
+      // on the preview line, left of the unread counter, over the end of the preview text (with the row's own background)
+      const bg = rowBg(row);
+      const box = el('div', `position:absolute;display:flex;gap:4px;justify-content:flex-end;max-width:${Math.round(b.width * 0.55)}px;overflow:hidden;padding-left:18px;background:linear-gradient(90deg, transparent, ${bg} 16px);right:${Math.round(innerWidth - b.right + (hasBadge(row) ? 44 : 14))}px;top:${Math.round(b.top + b.height / 2 + 2)}px`);
       const st = STATUSES.find((s) => s.id === r.status);
-      const tiny = (t, c, solid) => el('span', `height:15px;line-height:15px;padding:0 6px;border-radius:8px;font:600 10px system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;${solid ? `background:${c};color:#fff` : `background:${c}26;color:${c}`}`, t);
+      const tiny = (t, c, solid) => el('span', `height:17px;line-height:17px;padding:0 7px;border-radius:9px;font:600 11px system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;${solid ? `background:${c};color:#fff` : `background:color-mix(in srgb, ${c} 16%, ${bg});color:${c}`}`, t);
       if (st) box.append(tiny(st.name, st.color, true));
       r.labels.slice(0, 3).forEach((n) => box.append(tiny(n, labelColor(n))));
       layer.append(box);
