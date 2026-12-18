@@ -20,6 +20,9 @@
   let meta = load();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } draw(); };
   window.__hvMeta = () => meta; // «Входящие» and tests read it
+  // Сортировка чатов (Hivo WA settings): rules top to bottom, then time; off = WhatsApp's own list
+  let sortCfg = __SORT__;
+  window.__hvSortSet = (c) => { sortCfg = c; draw(); };
   const dark = () => document.body.classList.contains('dark') || (!document.body.classList.contains('light') && matchMedia('(prefers-color-scheme: dark)').matches);
   const pal = () => (dark()
     ? { bg: '#111b21', bar: '#1f2c34', fg: '#e9edef', mut: '#8696a0', line: '#2a3942', pop: '#233138', hov: 'rgba(134,150,160,.15)', note: '#3b3522', noteFg: '#f1e3b0' }
@@ -266,8 +269,121 @@
     return true;
   };
 
+  // ---- Сортировка чатов: our own list over WhatsApp's, in the user's order. WhatsApp's list is
+  // virtual and React's, so it is not reordered: ours covers it and opens chats through WhatsApp.
+  // Searching (text in WhatsApp's search) or «Как в WhatsApp» shows WhatsApp's list again.
+  const SORT_NAMES = { pinned: 'закреплённые', unread: 'непрочитанные', status: 'статус', labels: 'метки', done: '«Готово» в конце' };
+  const STATUS_RANK = { new: 0, work: 1, wait: 2, '': 3, done: 4 };
+  const activeRules = () => (sortCfg && sortCfg.enabled ? (sortCfg.rules || []).filter((r) => r.on).map((r) => r.id) : []);
+  const allChats = () => {
+    const st = store(); const out = [];
+    if (st) {
+      const act = activeId();
+      for (const chat of models(st.Chat)) {
+        if (!chat || !chat.id || chat.archive || chat.isNewsletter || chat.isBroadcast) continue;
+        const key = String(chat.id._serialized || chat.id);
+        const name = norm(chat.formattedTitle || chat.name || (chat.contact && (chat.contact.name || chat.contact.pushname)) || '') || ('+' + (chat.id.user || ''));
+        const lm = models(chat.msgs).filter((x) => x && x.id && !x.isNotification).pop();
+        const last = lm ? (lm.type === 'chat' ? lm.body : (MEDIA[lm.type] || 'Вложение') + (lm.caption ? ': ' + lm.caption : '')) : '';
+        let pic = '';
+        try { const p = chat.contact && chat.contact.profilePicThumb; pic = (p && (p.eurl || p.img || (p.attributes && p.attributes.eurl))) || ''; } catch (e) { pic = ''; }
+        out.push({ key, name, unread: Math.max(0, chat.unreadCount || 0), last: norm(last), mine: !!(lm && lm.id.fromMe), t: chat.t || 0, pin: !!chat.pin, group: !!chat.isGroup, muted: !!(chat.mute && chat.mute.expiration), pic, on: key === act, m: metaOf(key, name) });
+      }
+    } else {
+      // the preview page: its list
+      const cur = headerName();
+      rows().forEach((r, i) => {
+        const name = rowName(r);
+        const msg = r.querySelector('.msg');
+        out.push({ key: 'n:' + name, name, unread: Number((r.querySelector('.cnt') || {}).textContent) || 0, last: norm(msg && msg.textContent).replace(/^✓✓\s*/, ''), mine: !!(msg && msg.querySelector('.tk')),
+          t: 2e9 - i, time: norm((r.querySelector('.tm') || {}).textContent), pin: false, group: /участник/.test(r.dataset.sub || ''), muted: false, pic: '', on: name === cur, m: metaOf('n:' + name, name) });
+      });
+    }
+    return out;
+  };
+  const sortChats = (list, rules) => {
+    const key = (c) => rules.map((r) => {
+      const m = c.m || {};
+      if (r === 'pinned') return c.pin ? 0 : 1;
+      if (r === 'unread') return c.unread ? 0 : 1;
+      if (r === 'status') return STATUS_RANK[m.status || ''] ?? 3;
+      if (r === 'labels') return m.labels && m.labels.length ? 0 : 1;
+      if (r === 'done') return m.status === 'done' ? 1 : 0;
+      return 0;
+    });
+    return list.map((c) => ({ c, k: key(c) })).sort((a, b) => {
+      for (let i = 0; i < a.k.length; i++) if (a.k[i] !== b.k[i]) return a.k[i] - b.k[i];
+      return b.c.t - a.c.t;
+    }).map((x) => x.c);
+  };
+  window.__hvSortRules = (list, rules) => sortChats(list, rules); // tests
+  const ago = (t) => {
+    if (!t || t > 1.9e9) return '';
+    const d = new Date(t * 1000); const now = new Date(); const y = new Date(now); y.setDate(now.getDate() - 1);
+    if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === y.toDateString()) return 'вчера';
+    return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit' });
+  };
+  const AV_PERSON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 212 212'%3E%3Cpath fill='%23fff' d='M106 45c22 0 38 17 38 38s-16 38-38 38-38-17-38-38 16-38 38-38zm0 90c38 0 66 17 76 43a106 106 0 0 1-152 0c10-26 38-43 76-43z'/%3E%3C/svg%3E";
+  const AV_GROUP = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 212 212'%3E%3Cg fill='%23fff'%3E%3Ccircle cx='80' cy='82' r='28'/%3E%3Ccircle cx='140' cy='90' r='22'/%3E%3Cpath d='M28 160c6-26 26-40 52-40s46 14 52 40a106 106 0 0 1-104 0zM128 124c24-2 44 10 52 34a106 106 0 0 1-30 18c-2-22-10-38-22-52z'/%3E%3C/g%3E%3C/svg%3E";
+  let sortBox = null; let nativeShown = false;
+  const searching = () => {
+    const f = document.querySelector('#side [contenteditable="true"], #side input[type="text"], aside input');
+    return !!(f && norm(f.value || f.textContent));
+  };
+  const drawSort = () => {
+    const side = document.querySelector('#pane-side') || document.querySelector('#list');
+    const rules = activeRules();
+    const want = side && rules.length && !nativeShown && !searching();
+    if (!want) { if (sortBox) { sortBox.remove(); sortBox = null; } return false; }
+    const p = pal(); const rc = side.getBoundingClientRect();
+    if (!rc.width || !rc.height) return false;
+    const list = sortChats(allChats(), rules).slice(0, 300);
+    const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(rc.width), Math.round(rc.height), dark(), rules, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels]);
+    if (sortBox && sortBox.dataset.sig === sig && sortBox.isConnected) return true;
+    const scroll = sortBox ? sortBox.querySelector('.hv-sl').scrollTop : 0;
+    if (!sortBox) { sortBox = el('div'); sortBox.id = 'hv-sort'; document.body.append(sortBox); }
+    sortBox.dataset.sig = sig;
+    sortBox.setAttribute('style', `position:fixed;z-index:40;left:${rc.left}px;top:${rc.top}px;width:${rc.width}px;height:${rc.height}px;display:flex;flex-direction:column;background:${p.bg};color:${p.fg};font:14px/1.35 "Segoe UI","Helvetica Neue",Helvetica,Arial,sans-serif`);
+    sortBox.textContent = '';
+    const bar = el('div', `flex:none;display:flex;align-items:center;gap:8px;padding:6px 20px 8px;font-size:12.5px;color:${p.mut}`);
+    bar.append(el('span', 'flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', '⇅ Сортировка: ' + rules.map((r) => SORT_NAMES[r]).join(', ')));
+    const nat = el('button', `flex:none;border:0;background:none;font:inherit;font-weight:500;color:#00a884;cursor:pointer;padding:2px 4px`, 'Как в WhatsApp');
+    nat.title = 'Показать список WhatsApp как есть (до перезагрузки страницы). Отключить совсем: Настройки Hivo WA → Сортировка чатов';
+    nat.addEventListener('click', () => { nativeShown = true; draw(); });
+    bar.append(nat);
+    const sl = el('div', 'flex:1;overflow-y:auto;padding:0 8px'); sl.className = 'hv-sl';
+    list.forEach((c) => {
+      const m = c.m || {};
+      const row = el('div', `display:flex;align-items:center;gap:13px;height:72px;padding:0 12px;border-radius:10px;cursor:pointer;${c.on ? `background:${p.hov2 || (dark() ? '#2a3942' : '#f0f2f5')}` : ''}`);
+      row.onmouseenter = () => { if (!c.on) row.style.background = dark() ? '#202c33' : '#f5f6f6'; };
+      row.onmouseleave = () => { if (!c.on) row.style.background = ''; };
+      row.addEventListener('click', () => { window.__hvOpenChat(c.key); });
+      const av = el('div', `flex:none;width:49px;height:49px;border-radius:50%;background:${dark() ? '#6a7175' : '#dfe5e7'} url("${c.pic || (c.group ? AV_GROUP : AV_PERSON)}") center/cover no-repeat`);
+      const mid = el('div', `flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:2px;border-bottom:1px solid ${c.on ? 'transparent' : p.line}`);
+      const top = el('div', 'display:flex;align-items:center;gap:8px');
+      top.append(el('span', 'flex:1;min-width:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', c.name));
+      top.append(el('span', `flex:none;font-size:12px;color:${c.unread ? (dark() ? '#00a884' : '#1fa855') : p.mut}`, c.time || ago(c.t)));
+      const bot = el('div', 'display:flex;align-items:center;gap:6px');
+      const pv = el('span', `flex:1;min-width:0;font-size:14px;color:${p.mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`);
+      if (c.mine) pv.append(el('span', 'color:#53bdeb;letter-spacing:-3px;margin-right:6px', '✓✓'));
+      pv.append(document.createTextNode(c.last || ''));
+      bot.append(pv);
+      const st = STATUSES.find((x) => x.id === m.status);
+      const tiny = (t, col, solid) => el('span', `flex:none;height:17px;line-height:17px;padding:0 7px;border-radius:9px;font:600 11px system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;${solid ? `background:${col};color:#fff` : `background:color-mix(in srgb, ${col} 16%, ${p.bg});color:${col}`}`, t);
+      if (st) bot.append(tiny(st.name, st.color, true));
+      (m.labels || []).slice(0, 2).forEach((n) => bot.append(tiny(n, labelColor(n))));
+      if (c.pin) bot.append(el('span', `flex:none;color:${p.mut};font-size:13px`, '📌'));
+      if (c.unread) bot.append(el('span', `flex:none;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:${dark() ? '#00a884' : '#25d366'};color:${dark() ? '#111b21' : '#fff'};font-weight:600;font-size:12px;line-height:20px;text-align:center`, String(c.unread)));
+      mid.append(top, bot); row.append(av, mid); sl.append(row);
+    });
+    sortBox.append(bar, sl);
+    sl.scrollTop = scroll;
+    return true;
+  };
+
   let queued = false;
-  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { drawStrip(); drawList(); } catch (e) { /* the page is changing */ } }); };
+  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { drawStrip(); if (drawSort()) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } } else drawList(); } catch (e) { /* the page is changing */ } }); };
   new MutationObserver(draw).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   addEventListener('resize', draw); document.addEventListener('scroll', draw, true);
   addEventListener('storage', (e) => { if (e.key === KEY) { meta = load(); draw(); } });

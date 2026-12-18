@@ -32,6 +32,7 @@ set.chats.forEach(([n, m, c, col, , sub], i) => {
   el.className = 'chat' + (i === 0 ? ' on' : '');
   el.innerHTML = `<div class="av"></div><div class="mid"><div class="row"><span class="nm"></span><span class="tm${c ? ' un' : ''}">${TIMES[i] || 'вс'}</span></div><div class="row"><span class="msg"></span>${c ? `<span class="cnt">${c}</span>` : ''}</div></div>`;
   avatar(el.querySelector('.av'), sub);
+  el.dataset.sub = sub || '';
   el.querySelector('.nm').textContent = n;
   const mine = m.startsWith('✓✓ ');
   el.querySelector('.msg').textContent = mine ? m.slice(3) : m;
