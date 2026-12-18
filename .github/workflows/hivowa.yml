@@ -130,11 +130,14 @@ jobs:
           APK="HivoWA-${VERSION}-android.apk"
           [ "$(cat dla/version.txt)" = "$VERSION" ] || { echo "::error::Android version $(cat dla/version.txt) differs from $VERSION"; exit 1; }
           mkdir out && cp "dl/out/$EXE" "dla/out/$APK" out/ && cd out
+          # fixed names for the README download links (releases/latest/download/HivoWA-setup.exe, HivoWA.apk);
+          # both names are in the signed sums, so an updater that picks either file can verify it
+          cp "$EXE" HivoWA-setup.exe && cp "$APK" HivoWA.apk
           SIGNED="Уже установленные приложения обновятся сами."
           if [ -n "${UPDATE_SIGNING_KEY:-}" ]; then
-            sha256sum "$EXE" > SHA256SUMS-hivowa.txt
+            sha256sum "$EXE" HivoWA-setup.exe > SHA256SUMS-hivowa.txt
             "$GITHUB_WORKSPACE/src/.github/scripts/sign-sums.sh" SHA256SUMS-hivowa.txt "$TAG"
-            sha256sum "$APK" > SHA256SUMS-hivowa-android.txt
+            sha256sum "$APK" HivoWA.apk > SHA256SUMS-hivowa-android.txt
             "$GITHUB_WORKSPACE/src/.github/scripts/sign-sums.sh" SHA256SUMS-hivowa-android.txt "$TAG"
           else
             echo "::warning::UPDATE_SIGNING_KEY is not set: published without signed checksums, installed apps will not update from it"
