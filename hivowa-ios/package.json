@@ -1,0 +1,13 @@
+{
+  "name": "hivowa-ios",
+  "private": true,
+  "type": "module",
+  "description": "Hivo WA для iPhone: WhatsApp Web через Cloudflare Worker + авто-повтор",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.136.1"
+  }
+}

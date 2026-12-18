@@ -1,0 +1,150 @@
+// Usage: node tools/preview/shoot.mjs <outdir> [scenario...]
+// Renders the Hivo WA window (rail + account page / settings) with mocked IPC and demo data.
+import { createRequire } from 'node:module'; const { chromium } = createRequire(import.meta.url)('playwright'); import { serve } from './serve.mjs'; import fs from 'node:fs';
+const out = process.argv[2] || 'shots'; fs.mkdirSync(out, { recursive: true });
+const ALL = {
+  'tpl-3-chat-light': { s: 'main', scheme: 'light', slash: true, dpr: 2 }, 'tpl-4-chat-dark': { s: 'main', scheme: 'dark', slash: true, dpr: 2 },
+  'tpl-1-settings-light': { s: 'settings', scheme: 'light', el: '#tpl', dpr: 2 }, 'tpl-2-edit-dark': { s: 'settings', scheme: 'dark', el: '#tpl', click: 'pane:#tplAdd', dpr: 2 },
+  // Резервная копия
+  'backup-1-light': { s: 'settings', scheme: 'light', el: '#backup', dpr: 2 },
+  // Ctrl+K
+  'switch-1-light': { s: 'settings', scheme: 'light', dpr: 2, sw: '' }, 'switch-2-dark': { s: 'settings', scheme: 'dark', dpr: 2, sw: 'pod' },
+  // Сортировка чатов
+  'sort-1-list-light': { s: 'main', scheme: 'light', dpr: 2 }, 'sort-2-list-dark': { s: 'main', scheme: 'dark', dpr: 2 },
+  'sort-3-settings-light': { s: 'settings', scheme: 'light', el: '#sort', dpr: 2 }, 'sort-4-settings-dark': { s: 'settings', scheme: 'dark', el: '#sort', dpr: 2 },
+  'sort-5-off-light': { s: 'main', scheme: 'light', dpr: 2, sortoff: true },
+  // «Входящие»
+  'in-1-light': { s: 'inpage', scheme: 'light', dpr: 2 }, 'in-2-dark': { s: 'inpage', scheme: 'dark', dpr: 2 },
+  'in-3-filter-light': { s: 'inpage', scheme: 'light', click: 'pane:.in-f >> nth=2', dpr: 2 }, 'in-4-empty-light': { s: 'inpage-inempty', scheme: 'light', dpr: 2 },
+  // Метки, статусы, заметки (src/labels.js)
+  'lb-1-chat-light': { s: 'main', scheme: 'light', dpr: 2 }, 'lb-2-chat-dark': { s: 'main', scheme: 'dark', dpr: 2 },
+  'lb-3-status-light': { s: 'main', scheme: 'light', dpr: 2, lbclick: '#hv-lb span' }, 'lb-4-labels-dark': { s: 'main', scheme: 'dark', dpr: 2, lbclick: '#hv-lb span >> nth=1' },
+  // «Авто-повтор» (deviceScaleFactor 2)
+  'rp-1-settings-light': { s: 'rppage', scheme: 'light', h: 1250, dpr: 2 }, 'rp-2-settings-dark': { s: 'rppage', scheme: 'dark', h: 1250, dpr: 2 },
+  'rp-3-waiting-light': { s: 'rppage', scheme: 'light', click: 'pane:#rpTabWaiting', dpr: 2 }, 'rp-4-waiting-dark': { s: 'rppage', scheme: 'dark', click: 'pane:#rpTabWaiting', dpr: 2 },
+  'rp-5-journal-light': { s: 'rppage', scheme: 'light', click: 'pane:#rpTabJournal', dpr: 2 }, 'rp-6-journal-dark': { s: 'rppage', scheme: 'dark', click: 'pane:#rpTabJournal', dpr: 2 },
+  'rp-7-off-light': { s: 'rppage-rpoff', scheme: 'light', dpr: 2 },
+  'rp-8-own-text-light': { s: 'rppage', scheme: 'light', h: 1250, click: 'pane:label.radio >> nth=1', dpr: 2 },
+  'rp-9-chat-light': { s: 'main-rp', scheme: 'light', dpr: 2 }, 'rp-10-chat-dark': { s: 'main-rp', scheme: 'dark', dpr: 2 },
+  'rp-11-small': { s: 'rppage', scheme: 'light', w: 600, h: 600, click: 'pane:#rpTabWaiting', dpr: 2 },
+  'main-light': { s: 'main', scheme: 'light' }, 'main-dark': { s: 'main', scheme: 'dark' },
+  'settings-light': { s: 'settings', scheme: 'light' }, 'settings-dark': { s: 'settings', scheme: 'dark' },
+  'settings-scrolled': { s: 'settings', scheme: 'light', scroll: 9999 },
+  'update-light': { s: 'main-update', scheme: 'light' }, 'settings-update': { s: 'settings-update', scheme: 'dark' },
+  'many-dark': { s: 'many', scheme: 'dark' }, 'one-light': { s: 'one', scheme: 'light' },
+  'empty-dark': { s: 'empty', scheme: 'dark' },
+  'small-light': { s: 'main', scheme: 'light', w: 600, h: 440 }, 'small-settings': { s: 'settings', scheme: 'light', w: 600, h: 440 },
+  'hover-rail': { s: 'main', scheme: 'dark', hover: 'rail:.acct[data-id=a3]' },
+  'focus-keyboard': { s: 'settings', scheme: 'light', tabs: 6 },
+  'focus-rail-active': { s: 'main', scheme: 'dark', rail: ['Tab'] },
+  'focus-rail-next': { s: 'many', scheme: 'dark', rail: ['Tab', 'ArrowDown'] },
+  'focus-rail-end': { s: 'many', scheme: 'light', rail: ['Tab', 'End', 'Tab'] },
+  'rail-reorder': { s: 'many', scheme: 'dark', rail: ['Tab', 'ArrowDown', 'Alt+ArrowDown', 'Alt+ArrowDown'] },
+  'install-busy': { s: 'settings-update', scheme: 'dark', click: 'pane:#install', confirm: true },
+  'rail-install-busy': { s: 'main-update', scheme: 'light', click: 'rail:#update', confirm: true },
+  'check-busy': { s: 'settings', scheme: 'light', scroll: 9999, click: 'pane:#check' },
+  'settings-allremoved': { s: 'settings-one', scheme: 'light', click: 'pane:.acc .rm', confirm: true },
+  'settings-one': { s: 'settings-one', scheme: 'dark' },
+  // Hivo dialogs (instead of the system confirm) and the rail asking through the panel
+  'dialog-remove': { s: 'settings', scheme: 'light', click: 'pane:.acc .rm' }, 'dialog-remove-dark': { s: 'main', scheme: 'dark', menu: ['remove', 'a2'] },
+  'longname-small': { s: 'settings-longname', scheme: 'dark', w: 600, h: 440 },
+  'small-update': { s: 'main-update', scheme: 'light', w: 600, h: 440 },
+  'sleep-off': { s: 'settings-nosleep', scheme: 'dark' },
+  'symbols-light': { s: 'settings-symbols', scheme: 'light' }, 'symbols-dark': { s: 'symbols', scheme: 'dark' },
+  'install-fail': { s: 'settings-update-fail', scheme: 'dark', click: 'pane:#install', confirm: true },
+  'install-fail-light': { s: 'settings-update-fail', scheme: 'light', click: 'pane:#install', confirm: true },
+  'small-settings-update': { s: 'settings-update', scheme: 'light', w: 600, h: 440, scroll: 9999 },
+  'broadcast-light': { s: 'bcpage', scheme: 'light' }, 'broadcast-dark': { s: 'bcpage', scheme: 'dark' },
+  'broadcast-paused': { s: 'bcpage-bcpaused', scheme: 'light', h: 1400 }, 'broadcast-small': { s: 'bcpage', scheme: 'light', w: 600, h: 440 },
+  'd1-empty-light': { s: 'bcpage-bcempty', scheme: 'light', h: 1300 }, 'd2-draft-light': { s: 'bcpage-bcdraft', scheme: 'light', h: 2000 },
+  'd3-running-light': { s: 'bcpage', scheme: 'light', h: 2000 }, 'd4-running-dark': { s: 'bcpage', scheme: 'dark', h: 2000 },
+  'd5-trialdone-light': { s: 'bcpage-bctrial', scheme: 'light' }, 'd6-paused-dark': { s: 'bcpage-bcpaused', scheme: 'dark', h: 2000 },
+  'd7-variant2-light': { s: 'bcpage-bcdraft', scheme: 'light', el: '#bcPreview', click: 'pane:#bcNext' },
+  // **жирный**, __курсив__, ~~зачёркнутый~~ in the text
+  'bold-1-text-light': { s: 'bcpage-bcdraft-bcbold', scheme: 'light', el: 'section:has(#bcText) h2', h: 1100 },
+  'bold-2-text-dark': { s: 'bcpage-bcdraft-bcbold', scheme: 'dark', el: 'section:has(#bcText) h2', h: 1100 },
+  // photos and documents in the broadcast
+  'att-1-text-light': { s: 'bcpage-bcdraft-bcatt', scheme: 'light', el: 'section:has(#bcText) h2', h: 1000 },
+  'att-2-text-dark': { s: 'bcpage-bcdraft-bcatt', scheme: 'dark', el: 'section:has(#bcText) h2', h: 1000 },
+  'att-3-variant2-light': { s: 'bcpage-bcdraft-bcatt', scheme: 'light', el: 'section:has(#bcText) h2', h: 1000, click: 'pane:#bcNext' },
+  'att-4-variant3-dark': { s: 'bcpage-bcdraft-bcatt', scheme: 'dark', el: 'section:has(#bcText) h2', h: 1000, click: 'pane:#bcNext', click2: 'pane:#bcNext' },
+  'att-5-running-light': { s: 'bcpage-bcatt', scheme: 'light', h: 2000 },
+  'att-6-small': { s: 'bcpage-bcdraft-bcatt', scheme: 'light', el: '.bc-att-head', w: 600, h: 440 },
+  // a set of photos per company (texts 1–2 and 3–4)
+  'pool-1-light': { s: 'bcpage-bcdraft-bccompany', scheme: 'light', el: 'section:has(#bcText) h2', h: 1100 },
+  'pool-2-company2-dark': { s: 'bcpage-bcdraft-bccompany', scheme: 'dark', el: 'section:has(#bcText) h2', h: 1100, click: 'pane:#bcNext', click2: 'pane:#bcNext' },
+  'pool-3-tap-chip-light': { s: 'bcpage-bcdraft-bccompanyedit', scheme: 'light', el: 'section:has(#bcText) h2', h: 1100, click: 'pane:.chip[data-id=p6][data-v="2"]' },
+  'pool-4-small': { s: 'bcpage-bcdraft-bccompany', scheme: 'light', el: '.bc-atts', w: 600, h: 440 },
+  'att-7-empty-light': { s: 'bcpage-bcdraft', scheme: 'light', el: 'section:has(#bcText) h2', h: 900 },
+  'rail-bc-click': { s: 'main', scheme: 'light', click: 'rail:#bcast' },
+  'calls-light': { s: 'settings-calls', scheme: 'light', calls: true }, 'calls-dark': { s: 'settings-calls', scheme: 'dark', calls: true },
+  'calls-small': { s: 'settings-calls', scheme: 'light', w: 600, h: 440, calls: true },
+  'calls-mictest': { s: 'settings-calls', scheme: 'light', calls: true, click: 'pane:#micTest', wait: 1200 },
+  // «Автоответ в нерабочее время»
+  'night-light': { s: 'settings-night', scheme: 'light', el: '#night', h: 1250 }, 'night-dark': { s: 'settings-night', scheme: 'dark', el: '#night', h: 1250 },
+  'night-now-light': { s: 'settings-nightnow', scheme: 'light', el: '#night', h: 1400 }, 'night-now-dark': { s: 'settings-nightnow', scheme: 'dark', el: '#night', h: 1400 }, 'night-off-light': { s: 'settings', scheme: 'light', el: '#night' },
+  'night-small': { s: 'settings-night', scheme: 'light', el: '#night', w: 600, h: 440 },
+  'net-light': { s: 'settings-net', scheme: 'light', el: '#net' }, 'net-dark': { s: 'settings-net', scheme: 'dark', el: '#net' },
+  'net-app-proxy-light': { s: 'settings-net', scheme: 'light', el: '#net', click: 'pane:.net-acc[data-lane=app] .net-change', then: 'pane:.net-acc[data-lane=app] .net-kind >> nth=1', type: ['pane:.net-acc[data-lane=app] .net-field', 'socks5://login:pass@45.10.22.7:1080'] },
+  'net-acc-wg-dark': { s: 'settings-net', scheme: 'dark', el: '#net', click: 'pane:.net-acc[data-lane=a3] .net-change', then: 'pane:.net-acc[data-lane=a3] .net-kind >> nth=3' },
+  'net-fail-light': { s: 'settings-netfail', scheme: 'light', el: '#net', click: 'pane:.net-acc[data-lane=a3] .net-change', then: 'pane:.net-acc[data-lane=a3] .net-kind >> nth=2', type: ['pane:.net-acc[data-lane=a3] .net-field', '1.2.3.4:1080:login:pass'], then2: 'pane:.net-acc[data-lane=a3] .net-save', wait: 900 },
+  'net-small': { s: 'settings-net', scheme: 'dark', el: '#net', w: 600, h: 440 },
+  'add-light': { s: 'settings-net', scheme: 'light', click: 'pane:#add', then: 'pane:#addForm .net-kind >> nth=2', type: ['pane:#addForm .net-field', 'socks5://login:pass@45.10.22.7:1080'] },
+  'add-dark': { s: 'settings-net', scheme: 'dark', click: 'pane:#add', then: 'pane:#addForm .net-kind >> nth=3' },
+  'add-from-rail': { s: 'main', scheme: 'light', click: 'rail:#add', wait: 900 },
+  // ИИ-автоответчик (deviceScaleFactor 2)
+  // the «ИИ-ответы» module: rail button → its own panel with tabs «Настройки», «Чаты», «Журнал»
+  'ai-1-module-light': { s: 'aipage', scheme: 'light', h: 1900, dpr: 2 },
+  'ai-2-module-dark': { s: 'aipage', scheme: 'dark', h: 1900, dpr: 2 },
+  'ai-3-chats-light': { s: 'aipage', scheme: 'light', click: 'pane:#aiTabChats', dpr: 2 },
+  'ai-4-journal-light': { s: 'aipage', scheme: 'light', click: 'pane:#aiTabJournal', dpr: 2 },
+  'ai-3-chats-dark': { s: 'aipage', scheme: 'dark', click: 'pane:#aiTabChats', dpr: 2 },
+  'ai-4-journal-dark': { s: 'aipage', scheme: 'dark', click: 'pane:#aiTabJournal', dpr: 2 },
+  'ai-rail-click': { s: 'main-ai', scheme: 'light', click: 'rail:#aiBtn', dpr: 2 },
+  'ai-rail-light': { s: 'main-ai', scheme: 'light', dpr: 2 }, 'ai-rail-dark': { s: 'main-ai', scheme: 'dark', dpr: 2 },
+  'ai-off-light': { s: 'aipage-aioff', scheme: 'light', dpr: 2 },
+  'ai-test-light': { s: 'aipage', scheme: 'light', el: '#aiKinds', click: 'pane:#aiTest', wait: 900, dpr: 2 },
+  'ai-small': { s: 'aipage', scheme: 'light', w: 600, h: 600, dpr: 2 },
+  'ai-small-chats': { s: 'aipage', scheme: 'dark', w: 600, h: 600, click: 'pane:#aiTabChats', dpr: 2 },
+  // the key tells the service, the model list comes from the service (0.3.x: «все ИИ»)
+  'ai-5-key-openrouter-light': { s: 'aipage-aipaste', scheme: 'light', el: 'section.card:has(#aiKinds)', type: ['pane:#aiKey', 'sk-or-v1-8d2f4a1c9b7e6d5f3a2b1c0d9e8f7a6b'], typeWait: 1400, click2: 'pane:#aiModel', wait: 600, dpr: 2 },
+  'ai-6-key-openrouter-dark': { s: 'aipage-aipaste', scheme: 'dark', el: 'section.card:has(#aiKinds)', type: ['pane:#aiKey', 'sk-or-v1-8d2f4a1c9b7e6d5f3a2b1c0d9e8f7a6b'], typeWait: 1400, click2: 'pane:#aiModel', wait: 600, dpr: 2 },
+  'ai-7-model-retired-light': { s: 'aipage-aiold', scheme: 'light', el: 'section.card:has(#aiKinds)', wait: 700, dpr: 2 },
+  'ai-7b-model-retired-dark': { s: 'aipage-aiold', scheme: 'dark', el: 'section.card:has(#aiKinds)', wait: 700, dpr: 2 },
+  'ai-settings-link': { s: 'settings-ai', scheme: 'light', el: '#aiLink', h: 700, dpr: 2 },
+  'ask-mic-light': { s: 'main-ask-mic', scheme: 'light' }, 'ask-mic-dark': { s: 'main-ask-mic', scheme: 'dark' },
+  'ask-blocked': { s: 'main-ask-blocked', scheme: 'light' }, 'ask-system': { s: 'main-ask-system', scheme: 'light' }, 'ask-busy': { s: 'main-ask-busy', scheme: 'light' }, 'ask-busy-dark': { s: 'main-ask-busy', scheme: 'dark' }, 'ask-system-dark': { s: 'main-ask-system', scheme: 'dark' }, 'ask-small': { s: 'main-ask-mic', scheme: 'dark', w: 600, h: 440 },
+};
+const pick = process.argv.slice(3).length ? process.argv.slice(3) : Object.keys(ALL);
+const srv = await serve(); const port = srv.address().port;
+// fake microphone / camera for «Проверить» (a beep and a test picture), no permission prompt
+const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+for (const name of pick) {
+  const c = ALL[name];
+  const ctx = await browser.newContext({ viewport: { width: c.w || 1280, height: c.h || 820 }, colorScheme: c.scheme, deviceScaleFactor: c.dpr || 1, reducedMotion: 'reduce', locale: 'ru-RU' });
+  const page = await ctx.newPage();
+  page.on('dialog', (d) => d.accept()); const errs = []; page.on('pageerror', (e) => errs.push(String(e))); page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+  await page.goto(`http://127.0.0.1:${port}/?s=${c.s}`); await page.waitForTimeout(700);
+  if (c.calls) { await page.evaluate(() => window.__HV.emit('focus-calls')); await page.waitForTimeout(500); }
+  if (c.el) await page.frameLocator('#pane').locator(c.el).evaluate((el) => el.scrollIntoView());
+  if (c.scroll) await page.frameLocator('#pane').locator('#page').evaluate((el, y) => el.scrollTo(0, y), c.scroll);
+  if (c.hover) { const [fr, sel] = c.hover.split(':'); await page.frameLocator('#' + fr).locator(sel).hover(); await page.waitForTimeout(400); }
+  if (c.rail) { await page.frameLocator('#rail').locator('body').evaluate((b) => { b.tabIndex = -1; b.focus(); }); for (const k of c.rail) { await page.keyboard.press(k); await page.waitForTimeout(60); } await page.waitForTimeout(200); }
+  if (c.click) { const [fr, sel] = c.click.split(':'); await page.frameLocator('#' + fr).locator(sel).first().click(); await page.waitForTimeout(300); await page.mouse.move(0, 0); }
+  if (c.then) { const [fr, sel] = c.then.split(':'); await page.frameLocator('#' + fr).locator(sel).first().click(); await page.waitForTimeout(300); }
+  if (c.type) { const [fr, sel] = c.type[0].split(':'); await page.frameLocator('#' + fr).locator(sel).fill(c.type[1]); await page.waitForTimeout(c.typeWait || 150); }
+  if (c.then2) { const [fr, sel] = c.then2.split(':'); await page.frameLocator('#' + fr).locator(sel).first().click(); await page.waitForTimeout(300); }
+  if (c.click2) { const [fr, sel] = c.click2.split(':'); await page.frameLocator('#' + fr).locator(sel).first().click(); await page.waitForTimeout(300); await page.mouse.move(0, 0); }
+  if (c.menu) { await page.evaluate(([action, id]) => window.__HV.emit('menu', { action, id }), c.menu); await page.waitForTimeout(900); }
+  if (c.confirm) { await page.frameLocator('#pane').locator('dialog.hv-dialog button[value=yes]').click(); await page.waitForTimeout(500); }
+  if (c.tabs) { await page.frameLocator('#pane').locator('body').click({ position: { x: 5, y: 5 } }); for (let i = 0; i < c.tabs; i++) await page.keyboard.press('Tab'); await page.waitForTimeout(200); }
+  if (c.sw !== undefined) { const f = page.frameLocator('#pane'); await f.locator('body').evaluate(() => window.hvSwitcher(false)); await page.waitForTimeout(300); if (c.sw) await page.keyboard.type(c.sw); await page.waitForTimeout(300); }
+  if (c.sortoff) { await page.frameLocator('#pane').locator('body').evaluate(() => window.__hvSortSet({ enabled: false, rules: [] })); await page.waitForTimeout(300); }
+  if (c.lbclick) { const f = page.frameLocator('#pane'); await f.locator(c.lbclick).first().dispatchEvent('mousedown'); await page.waitForTimeout(300); }
+  if (c.slash) { const inp = page.frameLocator('#pane').locator('#input'); await inp.click(); await page.keyboard.type('/д'); await page.waitForTimeout(300); await page.keyboard.press('Backspace'); await page.waitForTimeout(300); }
+  await page.waitForTimeout(c.wait || 300);
+  await page.screenshot({ path: `${out}/${name}.png` });
+  if (errs.length) console.log(name, 'ERRORS:', errs.join(' | '));
+  await ctx.close();
+}
+await browser.close(); srv.close(); console.log('ok', pick.length, '->', out);

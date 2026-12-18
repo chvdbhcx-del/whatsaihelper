@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hivo WA</title>
+<link rel="stylesheet" href="hivo.css">
+<link rel="stylesheet" href="rail.css">
+</head>
+<body>
+  <nav class="rail">
+    <button class="folder inb ripple" id="inBtn" aria-label="Входящие" title="Входящие">
+      <span class="f-icon"></span><span class="f-title">Входящие</span>
+    </button>
+    <button class="folder bcast ripple" id="bcast" aria-label="Рассылка по базе" title="Рассылка по базе">
+      <span class="f-icon"></span><span class="f-title">Рассылка</span>
+    </button>
+    <button class="folder aib ripple" id="aiBtn" aria-label="ИИ-автоответчик" title="ИИ-автоответчик">
+      <span class="f-icon"></span><span class="f-title">ИИ-ответы</span>
+    </button>
+    <button class="folder rpb ripple" id="rpBtn" aria-label="Авто-повтор" title="Авто-повтор">
+      <span class="f-icon"></span><span class="f-title">Повтор</span>
+    </button>
+    <div class="divider top"></div>
+    <div class="tabs-wrap">
+      <div class="tabs" id="list" role="tablist" aria-orientation="vertical" aria-label="Аккаунты">
+        <div class="pill" id="pill" aria-hidden="true"></div>
+      </div>
+      <button class="more-unread up" id="moreAbove" tabindex="-1" aria-hidden="true" title="Выше есть непрочитанные" hidden></button>
+      <button class="more-unread down" id="moreBelow" tabindex="-1" aria-hidden="true" title="Ниже есть непрочитанные" hidden></button>
+    </div>
+    <div class="divider"></div>
+    <button class="folder add ripple" id="add" aria-label="Добавить аккаунт" title="Добавить аккаунт">
+      <span class="f-icon"></span><span class="f-title">Добавить</span>
+    </button>
+    <button class="folder upd ripple" id="update" aria-label="Установить обновление" hidden>
+      <span class="f-icon"></span><span class="f-title">Установить</span>
+    </button>
+    <button class="folder ripple" id="settings" aria-label="Настройки" title="Настройки">
+      <span class="f-icon"></span><span class="f-title">Настройки</span>
+    </button>
+  </nav>
+  <script src="icons.js"></script>
+  <script src="rail.js"></script>
+</body>
+</html>
