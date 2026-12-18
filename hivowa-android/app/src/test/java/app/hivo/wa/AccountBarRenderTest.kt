@@ -52,9 +52,9 @@ class AccountBarRenderTest {
         bar.render(tiles(), settingsOpen = false, updateReady = true) // again, now that the tiles have a size
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bar.draw(Canvas(bmp))
-        // the first tile's circle is the demo account's blue
+        // the first tile's circle is the demo account's green (#00A884)
         val c = bmp.getPixel((32 * dp).toInt(), (30 * dp).toInt() + (8 * dp).toInt())
-        assertTrue("tile not drawn: ${Integer.toHexString(c)}", (c and 0xff) > 0xc0 && ((c shr 16) and 0xff) < 0x40)
+        assertTrue("tile not drawn: ${Integer.toHexString(c)}", ((c shr 8) and 0xff) > 0x90 && ((c shr 16) and 0xff) < 0x40)
         System.getProperty("hivo.shots")?.let { dir ->
             File(dir).mkdirs()
             File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }

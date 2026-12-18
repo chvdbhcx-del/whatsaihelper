@@ -17,17 +17,17 @@ class RulesTest {
 
     @Test
     fun navigation() {
-        assertEquals(Rules.Nav.INSIDE, Rules.navigation("https://web.max.ru/123"))
-        assertEquals(Rules.Nav.INSIDE, Rules.navigation("https://id.vk.com/auth"))
+        assertEquals(Rules.Nav.INSIDE, Rules.navigation("https://web.whatsapp.com/"))
+        assertEquals(Rules.Nav.INSIDE, Rules.navigation("https://mmg.whatsapp.net/v/t62/x.enc"))
         assertEquals(Rules.Nav.EXTERNAL, Rules.navigation("https://example.com/"))
-        assertEquals(Rules.Nav.EXTERNAL, Rules.navigation("https://max.ru.evil.com/"))
-        assertEquals(Rules.Nav.EXTERNAL, Rules.navigation("http://web.max.ru/"))
+        assertEquals(Rules.Nav.EXTERNAL, Rules.navigation("https://whatsapp.com.evil.com/"))
+        assertEquals(Rules.Nav.EXTERNAL, Rules.navigation("http://web.whatsapp.com/"))
         assertEquals(Rules.Nav.EXTERNAL, Rules.navigation("tel:+79990000000"))
         assertEquals(Rules.Nav.BLOCK, Rules.navigation("intent://scan/#Intent;scheme=zxing;end"))
         assertEquals(Rules.Nav.BLOCK, Rules.navigation("file:///sdcard/DCIM/a.jpg"))
         assertEquals(Rules.Nav.BLOCK, Rules.navigation("content://media/external/images/1"))
-        assertTrue(Rules.hostAllowed("st.max.ru"))
-        assertFalse(Rules.hostAllowed("notmax.ru"))
+        assertTrue(Rules.hostAllowed("static.whatsapp.net"))
+        assertFalse(Rules.hostAllowed("notwhatsapp.com"))
     }
 
     @Test
