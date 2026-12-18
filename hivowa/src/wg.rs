@@ -811,7 +811,12 @@ fn service(
 /// Tries a config before it is saved: a tunnel of its own, a connection to web.whatsapp.com through it.
 /// Returns how long the connection took, in milliseconds.
 pub async fn check(cfg: Config) -> Result<u64, String> {
-    check_target(cfg, Target::Host(CHECK_HOST.into()), 443).await
+    let ms = check_target(cfg.clone(), Target::Host(CHECK_HOST.into()), 443).await?;
+    // photos, voice messages and files come from WhatsApp's media servers
+    check_target(cfg, Target::Host("mmg.whatsapp.net".into()), 443)
+        .await
+        .map_err(|_| "Туннель открывает web.whatsapp.com, но не сервер файлов WhatsApp (mmg.whatsapp.net): фото, голосовые и файлы не загрузятся.".to_string())?;
+    Ok(ms)
 }
 
 pub(crate) async fn check_target(cfg: Config, target: Target, port: u16) -> Result<u64, String> {

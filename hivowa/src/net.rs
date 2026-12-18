@@ -36,6 +36,8 @@ use crate::wg;
 pub const APP_LANE: &str = "app";
 /// A check opens this site.
 const CHECK_HOST: &str = "web.whatsapp.com";
+/// WhatsApp's media server (photos, voice messages, files), checked as well.
+const MEDIA_HOST: &str = "mmg.whatsapp.net";
 /// One step with a proxy (connect, log in, open) may take this long.
 const STEP: Duration = Duration::from_secs(20);
 
@@ -696,10 +698,16 @@ pub async fn check(net: Net) -> Result<u64, String> {
         Net::Proxy { url } => {
             let p = parse_proxy(&url)?;
             let t0 = Instant::now();
-            proxy_open(&p, CHECK_HOST, 443)
+            let ms = proxy_open(&p, CHECK_HOST, 443)
                 .await
                 .map(|_| t0.elapsed().as_millis() as u64)
-                .map_err(|e| e.text())
+                .map_err(|e| e.text())?;
+            // photos, voice messages and files come from WhatsApp's media servers: a proxy that opens
+            // the page but not them gives chats without pictures and files that never load
+            proxy_open(&p, MEDIA_HOST, 443).await.map_err(|_| {
+                format!("Прокси открывает {CHECK_HOST}, но не пускает к серверу файлов WhatsApp ({MEDIA_HOST}): фото, голосовые и файлы не загрузятся.")
+            })?;
+            Ok(ms)
         }
         Net::Wg { conf } => wg::check(wg::parse(&conf)?).await,
     }

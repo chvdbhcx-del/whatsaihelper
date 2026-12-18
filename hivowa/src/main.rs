@@ -82,6 +82,8 @@ const MAX_ORIGINS: &[&str] = &["https://web.whatsapp.com"];
 const TEMPLATES_SCRIPT: &str = include_str!("templates.js");
 /// Метки, статусы и заметки: kept in each account page's own storage.
 const LABELS_SCRIPT: &str = include_str!("labels.js");
+/// «Только личные сообщения» of one account.
+const PERSONAL_SCRIPT: &str = include_str!("personal.js");
 /// Most templates kept, and the longest text.
 const TEMPLATES_MAX: usize = 200;
 const TEMPLATE_TEXT_MAX: usize = 4000;
@@ -106,6 +108,9 @@ struct Account {
     /// Never put to sleep.
     #[serde(default)]
     keep_awake: bool,
+    /// «Только личные сообщения»: the counter and notifications count private chats only.
+    #[serde(default)]
+    personal_only: bool,
     /// Microphone, camera and screen sharing for calls.
     #[serde(default)]
     media: Media,
@@ -264,6 +269,16 @@ struct Template {
     title: String,
     #[serde(default)]
     text: String,
+}
+
+fn personal_only<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    app.state::<State>()
+        .store
+        .lock()
+        .unwrap()
+        .accounts
+        .iter()
+        .any(|a| a.id == id && a.personal_only)
 }
 
 fn labels_script<R: Runtime>(app: &AppHandle<R>) -> String {
@@ -449,6 +464,7 @@ struct AccountView {
     color: String,
     unread: u32,
     keep_awake: bool,
+    personal_only: bool,
     asleep: bool,
     checking: bool,
     checked_at: Option<u64>,
@@ -575,7 +591,11 @@ fn root<R: Runtime>(app: &AppHandle<R>) -> Root {
 /// only through the proxy (TURN over TCP), unless the user let calls go straight.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn browser_args(port: Option<u16>, calls_direct: bool) -> String {
-    let mut a = String::from("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection");
+    // the HTTP cache of each browser at most 64 MB: with dozens of accounts the default (a share of
+    // the free disk each) fills gigabytes
+    let mut a = String::from(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disk-cache-size=67108864",
+    );
     if let Some(port) = port {
         a.push_str(&format!(" --proxy-server=socks5://127.0.0.1:{port}"));
         a.push_str(if calls_direct {
@@ -1296,6 +1316,14 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
         // «/» templates in the message field (src/templates.js); top frame only.
         .initialization_script(templates_script(app))
         .initialization_script(labels_script(app))
+        .initialization_script(PERSONAL_SCRIPT.replace(
+            "__PERSONAL__",
+            if personal_only(app, id) {
+                "true"
+            } else {
+                "false"
+            },
+        ))
         .initialization_script_for_all_frames(if proxied { NO_WEBTRANSPORT } else { "" })
         .on_permission_request(|webview, kind| permission(&webview, kind))
         .on_download(|webview, event| match event {
@@ -1398,6 +1426,8 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
             }
             #[cfg(windows)]
             hook_media(app, &webview, id);
+            #[cfg(windows)]
+            watch_process_failures(app, &webview, id);
         }
         Err(e) => eprintln!("cannot create webview for {id}: {e}"),
     }
@@ -1439,6 +1469,98 @@ fn hook_media<R: Runtime>(app: &AppHandle<R>, webview: &Webview<R>, id: &str) {
             },
             move |source, text| media_error(&a2, &id2, &source, &text),
         );
+    });
+}
+
+/// What to do when a page process of an account fails (WebView2 ProcessFailed), as in Hovi Space.
+#[derive(Debug, PartialEq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+enum Recovery {
+    /// the page process crashed, was killed (out of memory) or hangs: load the page again
+    Reload,
+    /// the account's browser process is gone: build the account's page again
+    Restart,
+    /// failed again and again within a few minutes: the account sleeps until it is opened
+    Sleep,
+    /// GPU, utility and other helper processes: WebView2 starts them again by itself
+    Nothing,
+}
+
+/// Failures within this time count together; more than `MAX_FAILURES` put the account to sleep.
+#[cfg_attr(not(windows), allow(dead_code))]
+const FAILURE_WINDOW: Duration = Duration::from_secs(180);
+const MAX_FAILURES: usize = 3;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn recovery_for(kind: i32, recent_failures: usize) -> Recovery {
+    // COREWEBVIEW2_PROCESS_FAILED_KIND: 0 browser exited, 1 render exited, 2 render unresponsive,
+    // 3 frame render exited, 4 utility, 5 sandbox helper, 6 gpu, 7 ppapi plugin, 8 ppapi broker
+    let base = match kind {
+        0 => Recovery::Restart,
+        1 | 2 => Recovery::Reload,
+        _ => return Recovery::Nothing,
+    };
+    if recent_failures > MAX_FAILURES {
+        Recovery::Sleep
+    } else {
+        base
+    }
+}
+
+/// Without this a crashed or hung account page stays white or frozen until the app is restarted;
+/// with many accounts Windows kills page processes when memory runs short. Other accounts never
+/// notice: each has its own page process.
+#[cfg(windows)]
+fn watch_process_failures<R: Runtime>(app: &AppHandle<R>, webview: &Webview<R>, id: &str) {
+    let app = app.clone();
+    let id = id.to_string();
+    let _ = webview.with_webview(move |pw| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND;
+        use webview2_com::ProcessFailedEventHandler;
+        let Ok(core) = (unsafe { pw.controller().CoreWebView2() }) else {
+            return;
+        };
+        let failures: std::sync::Arc<Mutex<Vec<Instant>>> = Default::default();
+        let handler = ProcessFailedEventHandler::create(Box::new(move |sender, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            let recent = {
+                let mut list = failures.lock().unwrap();
+                let now = Instant::now();
+                list.retain(|t| now.duration_since(*t) < FAILURE_WINDOW);
+                if matches!(kind.0, 0..=2) {
+                    list.push(now);
+                }
+                list.len()
+            };
+            match recovery_for(kind.0, recent) {
+                Recovery::Nothing => {}
+                Recovery::Reload => {
+                    if let Some(core) = sender {
+                        unsafe {
+                            let _ = core.Reload();
+                        }
+                    }
+                }
+                Recovery::Restart => {
+                    let (app, id) = (app.clone(), id.clone());
+                    std::thread::spawn(move || rebuild_account(&app, &id));
+                }
+                Recovery::Sleep => {
+                    let (app, id) = (app.clone(), id.clone());
+                    std::thread::spawn(move || {
+                        set_asleep(&app, &id, true);
+                        notify_changed(&app);
+                    });
+                }
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        unsafe {
+            let _ = core.add_ProcessFailed(&handler, &mut token);
+        }
     });
 }
 
@@ -1863,6 +1985,7 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
                     color: a.color.clone(),
                     unread: unread.get(&a.id).copied().unwrap_or(0),
                     keep_awake: a.keep_awake,
+                    personal_only: a.personal_only,
                     asleep: l.is_some_and(|l| l.asleep),
                     checking: l.is_some_and(|l| l.wake_until.is_some_and(|t| t > now)),
                     checked_at: l.and_then(|l| l.checked_at),
@@ -2014,6 +2137,7 @@ fn account_add<R: Runtime>(
             name: name.unwrap_or_else(|| format!("Аккаунт {}", n + 1)),
             color: COLORS[n % COLORS.len()].to_string(),
             keep_awake: false,
+            personal_only: false,
             media: Media::default(),
             net,
             own_home: false,
@@ -2415,10 +2539,16 @@ fn account_menu<R: Runtime>(
         .checked(keep)
         .build(&app)
         .map_err(e)?;
+    let personal_item =
+        CheckMenuItemBuilder::with_id(format!("personal:{id}"), "Только личные сообщения")
+            .checked(personal_only(&app, &id))
+            .build(&app)
+            .map_err(e)?;
     let mut menu = MenuBuilder::new(&app)
         .item(&item("edit", "Изменить…")?)
         .item(&item("reload", "Перезагрузить")?)
-        .item(&keep_item);
+        .item(&keep_item)
+        .item(&personal_item);
     if !asleep {
         menu = menu.item(&item("sleep", "Усыпить сейчас")?);
     }
@@ -3122,6 +3252,24 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, raw: &str) {
                 notify_changed(app);
             }
         }
+        "personal" => {
+            let on = {
+                let state = app.state::<State>();
+                let mut store = state.store.lock().unwrap();
+                let on = store.accounts.iter_mut().find(|a| a.id == id).map(|a| {
+                    a.personal_only = !a.personal_only;
+                    a.personal_only
+                });
+                save_store(app, &store);
+                on
+            };
+            if let (Some(on), Some(w)) = (on, app.get_webview(&label_of(id))) {
+                let _ = w.eval(format!(
+                    "window.__hvPersonalSet && window.__hvPersonalSet({on})"
+                ));
+            }
+            notify_changed(app);
+        }
         "keep" => {
             {
                 let state = app.state::<State>();
@@ -3356,6 +3504,16 @@ pub fn main() {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_failing_page_is_reloaded_then_put_to_sleep() {
+        use super::{recovery_for, Recovery};
+        assert_eq!(recovery_for(1, 1), Recovery::Reload);
+        assert_eq!(recovery_for(2, 3), Recovery::Reload);
+        assert_eq!(recovery_for(0, 1), Recovery::Restart);
+        assert_eq!(recovery_for(1, 4), Recovery::Sleep);
+        assert_eq!(recovery_for(6, 9), Recovery::Nothing);
+    }
+
+    #[test]
     fn sort_config_keeps_known_rules_in_the_users_order() {
         let c = super::SortConfig {
             enabled: false,
@@ -3392,6 +3550,7 @@ mod tests {
             name: id.into(),
             color: "#000000".into(),
             keep_awake: keep,
+            personal_only: false,
             media: Media::default(),
             net: None,
             own_home: false,
