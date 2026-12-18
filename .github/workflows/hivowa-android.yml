@@ -35,6 +35,9 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # a push also puts its test APK on the prerelease page `hivowa-android-test` (to try on a phone)
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: hivowa-android
@@ -85,3 +88,23 @@ jobs:
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
+      # A test APK for a phone, until the release key is set: one prerelease page, replaced by every push. Signed
+      # with a throwaway key, so a released build later needs this one removed first. Never «latest» (that is the
+      # Electron helper's updater).
+      - name: Test prerelease
+        if: github.event_name == 'push'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -e
+          VERSION=$(cat version.txt)
+          TAG=hivowa-android-test
+          NOTES="Тестовая сборка Hivo WA для Android ${VERSION} (сборка ${HIVOWA_BUILD}, ${SHA:0:7}). Подписана временным ключом: перед установкой будущего релиза её нужно удалить. Обновления внутри приложения для неё не работают."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --prerelease --latest=false --target "$SHA" --notes "$NOTES"
+          else
+            gh release create "$TAG" --prerelease --latest=false --target "$SHA" --title "Hivo WA Android — тестовая сборка" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" out/*.apk --clobber
