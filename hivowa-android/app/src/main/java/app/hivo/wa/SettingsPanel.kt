@@ -180,6 +180,11 @@ class SettingsPanel(private val activity: MainActivity, private val hub: Hub) {
                     "tpl_get" -> answer(true, hub.templates.toString())
                     "tpl_set" -> answer(true, hub.setTemplates(args.optJSONArray("list") ?: org.json.JSONArray()).toString())
                     "inbox_get" -> hub.inbox.get { answer(true, it.toString()) }
+                    "px_get" -> answer(true, hub.proxy.view().toString())
+                    "px_set" -> {
+                        val err = hub.setProxy(args.optString("text"))
+                        answer(err == null, if (err == null) hub.proxy.view().toString() else JSONObject.quote(err))
+                    }
                     "inbox_go" -> {
                         val err = hub.inbox.go(args.optString("account"), args.optString("key"))
                         answer(err == null, if (err == null) "null" else JSONObject.quote(err))

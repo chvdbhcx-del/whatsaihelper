@@ -30,7 +30,7 @@ window.invoke = (cmd, args = {}, opts = {}) => {
     args = { name: decodeURIComponent(h['x-name'] || ''), type: decodeURIComponent(h['x-type'] || ''), b64: toB64(args) };
   }
   // «Повтор» (hivowa/ui/repeat.js) answers the same way, through its own channel call('rp', …)
-  const ch = cmd.startsWith('rp_') ? 'rp' : cmd.startsWith('bc_') ? 'bc' : /^(tpl|inbox)_/.test(cmd) ? 'app' : 'ai';
+  const ch = cmd.startsWith('rp_') ? 'rp' : cmd.startsWith('bc_') ? 'bc' : /^(tpl|inbox|px)_/.test(cmd) ? 'app' : 'ai';
   if (cmd === 'bc_attach_data') {
     // the preview's bytes come back as base64
     return new Promise((resolve, reject) => {
@@ -85,6 +85,29 @@ function setMode(m) {
   emitAi('state', aiState());
 }
 $('#rpGo').addEventListener('click', () => call('repeat_open'));
+$('#bcGo').addEventListener('click', () => call('broadcast_open'));
+listen('broadcast', (e) => {
+  const c = e.payload.campaign;
+  const pending = c.recipients.filter((r) => r.status === 'pending').length;
+  $('#bcGoNote').textContent = ['trial', 'running'].includes(c.phase) ? `Идёт · в очереди ${pending}` : c.recipients.length ? `Не идёт · в очереди ${pending}` : 'Не идёт';
+});
+// «Прокси»: one for the whole app (Proxy.kt); the saved password never comes back here
+function pxPaint(v) {
+  $('#pxNote').textContent = !v.supported ? 'Эта версия Android System WebView не умеет прокси. Обновите её в Google Play.'
+    : v.on ? `Через прокси ${v.label}${v.login ? ' (с логином)' : ''}${v.applied ? '' : ' · включается…'}` : 'Напрямую, без прокси.';
+  $('#pxOff').hidden = !v.on;
+  $('#pxText').placeholder = v.on ? 'Новый адрес, чтобы заменить' : 'http://логин:пароль@1.2.3.4:3128 или socks5://1.2.3.4:1080';
+}
+async function pxSet(text) {
+  try {
+    pxPaint(await invoke('px_set', { text }));
+    $('#pxText').value = '';
+    toast(text ? 'Прокси сохранён: аккаунты перезагружаются через него' : 'Прокси выключен');
+  } catch (e) { toast(String(e)); }
+}
+$('#pxSave').addEventListener('click', () => { const t = $('#pxText').value.trim(); if (t) pxSet(t); });
+$('#pxOff').addEventListener('click', () => pxSet(''));
+invoke('px_get').then(pxPaint).catch(() => {});
 listen('repeat', (e) => {
   const c = e.payload.config;
   const n = e.payload.waiting.length;

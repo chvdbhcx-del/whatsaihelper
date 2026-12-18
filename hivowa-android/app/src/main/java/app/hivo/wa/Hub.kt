@@ -47,6 +47,8 @@ class Hub(val app: HivoApp) {
     val ai = AiEngine(this)
     /** «Авто-повтор» (RepeatEngine): its accounts stay awake too. */
     val repeat = RepeatEngine(this)
+    /** «Прокси»: one for the whole app (an Android WebView cannot have one per account). */
+    val proxy = Proxy(app).also { p -> p.apply { Handler(Looper.getMainLooper()).post { reconcile() } } }
     /** «Рассылка по базе» (BroadcastEngine): holds the account it sends from awake. */
     val broadcast = BroadcastEngine(this)
     /** «Входящие»: the chats that need an answer in all loaded accounts. */
@@ -234,6 +236,18 @@ class Hub(val app: HivoApp) {
 
     fun reload(id: String) = pages[id]?.reload()
 
+    /** Saves the app's proxy and reloads the loaded accounts through it; an error text for a bad one. */
+    fun setProxy(text: String): String? {
+        proxy.set(text)?.let { return it }
+        proxy.apply {
+            main.post {
+                pages.values.filter { !it.asleep }.forEach { it.reload() }
+                changed()
+            }
+        }
+        return null
+    }
+
     fun sleepNow(id: String) {
         if (id == store.active && visible) return
         pages[id]?.destroy()
@@ -361,6 +375,8 @@ class Hub(val app: HivoApp) {
 
     /** Loads and unloads pages to match the sleep rules and shows the active one. */
     fun reconcile() {
+        // with a proxy set, no page goes online before the proxy is in place (no leak of the phone's own address)
+        if (proxy.spec != null && proxy.supported && !proxy.applied) return
         val now = System.currentTimeMillis()
         val awake = awakeSet(now)
         val t = SystemClock.elapsedRealtime()

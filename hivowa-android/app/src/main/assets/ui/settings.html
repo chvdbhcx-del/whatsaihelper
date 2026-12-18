@@ -43,6 +43,9 @@
     <section class="card" style="--i:1" id="rpLink">
       <button class="row ai-go ripple" id="rpGo"><span class="ai-go-ic" data-icon="repeat"></span><span><b>Авто-повтор</b><small id="rpGoNote">Выключен</small></span><span class="ai-go-open">Открыть</span></button>
     </section>
+    <section class="card" style="--i:1" id="bcLink">
+      <button class="row ai-go ripple" id="bcGo"><span class="ai-go-ic" data-icon="send"></span><span><b>Рассылка по базе</b><small id="bcGoNote">Не идёт</small></span><span class="ai-go-open">Открыть</span></button>
+    </section>
     <section class="card" style="--i:1" id="tpl">
       <h2 data-icon="doc">Шаблоны ответов</h2>
       <p class="hint">Готовые ответы для всех аккаунтов. В чате WhatsApp наберите <b>/</b> в начале поля ввода и коснитесь нужного шаблона. <b>{имя}</b> заменится именем собеседника, <b>{дата}</b> и <b>{время}</b> — сегодняшней датой и временем.</p>
@@ -82,6 +85,17 @@
         </div>
       </div>
       <p class="hint n-warn"><b>Важно:</b> автоответ работает, только пока Hivo WA запущен на этом телефоне — включите «Работать в фоне» в настройках, иначе Android может его остановить. WhatsApp помечает открытые чаты прочитанными — список «Кому ответил» показывает, кому ответить утром.</p>
+    </section>
+
+    <section class="card" style="--i:2" id="proxy">
+      <h2 data-icon="tunnel">Прокси</h2>
+      <p class="hint">На Android прокси один на всё приложение: через него идут все аккаунты (отдельный прокси для каждого аккаунта Android не позволяет). HTTP — можно с логином, SOCKS5 — только без логина.</p>
+      <div class="ai-pad">
+        <label class="ai-field"><span>Адрес прокси</span><input type="text" class="net-field ai-plain" id="pxText" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="http://логин:пароль@1.2.3.4:3128 или socks5://1.2.3.4:1080"></label>
+        <small class="n-help" id="pxNote">Напрямую, без прокси.</small>
+        <div class="net-line"><button class="btn ripple" id="pxSave">Сохранить</button><button class="btn ghost ripple" id="pxOff" hidden>Выключить прокси</button></div>
+      </div>
+      <p class="hint">Если прокси не отвечает, WhatsApp не загрузится — напрямую приложение в этом случае не выходит.</p>
     </section>
 
     <!-- «Рассылка по базе» (shared with the desktop: hivowa/ui/broadcast.js + broadcast.css), shown alone from «Модули». -->
