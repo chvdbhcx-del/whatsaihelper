@@ -97,8 +97,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
+          HAS_KEY: ${{ secrets.HIVOWA_KEYSTORE_B64 != '' }}
         run: |
           set -e
+          # with the release key set, real builds come from hivowa.yml: no more test page
+          if [ "$HAS_KEY" = true ]; then echo "release key set: no test prerelease"; exit 0; fi
           VERSION=$(cat version.txt)
           TAG=hivowa-android-test
           NOTES="Тестовая сборка Hivo WA для Android ${VERSION} (сборка ${HIVOWA_BUILD}, ${SHA:0:7}). Подписана временным ключом: перед установкой будущего релиза её нужно удалить. Обновления внутри приложения для неё не работают."
