@@ -358,6 +358,21 @@
     const f = document.querySelector('#side [contenteditable="true"], #side input[type="text"], aside input');
     return !!(f && norm(f.value || f.textContent));
   };
+  // Blue double tick as in WhatsApp, built with createElementNS (the page may
+  // refuse innerHTML under Trusted Types).
+  const readTicks = () => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 11');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '11');
+    svg.style.cssText = 'display:inline-block;vertical-align:-1px;margin-right:4px';
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('fill', '#53bdeb');
+    path.setAttribute('d', 'M11.07.65 10.4.13a.48.48 0 0 0-.67.08L4.55 6.86 2.15 4.6a.48.48 0 0 0-.68.02l-.56.6a.48.48 0 0 0 .02.68l3.17 2.96c.2.19.52.17.7-.05L11.15 1.3a.48.48 0 0 0-.08-.66zM15.07.65 14.4.13a.48.48 0 0 0-.67.08L7.55 6.86l-.53-.5-.95 1.12 1.27 1.18c.2.19.52.17.7-.05L15.15 1.3a.48.48 0 0 0-.08-.66z');
+    svg.append(path);
+    return svg;
+  };
   const drawSort = () => {
     const side = document.querySelector('#pane-side') || document.querySelector('#list');
     const rules = activeRules();
@@ -393,7 +408,7 @@
       top.append(el('span', `flex:none;font-size:12px;color:${c.unread ? (dark() ? '#00a884' : '#1fa855') : p.mut}`, c.time || ago(c.t)));
       const bot = el('div', 'display:flex;align-items:center;gap:6px');
       const pv = el('span', `flex:1;min-width:0;font-size:14px;color:${p.mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`);
-      if (c.mine) pv.append(el('span', 'color:#53bdeb;letter-spacing:-3px;margin-right:6px', '✓✓'));
+      if (c.mine) pv.append(readTicks());
       pv.append(document.createTextNode(c.last || ''));
       bot.append(pv);
       const st = STATUSES.find((x) => x.id === m.status);

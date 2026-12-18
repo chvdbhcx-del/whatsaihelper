@@ -396,6 +396,9 @@ fn restore_into(store: &mut Store, b: Backup) -> Result<(usize, usize), String> 
         return Err("Это не файл резервной копии Hivo WA.".into());
     }
     let (mut added, mut updated) = (0, 0);
+    // A file from Android carries 16-hex ids; such accounts get a new id here and
+    // their labels and notes follow them.
+    let mut ids: HashMap<String, String> = HashMap::new();
     for a in b.accounts {
         let name: String = a.name.trim().chars().take(40).collect();
         let color = if COLORS.contains(&a.color.as_str())
@@ -419,10 +422,11 @@ fn restore_into(store: &mut Store, b: Backup) -> Result<(usize, usize), String> 
                 break;
             }
             let id = if id_bytes(&a.id).is_some() {
-                a.id
+                a.id.clone()
             } else {
                 new_id()
             };
+            ids.insert(a.id, id.clone());
             let net = a.net.map(Net::normalized).transpose().unwrap_or(None);
             store.accounts.push(Account {
                 id,
@@ -452,6 +456,7 @@ fn restore_into(store: &mut Store, b: Backup) -> Result<(usize, usize), String> 
         store.sort = s.normalized();
     }
     for (id, m) in b.meta {
+        let id = ids.get(&id).cloned().unwrap_or(id);
         if store.accounts.iter().any(|a| a.id == id)
             && m.get("chats").is_some_and(|c| c.is_object())
         {
@@ -3795,6 +3800,21 @@ mod tests {
             serde_json::from_str(r#"{"app":"x","version":1,"saved_at":0,"accounts":[]}"#).unwrap()
         )
         .is_err());
+    }
+
+    #[test]
+    fn a_backup_from_android_keeps_labels_on_the_new_account_id() {
+        use super::*;
+        let file = r##"{"app":"Hivo WA","version":1,"saved_at":0,
+            "accounts":[{"id":"0123456789abcdef","name":"Телефон","color":"#25d366"}],
+            "settings":null,"android_settings":{"night":true},"templates":[],
+            "meta":{"0123456789abcdef":{"chats":{"n:Ира":{"status":"work"}},"labels":[]}}}"##;
+        let mut here: Store = serde_json::from_str(r#"{"accounts":[],"active":null}"#).unwrap();
+        let (added, _) = restore_into(&mut here, serde_json::from_str(file).unwrap()).unwrap();
+        assert_eq!(added, 1);
+        let id = &here.accounts[0].id;
+        assert_eq!(id.len(), 32);
+        assert!(here.meta.contains_key(id));
     }
 
     #[test]
