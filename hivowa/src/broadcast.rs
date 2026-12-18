@@ -1839,7 +1839,8 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
             }
             Outcome::NotFound => {
                 r.status = RStatus::NotFound;
-                r.note = "WhatsApp не нашёл номер (нет в WhatsApp или скрыт поиск по номеру)".into();
+                r.note =
+                    "WhatsApp не нашёл номер (нет в WhatsApp или скрыт поиск по номеру)".into();
                 rt.not_found_row += 1;
                 if rt.not_found_row >= NOT_FOUND_STOP {
                     stop_reason = Some(format!(

@@ -35,6 +35,7 @@ mod guard;
 mod media;
 mod net;
 mod night;
+mod repeat;
 mod update;
 mod wg;
 
@@ -87,11 +88,7 @@ const CHECK_BATCH: usize = 2;
 
 /// Hosts a WhatsApp page may navigate to inside its own webview (sign-in, CDN, VK ID).
 /// Anything else opens in the system browser.
-const ALLOWED_HOSTS: &[&str] = &[
-    "whatsapp.com",
-    "whatsapp.net",
-    "wa.me",
-];
+const ALLOWED_HOSTS: &[&str] = &["whatsapp.com", "whatsapp.net", "wa.me"];
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Account {
@@ -196,6 +193,8 @@ struct Live {
     broadcast: bool,
     /// The AI auto-reply answers in this account: kept loaded while it is on (autoreply.rs).
     autoreply: bool,
+    /// Авто-повтор watches this account: kept loaded while it is on (repeat.rs).
+    repeat: bool,
 }
 
 #[derive(Default)]
@@ -209,6 +208,8 @@ struct State {
     panel_broadcast: Mutex<bool>,
     /// The panel shows «ИИ-автоответчик» (the rail's «ИИ-ответы») instead of the settings.
     panel_ai: Mutex<bool>,
+    /// The panel shows «Авто-повтор» (the rail's «Повтор»).
+    panel_repeat: Mutex<bool>,
     /// The page shown in the content area last time (an account's label or the panel), so that a
     /// newly shown one plays its entry animation once.
     shown: Mutex<Option<String>>,
@@ -223,6 +224,8 @@ struct State {
     broadcast: broadcast::Engine,
     /// ИИ-автоответчик (autoreply.rs).
     autoreply: autoreply::Engine,
+    /// Авто-повтор (repeat.rs).
+    repeat: repeat::Engine,
     /// Account → who drives its page now ("broadcast" / "autoreply"): never both at once.
     page_jobs: Mutex<HashMap<String, &'static str>>,
     /// The network changed, but WebView2 still holds the account's profile: it moves at the next
@@ -274,6 +277,9 @@ struct Snapshot {
     panel_open: bool,
     panel_broadcast: bool,
     panel_ai: bool,
+    panel_repeat: bool,
+    /// Авто-повтор: on, chats waiting.
+    repeat: repeat::Summary,
     /// A broadcast is sending (trial or full run).
     broadcasting: bool,
     /// The network of the whole app.
@@ -1032,6 +1038,7 @@ fn ensure_live<R: Runtime>(app: &AppHandle<R>, id: &str, asleep: bool) {
             audio: false,
             broadcast: false,
             autoreply: false,
+            repeat: false,
         });
 }
 
@@ -1141,6 +1148,7 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
             move |webview: Webview<R>, title: String| {
                 if !broadcast::on_title(webview.app_handle(), &title)
                     && !autoreply::on_title(webview.app_handle(), &title)
+                    && !repeat::on_title(webview.app_handle(), &title)
                 {
                     on_title(webview.app_handle(), &id, &title)
                 }
@@ -1375,6 +1383,7 @@ fn awake_set(store: &Store, live: &HashMap<String, Live>, now: Instant) -> Vec<S
                 || l.is_some_and(|l| l.audio && !l.asleep)
                 || l.is_some_and(|l| l.broadcast)
                 || l.is_some_and(|l| l.autoreply)
+                || l.is_some_and(|l| l.repeat)
                 || recent.contains(&&a.id)
                 || l.is_some_and(|l| l.wake_until.is_some_and(|t| t > now))
                 || l.is_some_and(|l| {
@@ -1623,6 +1632,7 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
     let broadcasting = broadcast::is_live(app);
     // before the state locks: autoreply never takes them while holding its own
     let ai = autoreply::badges(app);
+    let rp = repeat::summary(app);
     let state = app.state::<State>();
     let store = state.store.lock().unwrap();
     let unread = state.unread.lock().unwrap();
@@ -1631,6 +1641,7 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
     let panel_open = *state.panel_open.lock().unwrap();
     let panel_broadcast = *state.panel_broadcast.lock().unwrap();
     let panel_ai = *state.panel_ai.lock().unwrap();
+    let panel_repeat = *state.panel_repeat.lock().unwrap();
     let net_restart = state.net_restart.lock().unwrap().clone();
     let root = *state.root.lock().unwrap();
     let now = Instant::now();
@@ -1665,6 +1676,8 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
         panel_open,
         panel_broadcast,
         panel_ai,
+        panel_repeat,
+        repeat: rp,
         broadcasting,
         app_net: store.net.clone().unwrap_or(Net::Direct).view(),
         calls_direct_now: root.calls_direct,
@@ -1715,12 +1728,17 @@ fn page_release<R: Runtime>(app: &AppHandle<R>, id: &str) {
 
 /// Another job (the broadcast) drives the page now.
 fn page_busy<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    page_busy_for(app, id, "autoreply")
+}
+
+/// A job other than `who` drives the page now.
+fn page_busy_for<R: Runtime>(app: &AppHandle<R>, id: &str, who: &str) -> bool {
     app.state::<State>()
         .page_jobs
         .lock()
         .unwrap()
         .get(id)
-        .is_some_and(|w| *w != "autoreply")
+        .is_some_and(|w| *w != who)
 }
 
 // ---------- commands (our local pages only) ----------
@@ -2281,6 +2299,7 @@ fn open_panel_for<R: Runtime>(app: &AppHandle<R>, focus: Option<String>, intent:
     let was_open = std::mem::replace(&mut *app.state::<State>().panel_open.lock().unwrap(), true);
     *app.state::<State>().panel_broadcast.lock().unwrap() = false;
     *app.state::<State>().panel_ai.lock().unwrap() = false;
+    *app.state::<State>().panel_repeat.lock().unwrap() = false;
     let intent = intent.map(|i| if was_open { i } else { format!("solo:{i}") });
     if ensure_panel(app, focus.as_deref(), intent.as_deref()) {
         // Just built: the page reads the focused account and the intent from its URL.
@@ -2327,10 +2346,16 @@ fn panel_open<R: Runtime>(
 
 /// The panel page showing one module (the rail's «Рассылка» / «ИИ-ответы») instead of the settings.
 fn open_module<R: Runtime>(app: &AppHandle<R>, ai: bool) {
+    open_module_as(app, if ai { "ai" } else { "bc" });
+}
+
+/// `which`: "bc" (Рассылка), "ai" (ИИ-ответы), "rp" (Повтор).
+fn open_module_as<R: Runtime>(app: &AppHandle<R>, which: &str) {
     let state = app.state::<State>();
     *state.panel_open.lock().unwrap() = true;
-    *state.panel_broadcast.lock().unwrap() = !ai;
-    *state.panel_ai.lock().unwrap() = ai;
+    *state.panel_broadcast.lock().unwrap() = which == "bc";
+    *state.panel_ai.lock().unwrap() = which == "ai";
+    *state.panel_repeat.lock().unwrap() = which == "rp";
     if !ensure_panel(app, None, None) {
         let _ = app.emit_to(PANEL_LABEL, "opened", ());
     }
@@ -2352,6 +2377,58 @@ fn ai_open<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), Str
     from_ui(&webview)?;
     open_module(&app, true);
     Ok(())
+}
+
+/// The rail's «Повтор» button: the same panel page, showing only the auto-repeat.
+#[tauri::command(async)]
+fn repeat_open<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    open_module_as(&app, "rp");
+    Ok(())
+}
+
+// ---------- Авто-повтор ----------
+
+#[tauri::command(async)]
+fn rp_get<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<repeat::View, String> {
+    from_ui(&webview)?;
+    Ok(repeat::view(&app))
+}
+
+#[tauri::command(async)]
+fn rp_set<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    config: repeat::Config,
+) -> Result<repeat::View, String> {
+    from_ui(&webview)?;
+    repeat::set(&app, config)
+}
+
+#[tauri::command(async)]
+fn rp_account<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    id: String,
+    on: bool,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    if id_bytes(&id).is_none() {
+        return Err("unknown account".into());
+    }
+    repeat::set_account(&app, &id, on);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn rp_chat<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    key: String,
+    action: String,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    repeat::chat_action(&app, &key, &action)
 }
 
 #[tauri::command(async)]
@@ -2849,6 +2926,7 @@ pub fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
             autoreply::load(&handle);
+            repeat::load(&handle);
             let mut store = load_store(&handle);
             store.active = store
                 .active
@@ -2866,6 +2944,7 @@ pub fn main() {
                         || Some(&a.id) == store.active.as_ref()
                         || a.keep_awake
                         || autoreply::wants_awake(&handle, &a.id)
+                        || repeat::wants_awake(&handle, &a.id)
                         || (budget > 0 && {
                             budget -= 1;
                             true
@@ -2891,6 +2970,7 @@ pub fn main() {
             broadcast::load(&handle);
             broadcast::spawn(&handle);
             autoreply::spawn(&handle);
+            repeat::spawn(&handle);
 
             let window = tauri::window::WindowBuilder::new(app, "main")
                 .title(APP_NAME)
@@ -2914,6 +2994,7 @@ pub fn main() {
                 ensure_live(&handle, id, *asleep);
             }
             autoreply::mark_live(&handle);
+            repeat::mark_live(&handle);
             let h = handle.clone();
             std::thread::spawn(move || {
                 let active = h.state::<State>().store.lock().unwrap().active.clone();
@@ -2987,6 +3068,11 @@ pub fn main() {
             panel_close,
             broadcast_open,
             ai_open,
+            repeat_open,
+            rp_get,
+            rp_set,
+            rp_account,
+            rp_chat,
             settings_set,
             check_sleeping_now,
             downloads_open,
@@ -3127,6 +3213,7 @@ mod tests {
             audio: false,
             broadcast: false,
             autoreply: false,
+            repeat: false,
         }
     }
 

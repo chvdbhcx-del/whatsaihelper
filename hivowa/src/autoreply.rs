@@ -1407,7 +1407,10 @@ fn answer<R: Runtime>(app: &AppHandle<R>, id: &str, pick: Pick, shown: bool) {
                     app,
                     id,
                     &rec_name,
-                    &format!("После отправки WhatsApp написал об ограничении: «{}»", res.text),
+                    &format!(
+                        "После отправки WhatsApp написал об ограничении: «{}»",
+                        res.text
+                    ),
                 );
             }
             notify(app);
@@ -1611,7 +1614,10 @@ fn answer_night<R: Runtime>(app: &AppHandle<R>, id: &str, pick: Pick, night_key:
                     app,
                     id,
                     &rec_name,
-                    &format!("После отправки WhatsApp написал об ограничении: «{}»", res.text),
+                    &format!(
+                        "После отправки WhatsApp написал об ограничении: «{}»",
+                        res.text
+                    ),
                 );
             }
             notify(app);

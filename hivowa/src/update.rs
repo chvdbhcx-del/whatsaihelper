@@ -13,7 +13,8 @@ use std::io::Read;
 
 use serde::{Deserialize, Serialize};
 
-const RELEASES: &str = "https://api.github.com/repos/chvdbhcx-del/whatsaihelper/releases?per_page=100";
+const RELEASES: &str =
+    "https://api.github.com/repos/chvdbhcx-del/whatsaihelper/releases?per_page=100";
 const RELEASE_PREFIX: &str = "https://github.com/chvdbhcx-del/whatsaihelper/releases/download/";
 const TAG_PREFIX: &str = "hivowa-v";
 const SUMS_NAME: &str = "SHA256SUMS-hivowa.txt";
