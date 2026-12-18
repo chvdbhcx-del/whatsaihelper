@@ -1,4 +1,4 @@
-// Шаблоны ответов: the card in the settings (src/templates.js uses them in the WhatsApp pages).
+// Шаблоны: the card in the settings (src/templates.js uses them in the WhatsApp pages).
 (() => {
   let list = [];
   let editing = -1; // -1: none, list.length: a new one

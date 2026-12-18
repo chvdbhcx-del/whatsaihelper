@@ -1,4 +1,4 @@
-// Авто-повтор in a WhatsApp page (web.whatsapp.com), run by Hivo WA with webview.eval() about once
+// Автоповтор in a WhatsApp page (web.whatsapp.com), run by Hivo WA with webview.eval() about once
 // a second until it reports (repeat.rs). Like autoreply.js / broadcast.js it never waits on its
 // own timers (a hidden page gets them throttled) and reports through the page title (no IPC).
 // Shared with Hivo WA for Android (it copies this file at build time).
@@ -7,7 +7,7 @@
 //   'scan' — reads WhatsApp's own chat list (its in-page data, not the screen): private chats
 //            where every loaded message is ours (the client has not written anything), active
 //            since job.since; plus the state of the chats in job.keys (did the client answer, did
-//            we write again). Also draws the strip «Авто-повтор через …» above the message field
+//            we write again). Also draws the strip «Автоповтор через …» above the message field
 //            of an open chat from job.bar, and hands back what its buttons were pressed for.
 //            Changes nothing in WhatsApp.
 //   'send' — opens chat job.key, checks once more that it still holds only our message(s)

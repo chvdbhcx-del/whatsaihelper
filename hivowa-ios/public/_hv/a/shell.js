@@ -1,7 +1,7 @@
 // Hivo WA для iPhone: оболочка приложения с экрана «Домой», как в Hovi Space (gemspaceallinone).
 // Для каждого «бодрствующего» аккаунта — фрейм с настоящим WhatsApp Web (его отдаёт Worker на этом же
 // адресе; boot.js даёт каждому фрейму своё хранилище). Вокруг: полоса аккаунтов сверху, спящий режим
-// (iPhone не потянет много копий WhatsApp сразу) и модуль «Авто-повтор» на все аккаунты.
+// (iPhone не потянет много копий WhatsApp сразу) и модуль «Автоповтор» на все аккаунты.
 // Всё, что хранит оболочка, лежит в localStorage этого iPhone под ключом «hv.shell».
 (function () {
   "use strict";
@@ -55,7 +55,7 @@
     saveTimer = setTimeout(saveNow, 200);
   }
   var live = {}; // id → { frame, used, patrol, patrolAt, need }
-  // Модули оболочки (ai.js — ИИ-ответы, ночной автоответ, шаблоны; bcast.js — рассылка) регистрируются
+  // Модули оболочки (ai.js — автоответы, ночной автоответ, шаблоны; bcast.js — рассылка) регистрируются
   // здесь: свой лист, своя кнопка в полосе, своя причина держать аккаунт загруженным.
   var EXT = {};
   function acc(id) { return S.accounts.find(function (a) { return a.id === id; }) || null; }
@@ -168,7 +168,7 @@
     if (t && t.scrollIntoView) t.scrollIntoView({ inline: "nearest", block: "nearest" });
   }
 
-  // Спящие аккаунты с авто-повтором по очереди ненадолго просыпаются (пока Hivo WA открыт), чтобы
+  // Спящие аккаунты с автоповтором по очереди ненадолго просыпаются (пока Hivo WA открыт), чтобы
   // отправить подошедшие повторы. В фоне iPhone замораживает всё приложение, так что только так.
   /** Модуль закончил свою проверку разбуженного аккаунта; когда все закончили — снова спать. */
   function patrolDone(id, who) {
@@ -265,7 +265,7 @@
     var items = [];
     var ib = EXT.inbox && EXT.inbox.tile && EXT.inbox.tile();
     if (ib) items.push(["inbox", ib]);
-    items.push(["repeat", { icon: I.rep, label: "Повтор", on: S.repeat.enabled, badge: n ? String(n) : "" }]);
+    items.push(["repeat", { icon: I.rep, label: "Автоповтор", on: S.repeat.enabled, badge: n ? String(n) : "" }]);
     ["ai", "bcast"].forEach(function (k) { var x = EXT[k] && EXT[k].tile && EXT[k].tile(); if (x) items.push([k, x]); });
     items.push(["settings", { icon: I.gear, label: "Настройки", on: true }]);
     $("tabs").innerHTML = items.map(function (it) {
@@ -322,7 +322,7 @@
     $("home").innerHTML =
       '<div class="logo"><img src="/_hv/a/icon-180.png" alt=""></div><h1>Hivo WA</h1><p>Несколько аккаунтов WhatsApp в одном приложении</p>" +
       '<div class="feat">' + I.shield + "<div><b>Отдельный вход</b><span>У каждого аккаунта свои данные, как в разных браузерах</span></div></div>" +
-      '<div class="feat">' + I.rep + "<div><b>Авто-повтор</b><span>Клиент не ответил на первое сообщение — через сутки оно уйдёт ещё раз</span></div></div>" +
+      '<div class="feat">' + I.rep + "<div><b>Автоповтор</b><span>Клиент не ответил на первое сообщение — через сутки оно уйдёт ещё раз</span></div></div>" +
       '<div class="feat">' + I.sleepi + "<div><b>Бережёт память</b><span>Давно не открытые аккаунты засыпают сами</span></div></div>" +
       '<button class="btn" data-act="add">Добавить первый аккаунт</button>' +
       '<p class="note" style="margin-top:12px">Откроется настоящий WhatsApp Web. Вход по номеру телефона.</p>';
@@ -371,12 +371,12 @@
       var all = [];
       S.accounts.forEach(function (a) { if (a.repeatOn) (S.waiting[a.id] || []).forEach(function (w) { all.push(Object.assign({ acc: a.id }, w)); }); });
       all.sort(function (x, y) { return x.due - y.due; });
-      h = head("Авто-повтор") + '<div class="seg">' +
+      h = head("Автоповтор") + '<div class="seg">' +
         [["settings", "Настройки"], ["waiting", "Ждут" + (all.length ? " · " + all.length : "")], ["journal", "Журнал"]].map(function (t) {
           return '<button data-tab="' + t[0] + '" class="' + (tab === t[0] ? "on" : "") + '">' + t[1] + "</button>";
         }).join("") + '</div><div class="sh-body">';
       if (tab === "settings") {
-        h += '<div class="card"><label class="row"><div><b>Включить авто-повтор</b><small>' +
+        h += '<div class="card"><label class="row"><div><b>Включить автоповтор</b><small>' +
           (s.enabled ? "Повтор через " + (s.delayHours === 24 ? "сутки" : s.delayHours + " ч") + ", если клиент не ответил" : "Выключен") +
           '</small></div><input type="checkbox" class="sw" data-k="enabled"' + (s.enabled ? " checked" : "") + "></label>" +
           '<p class="note">Только личные чаты, начатые после включения, где пока одно ваше сообщение и ни одного от клиента. Ответил клиент или вы написали сами — повтор отменяется.</p></div>';
@@ -400,7 +400,7 @@
           var ms = w.due - Date.now();
           return '<div class="item"><div class="top"><b>' + esc(w.name) + '</b><span class="' + (ms < 3600000 ? "soon" : "due") + '">' + (ms > 0 ? "через " + left(ms) : "при проверке") + "</span></div>" + accDot(w.acc) +
             '<div class="prev">Вы, ' + when(w.sentAt) + ": " + esc(w.preview) + '</div><div class="acts"><button data-do="now" data-acc="' + w.acc + '" data-chat="' + esc(w.chatId) + '">Повторить сейчас</button><button class="mute" data-do="cancel" data-acc="' + w.acc + '" data-chat="' + esc(w.chatId) + '">Не повторять</button></div></div>';
-        }).join("") + "</div>" : '<p class="empty">' + (s.enabled ? "Сейчас никто не ждёт повтора." : "Авто-повтор выключен.") + "</p>";
+        }).join("") + "</div>" : '<p class="empty">' + (s.enabled ? "Сейчас никто не ждёт повтора." : "Автоповтор выключен.") + "</p>";
       } else {
         h += S.journal.length ? '<div class="card">' + S.journal.slice(0, 100).map(function (j) {
           var r = RESULT[j.result] || [j.result, "mute"];
