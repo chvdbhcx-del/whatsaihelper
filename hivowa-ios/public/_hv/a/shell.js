@@ -320,7 +320,7 @@
   // ---------- первый запуск ----------
   function renderHome() {
     $("home").innerHTML =
-      '<div class="logo"><img src="/_hv/a/icon-180.png" alt=""></div><h1>Hivo WA</h1><p>Все ваши аккаунты WhatsApp в одном приложении</p>" +
+      '<div class="logo"><img src="/_hv/a/icon-180.png" alt=""></div><h1>Hivo WA</h1><p>Все ваши аккаунты WhatsApp в одном приложении</p>' +
       '<div class="feat">' + I.shield + "<div><b>Отдельный вход</b><span>У каждого аккаунта свои данные, как в разных браузерах</span></div></div>" +
       '<div class="feat">' + I.rep + "<div><b>Автоповтор</b><span>Клиент не ответил на первое сообщение — через сутки оно уйдёт ещё раз</span></div></div>" +
       '<div class="feat">' + I.sleepi + "<div><b>Бережёт память</b><span>Давно не открытые аккаунты засыпают сами</span></div></div>" +
