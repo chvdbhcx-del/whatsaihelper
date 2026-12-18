@@ -141,6 +141,13 @@ function seed(H) {
         await p.click("#banner");
         await p.waitForTimeout(600);
         checks.push(["banner → account", await p.evaluate(() => document.querySelector(".tile.on").dataset.id)]);
+        // «Только личные сообщения»: в заголовке только личные чаты (в макете a2: 2 личных непрочитанных)
+        const pa = await p.evaluate(() => { const a = window.__hvShell.acc("a2"); a.personalOnly = true; return true; });
+        await f2.evaluate(() => { window.__hvPersonalSet(true); document.title = "(5) WhatsApp"; });
+        checks.push(["personal title", await f2.evaluate(() => document.title)]);
+        const bk = await p.evaluate(() => window.__hvShell.backupData());
+        checks.push(["backup", JSON.stringify({ app: bk.app, accounts: bk.accounts.map((a) => a.id + (a.personal_only ? "*" : "")), tpl: bk.templates.length, meta: Object.keys(bk.meta), key: JSON.stringify(bk).includes("AIza") })]);
+        checks.push(["restore bad", await p.evaluate(() => window.__hvShell.restore({ app: "x" }))]);
         checks.push(["detect", JSON.stringify(await p.evaluate(() => ["sk-ant-api03-xyz", "AIzaSyABC123456", "gsk_abcdefgh", "sk-proj-abc12345", "sk-0123456789abcdef0123456789abcdef"].map((k) => window.__hvAi.detect(k)[0])))]);
         checks.push(["parseLoose", JSON.stringify(await p.evaluate(() => [window.__hvAi.parseLoose('Вот: {"reply":"Да","handoff":false}'), window.__hvAi.parseLoose("Просто текст")]))]);
         checks.push(["toWa", await p.evaluate(() => window.__hvBc.toWa(window.__hvBc.render("Привет, **{имя}**! __Скидка__ ~~10~~", "")))]);

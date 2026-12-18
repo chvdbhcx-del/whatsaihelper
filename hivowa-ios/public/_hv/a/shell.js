@@ -23,6 +23,7 @@
     left: '<svg viewBox="0 0 24 24"><path d="M15.4 4.6 14 3.2 5.2 12l8.8 8.8 1.4-1.4L8 12z"/></svg>',
     right: '<svg viewBox="0 0 24 24"><path d="M8.6 19.4 10 20.8l8.8-8.8L10 3.2 8.6 4.6 16 12z"/></svg>',
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg>',
+    person: '<svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"/></svg>',
     sleepi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 15.3A8.5 8.5 0 0 1 8.7 4a8.5 8.5 0 1 0 11.3 11.3z"/></svg>',
   };
 
@@ -67,6 +68,8 @@
   window.__hvHost = {
     settings: function () { return S.repeat; },
     layout: function (id, d) { chatOpen(id, d && d.chat); },
+    /** «Только личные сообщения» для аккаунта (shared/personal.js). */
+    personal: function (id) { var a = acc(id); return !!(a && a.personalOnly); },
     /** Ссылка из WhatsApp: открываем в Safari (или в приложении), а не во фрейме аккаунта. */
     open: function (id, url) { if (/^(https?:|mailto:|tel:)/i.test(url)) window.open(url, "_blank", "noopener"); },
     /** Уведомление WhatsApp из аккаунта: баннер сверху, если это не открытый сейчас аккаунт. */
@@ -120,6 +123,7 @@
     f.setAttribute("allow", "camera; microphone; clipboard-read; clipboard-write; fullscreen; autoplay");
     pages.appendChild(f);
     l.frame = f;
+    l.loadedAt = Date.now();
     l.used = Date.now();
     renderStrip();
     return f;
@@ -423,6 +427,8 @@
         }).join("") + "</div>" +
         '<div class="sec">Память</div><div class="card"><div class="row"><div><b>Загружено одновременно</b><small>Больше — быстрее переключение, но iPhone может выгрузить страницу</small></div>' +
         '<div class="stepper"><button data-step="-1">−</button><span>' + S.maxAwake + '</span><button data-step="1">+</button></div></div></div>' +
+        '<div class="sec">Резервная копия</div><div class="card"><div class="row"><div><b>Сохранить в файл</b><small>Аккаунты, настройки, шаблоны, сортировка, метки и заметки. Без входов в WhatsApp и без ключа ИИ.</small></div><button class="pill" data-act="backup">Сохранить</button></div>' +
+        '<div class="row"><div><b>Восстановить из файла</b><small>Подходит и файл из Windows-версии. Новые аккаунты попросят войти заново.</small></div><button class="pill" data-act="restore">Открыть</button></div>' + (backupNote ? '<p class="note">' + backupNote + "</p>" : "") + "</div>" +
         '<div class="sec">Hivo WA</div><div class="card"><div class="row"><div><b>Выйти из Hivo WA</b><small>Понадобится пароль. Входы в WhatsApp сохранятся.</small></div><button class="btn danger" style="width:auto;margin:0;padding:6px" data-act="logout">Выйти</button></div></div></div>';
     }
     el.innerHTML = h;
@@ -442,6 +448,8 @@
     var act = t.dataset.act;
     if (act === "close") return closeSheet();
     if (act === "logout") { location.href = "/_hv/logout"; return; }
+    if (act === "backup") return saveBackup();
+    if (act === "restore") return pickBackup();
     if (act === "saveacc") {
       var name = ($("accName").value || "").trim() || "Аккаунт " + (S.accounts.length + 1);
       if (editId) {
@@ -506,6 +514,7 @@
       ["reload", I.reload, "Перезагрузить"],
       up && id !== S.active ? ["sleep", I.moon, "Усыпить сейчас"] : null,
       ["pin", I.pin, a.pinned ? "Можно усыплять" : "Не усыплять"],
+      ["personal", I.person, (a.personalOnly ? "✓ " : "") + "Только личные сообщения"],
       i > 0 ? ["left", I.left, "Левее"] : null,
       i < S.accounts.length - 1 ? ["right", I.right, "Правее"] : null,
       ["del", I.trash, "Удалить", "danger"],
@@ -526,6 +535,10 @@
       case "reload": sleep(id); if (S.active === id) show(id); return;
       case "sleep": return sleep(id);
       case "pin": a.pinned = !a.pinned; break;
+      case "personal":
+        a.personalOnly = !a.personalOnly;
+        try { var pw = win(id); if (pw && pw.__hvPersonalSet) pw.__hvPersonalSet(a.personalOnly); } catch (e) {}
+        break;
       case "left": S.accounts.splice(i, 1); S.accounts.splice(i - 1, 0, a); break;
       case "right": S.accounts.splice(i, 1); S.accounts.splice(i + 1, 0, a); break;
       case "del":
@@ -589,6 +602,116 @@
     fit();
   }
 
+  // ---------- резервная копия (тот же формат, что у Windows-версии: Backup {app, version, accounts, …}) ----------
+  var backupNote = "";
+  function metaOf(id) { try { return JSON.parse(localStorage.getItem("hv:" + id + ":hv-meta-v1")); } catch (e) { return null; } }
+  function backupData() {
+    flushAll();
+    var j = function (k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+    var ai = j("hv.ai") || {};
+    var meta = {};
+    S.accounts.forEach(function (a) { var m = metaOf(a.id); if (m) meta[a.id] = m; });
+    return {
+      app: "Hivo WA", version: 1, saved_at: Math.floor(Date.now() / 1000),
+      accounts: S.accounts.map(function (a) { return { id: a.id, name: a.name, color: a.color, keep_awake: !!a.pinned, personal_only: !!a.personalOnly }; }),
+      settings: null,
+      templates: j("hv.tpl") || [],
+      sort: j("hv.sort"),
+      meta: meta,
+      // только у iPhone: модули оболочки (ключ ИИ и очередь рассылки не сохраняются)
+      ios: { repeat: S.repeat, maxAwake: S.maxAwake, repeatOn: S.accounts.filter(function (a) { return a.repeatOn; }).map(function (a) { return a.id; }), ai: { cfg: ai.cfg, night: ai.night } },
+    };
+  }
+  function saveBackup() {
+    var name = "hivo-wa-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    var blob = new Blob([JSON.stringify(backupData(), null, 2)], { type: "application/json" });
+    var file = typeof File === "function" ? new File([blob], name, { type: "application/json" }) : null;
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: "Hivo WA" }).catch(function () {});
+    } else {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+    backupNote = "Файл готов: сохраните его в «Файлы» или отправьте себе.";
+    renderSheet();
+  }
+  function pickBackup() {
+    var inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = ".json,application/json";
+    inp.onchange = function () {
+      var f = inp.files && inp.files[0];
+      if (!f) return;
+      f.text().then(function (t) {
+        var b = null;
+        try { b = JSON.parse(t); } catch (e) {}
+        backupNote = restore(b);
+        renderSheet();
+      });
+    };
+    inp.click();
+  }
+  /** Как restore_into в Windows-версии: свои аккаунты (тот же id) обновляются, новые добавляются, чужие остаются. */
+  function restore(b) {
+    if (!b || b.app !== "Hivo WA" || b.version !== 1 || !Array.isArray(b.accounts)) return "Это не файл резервной копии Hivo WA.";
+    var added = 0, updated = 0;
+    b.accounts.forEach(function (x) {
+      var name = String(x.name || "").trim().slice(0, 40);
+      var color = /^#[0-9a-fA-F]{6}$/.test(x.color || "") ? x.color : COLORS[0];
+      var id = /^[A-Za-z0-9_-]{1,40}$/.test(x.id || "") ? x.id : "a" + Date.now().toString(36) + added;
+      var a = acc(id);
+      if (a) { if (name) a.name = name; a.color = color; a.pinned = !!x.keep_awake; a.personalOnly = !!x.personal_only; updated++; }
+      else { S.accounts.push({ id: id, name: name || "Аккаунт " + (S.accounts.length + 1), color: color, repeatOn: false, repeatOnAt: 0, pinned: !!x.keep_awake, personalOnly: !!x.personal_only }); added++; }
+    });
+    if (Array.isArray(b.templates) && b.templates.length) localStorage.setItem("hv.tpl", JSON.stringify(b.templates.slice(0, 200)));
+    if (b.sort && Array.isArray(b.sort.rules)) localStorage.setItem("hv.sort", JSON.stringify(b.sort));
+    Object.keys(b.meta || {}).forEach(function (id) {
+      var m = b.meta[id];
+      if (!acc(id) || !m || !m.chats) return;
+      localStorage.setItem("hv:" + id + ":hv-meta-v1", JSON.stringify({ chats: m.chats, labels: m.labels || [] }));
+      try { var w = win(id); if (w && w.__hvMetaRestore) w.__hvMetaRestore(m); } catch (e) {}
+    });
+    var io = b.ios;
+    if (io) {
+      if (io.repeat) S.repeat = Object.assign({}, S.repeat, io.repeat);
+      if (io.maxAwake) S.maxAwake = Math.max(1, Math.min(4, io.maxAwake));
+      (io.repeatOn || []).forEach(function (id) { var a = acc(id); if (a && !a.repeatOn) { a.repeatOn = true; a.repeatOnAt = Date.now(); } });
+      if (io.ai) {
+        var cur = {};
+        try { cur = JSON.parse(localStorage.getItem("hv.ai")) || {}; } catch (e) {}
+        if (io.ai.cfg) cur.cfg = io.ai.cfg;
+        if (io.ai.night) cur.night = io.ai.night;
+        localStorage.setItem("hv.ai", JSON.stringify(cur));
+      }
+    }
+    saveNow();
+    // модули перечитают свои настройки
+    setTimeout(function () { location.reload(); }, 1200);
+    return "Восстановлено: новых аккаунтов " + added + ", обновлено " + updated + ". Hivo WA сейчас перезапустится.";
+  }
+
+  // ---------- зависший аккаунт: WhatsApp не загрузился за 2 минуты — перезагружаем его фрейм ----------
+  setInterval(function () {
+    var now = Date.now();
+    Object.keys(live).forEach(function (id) {
+      var l = live[id];
+      if (!l.frame || document.hidden) return;
+      if (!l.loadedAt) l.loadedAt = now;
+      var w = win(id), ready = false, login = false;
+      try { ready = !!(w && w.__hvRepeat && w.__hvRepeat.ready()); login = !!(w && w.document.querySelector("canvas, [data-ref], input[type=tel]")); } catch (e) {}
+      if (ready || login) { l.loadedAt = now; return; }
+      if (now - l.loadedAt > 120000 && now - (l.reloadedAt || 0) > 600000) {
+        l.reloadedAt = now;
+        l.loadedAt = now;
+        try { l.frame.src = "/"; } catch (e) {}
+      }
+    });
+  }, 15000);
+
   function flushAll() {
     saveNow();
     Object.keys(EXT).forEach(function (k) { if (EXT[k].flush) try { EXT[k].flush(); } catch (e) {} });
@@ -598,6 +721,7 @@
     awake: function (id) { var l = live[id]; return !!(l && l.frame); },
     patrolDone: patrolDone, renderStrip: renderStrip, renderSheet: renderSheet, openSheet: openSheet, closeSheet: closeSheet,
     sheet: function () { return $("sheet").hidden ? "" : sheetKind; },
+    backupData: backupData, restore: restore,
     esc: esc, initials: initials, when: when, head: head, accDot: accDot, I: I,
   };
 

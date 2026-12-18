@@ -7,12 +7,14 @@ set -e
 REF="${1:-origin/claude/project-thread-qclx9x}"
 OUT="hivowa-ios/public/_hv/a/shared"
 mkdir -p "$OUT"
-for f in templates labels; do
+for f in templates labels personal; do
   {
     echo "// Скопировано из hivowa/src/$f.js ($REF, $(git rev-parse --short "$REF")) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь."
     git show "$REF:hivowa/src/$f.js" \
       | sed 's/if (window\.top !== window || /if (/' \
       | sed 's/__SORT__/(function () { try { return window.parent.__hvHost.sort(); } catch (e) { return { enabled: false, rules: [] }; } })()/' \
+      | sed 's/__PERSONAL__/(function () { try { return !!window.parent.__hvHost.personal(window.__hvAccount); } catch (e) { return false; } })()/' \
+      | sed 's/__META__/null/' \
       | sed 's/__TPL__/(function () { try { return window.parent.__hvHost.templates(); } catch (e) { return []; } })()/'
   } > "$OUT/$f.js"
   node --check "$OUT/$f.js"
