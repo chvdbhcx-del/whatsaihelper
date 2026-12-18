@@ -2,8 +2,8 @@
 # installer and, through hivowa-android.yml, the Android APK, and publishes both on one release
 # `hivowa-vX.Y.Z-build.N` of this repo, each with its own signed sums for its in-app updater:
 # SHA256SUMS-hivowa.txt (hivowa/src/update.rs) and SHA256SUMS-hivowa-android.txt (Updater.kt).
-# These releases are never marked «latest»: that one belongs to the WhatsApp assistant's
-# auto-update (release.yml, electron-updater reads /releases/latest).
+# A build of main (or a manual run with stable=true) is a full release marked «Latest», the one the
+# repository page offers; builds of other branches are pre-releases the in-app updaters skip.
 # Secret: UPDATE_SIGNING_KEY (minisign secret key; its public half is UPDATE_PUBLIC_KEY in
 # hivowa/src/update.rs). Without it the installer is still published, but installed apps will not
 # update themselves from that release.
@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: ['claude/**']
+    branches: [main, 'claude/**']
     paths: ['hivowa/**', 'hivowa-android/**', '.github/workflows/hivowa.yml', '.github/workflows/hivowa-android.yml', '!hivowa/**/*.md', '!hivowa-android/**/*.md']
 
 permissions:
@@ -33,8 +33,6 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   HIVOMAX_BUILD: ${{ github.run_number }}
-  # the branch Hivo WA is developed on until it is merged into main: its builds are full releases
-  HIVOWA_STABLE_BRANCH: claude/project-thread-z8v7mc
 
 jobs:
   windows:
@@ -143,11 +141,11 @@ jobs:
             SIGNED="Эта сборка без подписи обновлений: установленные приложения не обновятся с неё сами, ставьте вручную."
           fi
           ls -l
-          # main and the Hivo WA working branch (HIVOWA_STABLE_BRANCH) publish full releases that
-          # installed apps update to; a build of any other branch is a pre-release the updater skips
-          PRE=""
-          if [ "$REF" != main ] && [ "$REF" != "$HIVOWA_STABLE_BRANCH" ] && [ "$FORCE_STABLE" != true ]; then PRE="--prerelease"; fi
-          gh release create "$TAG" * $PRE --latest=false \
+          # main (or stable=true) publishes a full release marked «Latest» that installed apps update to;
+          # a build of any other branch is a pre-release the updaters skip
+          PRE="--latest"
+          if [ "$REF" != main ] && [ "$FORCE_STABLE" != true ]; then PRE="--prerelease --latest=false"; fi
+          gh release create "$TAG" * $PRE \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Hivo WA ${VERSION}, сборка ${BUILD}" \
             --notes "Несколько аккаунтов WhatsApp (web.whatsapp.com) в одном окне: рейл аккаунтов, сон, прокси, рассылка, ИИ-ответы, авто-повтор. Ветка \`${REF}\`.

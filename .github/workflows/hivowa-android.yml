@@ -10,7 +10,7 @@ name: Hivo WA Android
 
 on:
   push:
-    branches: ['claude/**']
+    branches: [main, 'claude/**']
     paths:
       - hivowa-android/**
       - hivowa/ui/**
