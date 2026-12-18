@@ -73,7 +73,7 @@
       const waiting = v.waiting.filter((w) => w.account === a.id).length;
       const st = el.querySelector('.ai-st');
       st.className = 'ai-st ' + (!a.on || !v.config.enabled ? 'off' : 'ok');
-      st.querySelector('span').textContent = !a.on ? 'выключен' : !v.config.enabled ? 'включится вместе с авто-повтором' : waiting ? `ждут повтора: ${waiting}` : 'следит за новыми чатами';
+      st.querySelector('span').textContent = !a.on ? 'выключен' : !v.config.enabled ? 'включится вместе с авто-повтором' : a.status || (waiting ? `ждут повтора: ${waiting}` : 'следит за новыми чатами');
       el.querySelector('.ai-count').textContent = a.on ? `${a.sent_day} / ${v.config.daily_limit}` : '';
       el.querySelector('.ai-count').title = 'Повторов за последние 24 часа / лимит';
       const sw = el.querySelector('input'); sw.checked = a.on; sw.setAttribute('aria-label', `Авто-повтор в аккаунте ${hvQ(x.name)}`);

@@ -1,0 +1,130 @@
+# Hivo WA (hivowa/, Tauri 2): several WhatsApp Web accounts in one window. Builds the Windows NSIS
+# installer and publishes it on a release `hivowa-vX.Y.Z-build.N` of this repo, with
+# SHA256SUMS-hivowa.txt signed for the in-app updater (hivowa/src/update.rs).
+# These releases are never marked «latest»: that one belongs to the WhatsApp assistant's
+# auto-update (release.yml, electron-updater reads /releases/latest).
+# Secret: UPDATE_SIGNING_KEY (minisign secret key; its public half is UPDATE_PUBLIC_KEY in
+# hivowa/src/update.rs). Without it the installer is still published, but installed apps will not
+# update themselves from that release.
+name: Hivo WA
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to build
+        default: main
+  push:
+    branches: ['claude/**']
+    paths: ['hivowa/**', '.github/workflows/hivowa.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hivowa-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  HIVOMAX_BUILD: ${{ github.run_number }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: hivowa
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: hivowa
+          key: hivowa-windows
+      # the Tauri CLI from npm: prebuilt, no unzip / cargo-binstall needed on the runner
+      - name: Tauri CLI
+        run: npm install -g @tauri-apps/cli@2
+      - name: Checks
+        run: |
+          cargo fmt --check
+          cargo clippy --release --locked -- -D warnings
+          cargo test --release --locked
+      - name: Build
+        run: tauri build --bundles nsis -- --locked
+      - name: Collect
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Bad version '$VERSION'"; exit 1; }
+          echo "$VERSION" > ../version.txt
+          mkdir -p ../out
+          cp target/release/bundle/nsis/*-setup.exe "../out/HivoWA-${VERSION}-windows-x64-setup.exe"
+          ls -l ../out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hivowa-windows
+          path: |
+            out/*
+            version.txt
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  # Only this job can write to the repo, and it runs none of the source's code
+  release:
+    needs: [windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hivowa-windows
+          path: dl
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          ref: ${{ inputs.ref || github.ref }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref || github.ref_name }}
+          BUILD: ${{ github.run_number }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          VERSION=$(cat dl/version.txt)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Bad version '$VERSION'"; exit 1; }
+          TAG="hivowa-v${VERSION}-build.${BUILD}"
+          EXE="HivoWA-${VERSION}-windows-x64-setup.exe"
+          mkdir out && cp "dl/out/$EXE" out/ && cd out
+          SIGNED="Уже установленные приложения обновятся сами."
+          if [ -n "${UPDATE_SIGNING_KEY:-}" ]; then
+            sha256sum "$EXE" > SHA256SUMS-hivowa.txt
+            "$GITHUB_WORKSPACE/src/.github/scripts/sign-sums.sh" SHA256SUMS-hivowa.txt "$TAG"
+          else
+            echo "::warning::UPDATE_SIGNING_KEY is not set: published without signed checksums, installed apps will not update from it"
+            SIGNED="Эта сборка без подписи обновлений: установленные приложения не обновятся с неё сами, ставьте вручную."
+          fi
+          ls -l
+          # a test build of another branch is a pre-release: the in-app updater skips those
+          PRE=""
+          [ "$REF" = main ] || PRE="--prerelease"
+          gh release create "$TAG" * $PRE --latest=false \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Hivo WA ${VERSION}, сборка ${BUILD}" \
+            --notes "Несколько аккаунтов WhatsApp (web.whatsapp.com) в одном окне: рейл аккаунтов, сон, прокси, рассылка, ИИ-ответы, авто-повтор. Ветка \`${REF}\`.
+
+          **Windows 10/11 x64:** \`${EXE}\`. Если SmartScreen ругается: «Подробнее» → «Выполнить в любом случае».
+
+          ${SIGNED}"

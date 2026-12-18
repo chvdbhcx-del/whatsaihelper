@@ -3,6 +3,8 @@
 import { createRequire } from 'node:module'; const { chromium } = createRequire(import.meta.url)('playwright'); import { serve } from './serve.mjs'; import fs from 'node:fs';
 const out = process.argv[2] || 'shots'; fs.mkdirSync(out, { recursive: true });
 const ALL = {
+  'tpl-3-chat-light': { s: 'main', scheme: 'light', slash: true, dpr: 2 }, 'tpl-4-chat-dark': { s: 'main', scheme: 'dark', slash: true, dpr: 2 },
+  'tpl-1-settings-light': { s: 'settings', scheme: 'light', el: '#tpl', dpr: 2 }, 'tpl-2-edit-dark': { s: 'settings', scheme: 'dark', el: '#tpl', click: 'pane:#tplAdd', dpr: 2 },
   // «Авто-повтор» (deviceScaleFactor 2)
   'rp-1-settings-light': { s: 'rppage', scheme: 'light', h: 1250, dpr: 2 }, 'rp-2-settings-dark': { s: 'rppage', scheme: 'dark', h: 1250, dpr: 2 },
   'rp-3-waiting-light': { s: 'rppage', scheme: 'light', click: 'pane:#rpTabWaiting', dpr: 2 }, 'rp-4-waiting-dark': { s: 'rppage', scheme: 'dark', click: 'pane:#rpTabWaiting', dpr: 2 },
@@ -122,6 +124,7 @@ for (const name of pick) {
   if (c.menu) { await page.evaluate(([action, id]) => window.__HV.emit('menu', { action, id }), c.menu); await page.waitForTimeout(900); }
   if (c.confirm) { await page.frameLocator('#pane').locator('dialog.hv-dialog button[value=yes]').click(); await page.waitForTimeout(500); }
   if (c.tabs) { await page.frameLocator('#pane').locator('body').click({ position: { x: 5, y: 5 } }); for (let i = 0; i < c.tabs; i++) await page.keyboard.press('Tab'); await page.waitForTimeout(200); }
+  if (c.slash) { const inp = page.frameLocator('#pane').locator('#input'); await inp.click(); await page.keyboard.type('/д'); await page.waitForTimeout(300); await page.keyboard.press('Backspace'); await page.waitForTimeout(300); }
   await page.waitForTimeout(c.wait || 300);
   await page.screenshot({ path: `${out}/${name}.png` });
   if (errs.length) console.log(name, 'ERRORS:', errs.join(' | '));

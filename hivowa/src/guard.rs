@@ -1,4 +1,4 @@
-//! What a Max page may touch on this computer.
+//! What a WhatsApp page may touch on this computer.
 //!
 //! - No File System Access API (`showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker`,
 //!   `getAsFileSystemHandle`): the page can never get a handle to a file or folder on disk, so it
@@ -7,14 +7,14 @@
 //! - Files reach the page only one at a time, when the user picks them in the system dialog,
 //!   drags them in or pastes them. In the strict mode (`FilesMode::Off`) even that is blocked,
 //!   the clipboard gives the page text only, and the one way left is the photos and documents the
-//!   user attached to a broadcast in Hivo Max (broadcast.rs): the app itself hands their bytes to
+//!   user attached to a broadcast in Hivo WA (broadcast.rs): the app itself hands their bytes to
 //!   the page, which pastes them in script. A script-made paste or drop can only carry data the
 //!   page already holds, so only the user's own (trusted) pastes and drops are stopped.
 //! - Browser permissions that reach into the device are refused without asking: file system,
 //!   fonts list, geolocation, sensors, MIDI, window management, automatic multiple downloads.
 //!   Microphone, camera and screen sharing (calls) follow the account's choice (media.rs);
 //!   notifications are allowed.
-//! - Downloads go only to `Downloads\Hivo Max`, never to a path the page suggests.
+//! - Downloads go only to `Downloads\Hivo WA`, never to a path the page suggests.
 
 use crate::media::{Access, Media};
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,7 @@ const SCRIPT: &str = r#"(() => {
   const lock = (obj, key, value) => {
     try { Object.defineProperty(obj, key, { value, writable: false, configurable: false }); } catch (_) {}
   };
-  // Microphone / camera as the account allows them (media.rs). Max asks the browser through
+  // Microphone / camera as the account allows them (media.rs). WhatsApp asks the browser through
   // navigator.permissions before a call or a voice message and shows «Разрешите доступ к
   // микрофону в настройках браузера» unless it is «granted»: report the account's choice.
   let MEDIA = __MEDIA__;
@@ -58,8 +58,8 @@ const SCRIPT: &str = r#"(() => {
       });
     });
   }
-  // A device the page could not get although Hivo Max allows it: tell the app, it shows how to
-  // fix it. Max's call code tries again with other settings or another microphone (Krisp, a
+  // A device the page could not get although Hivo WA allows it: tell the app, it shows how to
+  // fix it. WhatsApp's call code tries again with other settings or another microphone (Krisp, a
   // headset) when the first try fails, so a failure is reported only if no capture of that kind
   // works within a few seconds and none is running; a later success takes the hint away.
   if (window.MediaDevices && MediaDevices.prototype.getUserMedia) {
@@ -69,7 +69,7 @@ const SCRIPT: &str = r#"(() => {
     const wait = { mic: 0, camera: 0 };
     const shown = { mic: false, camera: false };
     const running = (d) => { for (const t of live[d]) { if (t.readyState === 'live') return true; live[d].delete(t); } return false; };
-    // writable: Max's WebRTC adapter assigns its own wrapper on navigator.mediaDevices
+    // writable: WhatsApp's WebRTC adapter assigns its own wrapper on navigator.mediaDevices
     Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, writable: true, value: function (c) {
       const dev = c && c.video ? 'camera' : 'mic';
       return gum.apply(this, arguments).then((s) => {
@@ -78,7 +78,7 @@ const SCRIPT: &str = r#"(() => {
             if (!tracks.length) continue;
             tracks.forEach((t) => live[d].add(t));
             clearTimeout(wait[d]); wait[d] = 0;
-            if (shown[d]) { shown[d] = false; post('hivomax:media-ok:' + d); }
+            if (shown[d]) { shown[d] = false; post('hivowa:media-ok:' + d); }
           }
         } catch (_) {}
         return s;
@@ -90,7 +90,7 @@ const SCRIPT: &str = r#"(() => {
               wait[dev] = 0;
               if (running(dev)) return;
               shown[dev] = true;
-              post('hivomax:media-error:' + dev + ':' + e.name);
+              post('hivowa:media-error:' + dev + ':' + e.name);
             }, 4000);
           }
         } catch (_) {}
@@ -125,7 +125,7 @@ const SCRIPT: &str = r#"(() => {
   // Screen sharing refused for this account (Settings → «Звонки и микрофон»).
   if (SCREEN_OFF && window.MediaDevices && MediaDevices.prototype.getDisplayMedia) {
     lock(MediaDevices.prototype, 'getDisplayMedia', function () {
-      return Promise.reject(new DOMException('Показ экрана запрещён в настройках Hivo Max', 'NotAllowedError'));
+      return Promise.reject(new DOMException('Показ экрана запрещён в настройках Hivo WA', 'NotAllowedError'));
     });
   }
   if (!FILES_OFF) return;
@@ -145,7 +145,7 @@ const SCRIPT: &str = r#"(() => {
     window.addEventListener(t, (e) => { if (e.isTrusted && hasFiles(e.dataTransfer)) stop(e); }, true);
   }
   window.addEventListener('paste', (e) => { if (e.isTrusted && hasFiles(e.clipboardData)) stop(e); }, true);
-  // Max's own «Вставить» menu reads the clipboard through the async API: text only.
+  // WhatsApp's own «Вставить» menu reads the clipboard through the async API: text only.
   if (window.Clipboard && Clipboard.prototype.read && window.ClipboardItem) {
     const read = Clipboard.prototype.read;
     lock(Clipboard.prototype, 'read', function () {
@@ -161,7 +161,7 @@ const SCRIPT: &str = r#"(() => {
   }
 })();"#;
 
-/// The script that runs in every frame of a Max page before the page's own code.
+/// The script that runs in every frame of a WhatsApp page before the page's own code.
 pub fn init_script(mode: FilesMode, media: &Media) -> String {
     let flag = |on: bool| if on { "true" } else { "false" };
     SCRIPT
@@ -185,7 +185,7 @@ pub fn permission(kind: PermissionKind, media: &Media) -> PermissionResponse {
         | PermissionKind::WindowManagement
         | PermissionKind::AutomaticDownloads => PermissionResponse::Deny,
         PermissionKind::Notifications => PermissionResponse::Allow,
-        // On Windows our own WebView2 handler answers these (media::win), with Hivo Max's
+        // On Windows our own WebView2 handler answers these (media::win), with Hivo WA's
         // prompt and without saving anything in the profile; here they must stay untouched.
         PermissionKind::Microphone | PermissionKind::Camera if cfg!(windows) => {
             PermissionResponse::Default

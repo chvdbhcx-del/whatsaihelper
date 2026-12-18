@@ -1,12 +1,12 @@
 [workspace]
 
 [package]
-name = "hivomax"
-version = "0.3.1"
+name = "hivowa"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
-description = "Hivo Max: several Max (web.max.ru) accounts, each in its own persistent WebView2 profile"
+description = "Hivo WA: several WhatsApp (web.whatsapp.com) accounts, each in its own persistent WebView2 profile"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

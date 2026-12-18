@@ -3,7 +3,7 @@
 //! rules, prompt, JSON answer with a handoff, reply pause, one reply in flight per chat, the pause
 //! after the owner writes by hand, the daily limit.
 //!
-//! How it sees and answers (there is no Max API and the pages have no IPC):
+//! How it sees and answers (there is no WhatsApp API and the pages have no IPC):
 //! - every enabled account gets a worker thread that runs autoreply.js in the account's page about
 //!   every 2.5 s ('scan'): chats with an unread counter in the list, the chat open now;
 //! - a private chat with a new message from the person is opened ('open'), its last ~20 messages
@@ -16,7 +16,7 @@
 //! the person's and new), never a group or channel, never denies being an AI (ai::CORE_RULES); on a
 //! handoff the handoff text goes once and the chat is left to a person until resumed; if the owner
 //! writes in a chat by hand the bot is quiet there for an hour; one reply at a time per account
-//! (so per chat); on an AI error or a Max limit notice nothing is sent and the account pauses.
+//! (so per chat); on an AI error or a WhatsApp limit notice nothing is sent and the account pauses.
 //!
 //! Focus: an account shown on screen is answered only after the user has not touched its page for
 //! 2 minutes and its message field is empty (the bot would otherwise switch the chat under the
@@ -209,7 +209,7 @@ pub struct Engine {
     status: Mutex<HashMap<String, String>>,
     /// Account → when its page was woken for the auto-reply.
     woken: Mutex<HashMap<String, Instant>>,
-    /// The last time someone worked in Hivo Max (its window in front, keyboard or mouse used).
+    /// The last time someone worked in Hivo WA (its window in front, keyboard or mouse used).
     present: Mutex<Option<Instant>>,
     /// The accounts that had a worker at the last look (to wake / let sleep when it changes).
     last_wanted: Mutex<Vec<String>>,
@@ -234,7 +234,7 @@ pub fn hash(t: &str) -> u64 {
     h
 }
 
-/// How the bot remembers what it sent: the start of the text (Max may add a link preview after it).
+/// How the bot remembers what it sent: the start of the text (WhatsApp may add a link preview after it).
 pub fn bot_mark(t: &str) -> String {
     norm(t).chars().take(60).collect()
 }
@@ -587,7 +587,7 @@ pub struct View {
     night: night::Config,
     /// Its hours are now.
     night_now: bool,
-    /// Minutes since someone last worked in Hivo Max.
+    /// Minutes since someone last worked in Hivo WA.
     away_for: u64,
     /// The after-hours texts sent lately, newest first.
     night_log: Vec<Entry>,
@@ -1133,7 +1133,7 @@ fn turn<R: Runtime>(app: &AppHandle<R>, id: &str) {
             return set_status(app, id, &format!("автоответ ждёт {}", cfg.from));
         };
         if !away(app, cfg.away_min) {
-            return set_status(app, id, "автоответ молчит: вы в Hivo Max");
+            return set_status(app, id, "автоответ молчит: вы в Hivo WA");
         }
         Some(k)
     };
@@ -1144,14 +1144,14 @@ fn turn<R: Runtime>(app: &AppHandle<R>, id: &str) {
         return set_status(app, id, "ждёт: идёт рассылка");
     }
     let Some(scan) = watch(app, id, json!({ "mode": "scan" }), Duration::from_secs(8)) else {
-        return set_status(app, id, "страница Max не отвечает");
+        return set_status(app, id, "страница WhatsApp не отвечает");
     };
     let scan: Scan = serde_json::from_value(scan).unwrap_or_default();
     if scan.r == "logged_out" {
-        return set_status(app, id, "аккаунт не вошёл в Max");
+        return set_status(app, id, "аккаунт не вошёл в WhatsApp");
     }
     if scan.list == 0 && scan.open.is_none() {
-        return set_status(app, id, "не нашёл список чатов (Max изменил вид?)");
+        return set_status(app, id, "не нашёл список чатов (WhatsApp изменил вид?)");
     }
     let shown = crate::is_shown(app, id);
     if shown && (scan.idle < IDLE_MS || scan.draft) {
@@ -1407,7 +1407,10 @@ fn answer<R: Runtime>(app: &AppHandle<R>, id: &str, pick: Pick, shown: bool) {
                     app,
                     id,
                     &rec_name,
-                    &format!("После отправки Max написал об ограничении: «{}»", res.text),
+                    &format!(
+                        "После отправки WhatsApp написал об ограничении: «{}»",
+                        res.text
+                    ),
                 );
             }
             notify(app);
@@ -1416,7 +1419,7 @@ fn answer<R: Runtime>(app: &AppHandle<R>, id: &str, pick: Pick, shown: bool) {
             app,
             id,
             &rec_name,
-            &format!("Max пишет об ограничении: «{}»", res.text),
+            &format!("WhatsApp пишет об ограничении: «{}»", res.text),
         ),
         "draft_present" => skip("Ответ не отправлен: в поле ввода появился текст"),
         "interrupted" => skip("Ответ не отправлен: во время отправки открыли другой чат"),
@@ -1445,7 +1448,7 @@ fn open_pick<R: Runtime>(app: &AppHandle<R>, id: &str, pick: &Pick) -> Option<Ch
     }
 }
 
-/// Someone works in Hivo Max right now (see night::present_now).
+/// Someone works in Hivo WA right now (see night::present_now).
 #[cfg(windows)]
 fn present_now<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.get_window("main")
@@ -1462,7 +1465,7 @@ fn present_now<R: Runtime>(app: &AppHandle<R>) -> bool {
             .unwrap_or(false)
 }
 
-/// Notes the moment someone works in Hivo Max (called every 2 s).
+/// Notes the moment someone works in Hivo WA (called every 2 s).
 fn mark_present<R: Runtime>(app: &AppHandle<R>) {
     let now = Instant::now();
     let here = present_now(app);
@@ -1472,7 +1475,7 @@ fn mark_present<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// The manager is away: nobody worked in Hivo Max for `away_min` minutes (0 = always).
+/// The manager is away: nobody worked in Hivo WA for `away_min` minutes (0 = always).
 fn away<R: Runtime>(app: &AppHandle<R>, away_min: u32) -> bool {
     away_min == 0
         || engine(app)
@@ -1482,7 +1485,7 @@ fn away<R: Runtime>(app: &AppHandle<R>, away_min: u32) -> bool {
             .is_none_or(|t| t.elapsed() >= Duration::from_secs(away_min as u64 * 60))
 }
 
-/// Minutes since someone last worked in Hivo Max (for the settings page).
+/// Minutes since someone last worked in Hivo WA (for the settings page).
 fn away_for<R: Runtime>(app: &AppHandle<R>) -> u64 {
     engine(app)
         .present
@@ -1611,7 +1614,10 @@ fn answer_night<R: Runtime>(app: &AppHandle<R>, id: &str, pick: Pick, night_key:
                     app,
                     id,
                     &rec_name,
-                    &format!("После отправки Max написал об ограничении: «{}»", res.text),
+                    &format!(
+                        "После отправки WhatsApp написал об ограничении: «{}»",
+                        res.text
+                    ),
                 );
             }
             notify(app);
@@ -1620,7 +1626,7 @@ fn answer_night<R: Runtime>(app: &AppHandle<R>, id: &str, pick: Pick, night_key:
             app,
             id,
             &rec_name,
-            &format!("Max пишет об ограничении: «{}»", res.text),
+            &format!("WhatsApp пишет об ограничении: «{}»", res.text),
         ),
         "draft_present" => skip("Автоответ не отправлен: в поле ввода появился текст"),
         "interrupted" => skip("Автоответ не отправлен: во время отправки открыли другой чат"),
@@ -1802,7 +1808,7 @@ mod tests {
             m(true, "Добрый день!", ""),
             m(false, "Есть размер M?", ""),
         ];
-        remember(&mut rec, "Ольга", "https://web.max.ru/1", &before, 10);
+        remember(&mut rec, "Ольга", "https://web.whatsapp.com/1", &before, 10);
         rec.bot.push(bot_mark("Добрый день!"));
         let now = [
             m(false, "Есть размер M?", ""),
@@ -1810,7 +1816,7 @@ mod tests {
             m(false, "Да, пожалуйста", ""),
         ];
         assert_eq!(decide(&ctx(Some(&rec), &now)), Decision::OperatorPause);
-        // the bot's own reply with a link preview added by Max is still the bot's
+        // the bot's own reply with a link preview added by WhatsApp is still the bot's
         let mut rec2 = rec.clone();
         rec2.bot.push(bot_mark("Каталог здесь: sad.example.ru"));
         let with_preview = [
@@ -1845,8 +1851,8 @@ mod tests {
         assert_ne!(hash("a"), hash("b"));
         assert_eq!(chat_key("", "Анна"), "name:Анна");
         assert_eq!(
-            chat_key("https://web.max.ru/5", "Анна"),
-            "https://web.max.ru/5"
+            chat_key("https://web.whatsapp.com/5", "Анна"),
+            "https://web.whatsapp.com/5"
         );
         assert_eq!(parse_hm("9:05"), Some(545));
         assert_eq!(parse_hm("25:00"), None);

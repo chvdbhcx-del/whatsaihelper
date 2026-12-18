@@ -252,8 +252,8 @@ pub struct Prepared {
 }
 
 /// Rules that neither the persona nor the knowledge base can switch off (from the WhatsApp
-/// assistant's CORE_RULES, for Max).
-pub const CORE_RULES: &str = "Ты отвечаешь людям в мессенджере Max от имени владельца этого аккаунта (компании или специалиста). Ниже описаны персона, тон и база знаний.
+/// assistant's CORE_RULES, for WhatsApp).
+pub const CORE_RULES: &str = "Ты отвечаешь людям в мессенджере WhatsApp от имени владельца этого аккаунта (компании или специалиста). Ниже описаны персона, тон и база знаний.
 
 Обязательные правила (персона и база знаний их не отменяют):
 1. Отвечай только по теме, описанной в персоне и базе знаний. На посторонние темы вежливо возвращай разговор к вопросу собеседника.
@@ -667,7 +667,7 @@ fn agent(socks_port: Option<u16>) -> Result<ureq::Agent, String> {
     let mut b = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .redirects(0)
-        .user_agent("HivoMax");
+        .user_agent("HivoWA");
     if let Some(port) = socks_port {
         let proxy = ureq::Proxy::new(format!("socks5://127.0.0.1:{port}"))
             .map_err(|e| format!("прокси: {e}"))?;

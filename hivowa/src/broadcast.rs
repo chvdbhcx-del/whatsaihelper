@@ -2,21 +2,21 @@
 //! contacted the user themselves and agreed to be written to), sent from the user's own accounts
 //! in this app, slowly and with limits.
 //!
-//! How a message is sent: the account's own Max page does what a person does by hand
-//! (broadcast.js): types the number into the chat search, presses «Найти по номеру» (web Max opens
+//! How a message is sent: the account's own WhatsApp page does what a person does by hand
+//! (broadcast.js): opens web.whatsapp.com/send?phone=<номер> (WhatsApp opens
 //! the chat with that person; nothing is added to contacts), puts the text into the message field
 //! as a normal new message and presses send. Results come back through the page title, because
-//! the Max pages have no IPC.
+//! the WhatsApp pages have no IPC.
 //!
 //! Deliberately not here: changing or rotating numbers, automatic rewording of the text to get
 //! past spam filters, imitating «human» behaviour, adding people to contacts. The user writes the
 //! text variants themselves; each person gets one message, never a second one (the sent list is
-//! kept across campaigns). The sending stops by itself on errors and on any sign that Max limits
+//! kept across campaigns). The sending stops by itself on errors and on any sign that WhatsApp limits
 //! an account.
 //!
 //! Formatting: the user writes **жирный**, __курсив__, ~~зачёркнутый~~; parse_marks() takes the
-//! marks out and the page makes those pieces bold / italic / struck through in Max's field (pasted
-//! as rich text, or typed with Max's own Ctrl+B / Ctrl+I / Ctrl+Shift+X). Web Max sends the field's
+//! marks out and the page makes those pieces bold / italic / struck through in WhatsApp's field (pasted
+//! as rich text, or typed with WhatsApp's own Ctrl+B / Ctrl+I / Ctrl+Shift+X). Web WhatsApp sends the field's
 //! formats as message elements STRONG / EMPHASIZED / STRIKETHROUGH, so the person sees them.
 //!
 //! Photos and documents: the user picks them in the broadcast page (they are copied into the app's
@@ -25,7 +25,7 @@
 //! variant's own set (the shared photos when it has none), plus every document of the variant and
 //! every shared document. For each message the chosen files are handed to the
 //! account page in pieces through eval and pasted into the message field the way a pasted file
-//! is: Max uploads them and shows them above the field; the message goes out once every upload is
+//! is: WhatsApp uploads them and shows them above the field; the message goes out once every upload is
 //! done. Images and videos go as media, everything else as files. The page never gets a handle to
 //! anything on disk (guard.rs); in the strict mode («Файлы: выключены») only these files reach it.
 
@@ -54,7 +54,7 @@ const STEP_EVERY: Duration = Duration::from_millis(800);
 const JOB_TIMEOUT: Duration = Duration::from_secs(90);
 /// A just woken account page needs time to load and connect.
 const WAKE_GRACE: Duration = Duration::from_secs(25);
-/// Not found in Max this many times in a row: the list is probably wrong; stop and look.
+/// Not found in WhatsApp this many times in a row: the list is probably wrong; stop and look.
 const NOT_FOUND_STOP: u32 = 5;
 const MAX_RECIPIENTS: usize = 5000;
 const MAX_VARIANTS: usize = 10;
@@ -147,7 +147,7 @@ impl Limits {
         ) == (60, 180, 15, 50, 5)
     }
 
-    /// Hard bounds: first messages to people from a personal account are what Max limits first.
+    /// Hard bounds: first messages to people from a personal account are what WhatsApp limits first.
     pub fn clamp(mut self) -> Self {
         self.pause_min_s = self.pause_min_s.clamp(30, 3600);
         self.pause_max_s = self.pause_max_s.clamp(self.pause_min_s + 10, 3 * 3600);
@@ -346,12 +346,12 @@ pub struct Book {
     pub done_phones: BTreeSet<String>,
     /// Send times per account (last 24 hours) for the hourly / daily limits.
     pub log: HashMap<String, Vec<u64>>,
-    /// Account → until when it rests after Max signalled a limit (unix seconds). Survives
+    /// Account → until when it rests after WhatsApp signalled a limit (unix seconds). Survives
     /// restarts and «Продолжить».
     pub cooldown: HashMap<String, u64>,
 }
 
-/// Rest after Max signalled a limit on an account.
+/// Rest after WhatsApp signalled a limit on an account.
 const COOLDOWN_SECS: u64 = 24 * 3600;
 
 /// What only lives while the app runs.
@@ -561,7 +561,7 @@ fn tidy(s: String) -> String {
 }
 
 /// A piece of the text to show bold, italic or struck through. Offsets and lengths count UTF-16
-/// code units (as JavaScript strings and Max message elements do).
+/// code units (as JavaScript strings and WhatsApp message elements do).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Mark {
     pub offset: usize,
@@ -679,7 +679,7 @@ struct StepResult {
     text: String,
     #[serde(default)]
     phase: String,
-    /// "lost": sent, but Max's field did not take the bold / italic.
+    /// "lost": sent, but WhatsApp's field did not take the bold / italic.
     #[serde(default)]
     fmt: String,
 }
@@ -693,7 +693,7 @@ enum Outcome {
     Failed(String),
     /// Pressed send, unclear.
     Unknown(String),
-    /// Max signals a limit: stop everything.
+    /// WhatsApp signals a limit: stop everything.
     Limited(String, bool),
     /// The account cannot send at all (signed out).
     AccountOff(String),
@@ -711,23 +711,23 @@ fn outcome(res: &StepResult) -> Outcome {
         "ok" => Outcome::Sent,
         "not_found" => Outcome::NotFound,
         "limited" => Outcome::Limited(
-            format!("Max пишет об ограничении{}", quote(&res.text)),
+            format!("WhatsApp пишет об ограничении{}", quote(&res.text)),
             false,
         ),
         "limited_after_send" => Outcome::Limited(
             format!(
-                "После отправки Max написал об ограничении{}",
+                "После отправки WhatsApp написал об ограничении{}",
                 quote(&res.text)
             ),
             true,
         ),
-        "logged_out" => Outcome::AccountOff("аккаунт не вошёл в Max".into()),
+        "logged_out" => Outcome::AccountOff("аккаунт не вошёл в WhatsApp".into()),
         "no_page" => Outcome::AccountOff("страница аккаунта не загрузилась".into()),
         "no_search" => Outcome::AccountOff(format!(
-            "на странице Max не нашлось поле поиска чатов (страница не загрузилась, нет связи через прокси или Max изменил вид){}",
+            "страница WhatsApp не загрузилась (нет связи через прокси или WhatsApp изменил вид){}",
             quote(&res.text)
         )),
-        "no_button" => Outcome::Failed("Max не предложил «Найти по номеру»".into()),
+        "no_button" => Outcome::Failed("WhatsApp не открыл чат по номеру".into()),
         "chat_not_opened" => Outcome::Failed(format!("чат не открылся{}", quote(&res.text))),
         "no_composer" => {
             Outcome::Failed("в чате нет поля ввода (человек, вероятно, запретил писать ему)".into())
@@ -741,13 +741,15 @@ fn outcome(res: &StepResult) -> Outcome {
             "человек не принимает сообщения{}",
             quote(&res.text)
         )),
-        "send_failed" => Outcome::Failed("Max не принял сообщение".into()),
+        "send_failed" => Outcome::Failed("WhatsApp не принял сообщение".into()),
         "attach_missing" => Outcome::Failed("файлы не дошли до страницы аккаунта".into()),
         "attach_failed" => Outcome::Failed(format!(
-            "Max не принял фото или документ{}",
+            "WhatsApp не принял фото или документ{}",
             quote(&res.text)
         )),
-        "upload_timeout" => Outcome::Failed("фото или документ не успели загрузиться в Max".into()),
+        "upload_timeout" => {
+            Outcome::Failed("фото или документ не успели загрузиться в WhatsApp".into())
+        }
         "timeout" => Outcome::Unknown("нет ответа от страницы, проверьте чат вручную".into()),
         other => {
             if matches!(res.phase.as_str(), "sent" | "settle") {
@@ -835,7 +837,7 @@ pub struct AccountState {
     sent_day: usize,
     off: Option<String>,
     next_in: u64,
-    /// Seconds of rest left after Max signalled a limit.
+    /// Seconds of rest left after WhatsApp signalled a limit.
     cooldown: u64,
 }
 
@@ -1218,7 +1220,7 @@ fn release<R: Runtime>(app: &AppHandle<R>) {
     crate::reconcile(app);
 }
 
-/// Numbers Max did not find, one «+79991234567; Имя» per line (CRLF for Notepad): the lines
+/// Numbers WhatsApp did not find, one «+79991234567; Имя» per line (CRLF for Notepad): the lines
 /// the Telegram broadcast (Hivogram «Рассылка по базе») takes as its list.
 pub fn not_found_lines(recipients: &[Recipient]) -> String {
     let mut out = String::new();
@@ -1242,20 +1244,20 @@ pub fn not_found_lines(recipients: &[Recipient]) -> String {
     out
 }
 
-/// «Нет в Max …txt» into Downloads\Hivo Max; returns its path.
+/// «Нет в WhatsApp …txt» into Downloads\Hivo WA; returns its path.
 pub fn not_found_txt<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let text = not_found_lines(&engine(app).book.lock().unwrap().campaign.recipients);
     if text.is_empty() {
-        return Err("Нет номеров, которых не нашёл Max.".into());
+        return Err("Нет номеров, которых не нашёл WhatsApp.".into());
     }
     let dir = crate::downloads_dir(app).ok_or("нет папки загрузок")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("Нет в Max {}.txt", stamp(now_secs())));
+    let path = dir.join(format!("Нет в WhatsApp {}.txt", stamp(now_secs())));
     std::fs::write(&path, text).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
-/// CSV report into Downloads\Hivo Max; returns its path.
+/// CSV report into Downloads\Hivo WA; returns its path.
 pub fn report<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let dir = crate::downloads_dir(app).ok_or("нет папки загрузок")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -1279,7 +1281,7 @@ pub fn report<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
         let status = match r.status {
             RStatus::Pending => "в очереди",
             RStatus::Sent => "отправлено",
-            RStatus::NotFound => "нет в Max / скрыт поиск по номеру",
+            RStatus::NotFound => "нет в WhatsApp / скрыт поиск по номеру",
             RStatus::Failed => "не отправлено",
             RStatus::Unknown => "не ясно, проверить вручную",
         };
@@ -1367,10 +1369,10 @@ struct PageFile {
 
 fn step_script(nonce: &str, phone: &str, text: &str, files: &[PageFile]) -> String {
     let total: usize = files.iter().map(|f| f.parts).sum();
-    // Uploads to Max: a generous minute plus time for every piece.
+    // Uploads to WhatsApp: a generous minute plus time for every piece.
     let upload_ms = 60_000 + total as u64 * 4_000;
     // The marks never reach the person: the page puts the plain text in and makes the marked
-    // pieces bold / italic / struck through the way Max's own message field does.
+    // pieces bold / italic / struck through the way WhatsApp's own message field does.
     let (text, marks) = parse_marks(text);
     let job = serde_json::json!({
         "nonce": nonce, "phone": phone, "text": text, "marks": marks, "files": files, "uploadMs": upload_ms,
@@ -1831,7 +1833,7 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
                 r.status = RStatus::Sent;
                 r.note.clear();
                 if res.fmt == "lost" {
-                    r.note = "ушло без выделения: Max не принял жирный/курсив".into();
+                    r.note = "ушло без выделения: WhatsApp не принял жирный/курсив".into();
                 }
                 counted = true;
                 rt.errors.insert(account.clone(), 0);
@@ -1839,11 +1841,12 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
             }
             Outcome::NotFound => {
                 r.status = RStatus::NotFound;
-                r.note = "Max не нашёл номер (нет в Max или скрыт поиск по номеру)".into();
+                r.note =
+                    "WhatsApp не нашёл номер (нет в WhatsApp или скрыт поиск по номеру)".into();
                 rt.not_found_row += 1;
                 if rt.not_found_row >= NOT_FOUND_STOP {
                     stop_reason = Some(format!(
-                        "{NOT_FOUND_STOP} номеров подряд не нашлись в Max. Проверьте список: частые поиски несуществующих номеров Max считает подозрительными."
+                        "{NOT_FOUND_STOP} номеров подряд не нашлись в WhatsApp. Проверьте список: частые поиски несуществующих номеров WhatsApp считает подозрительными."
                     ));
                 }
             }
