@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="net.css">
 <link rel="stylesheet" href="autoreply.css">
 <link rel="stylesheet" href="repeat.css">
+<link rel="stylesheet" href="inbox.css">
 </head>
 <body>
   <header class="head">
@@ -249,6 +250,14 @@
       </div>
     </div>
 
+    <div class="inm" id="inmod">
+      <p class="hint in-lead">Чаты всех открытых аккаунтов, где есть непрочитанные, и чаты со статусом «Новый», «В работе», «Ждёт клиента» или с меткой. Статус и метки ставятся в полосе под заголовком чата.</p>
+      <div class="in-filters" id="inFilters" role="toolbar" aria-label="Фильтр"></div>
+      <div class="in-list" id="inList" role="list" aria-label="Входящие"></div>
+      <p class="empty" id="inNone" hidden></p>
+      <p class="hint in-asleep" id="inAsleep" hidden></p>
+    </div>
+
     <div class="rpm" id="rpmod">
       <div class="ai-pane" id="rpPaneSettings" role="tabpanel" aria-labelledby="rpTabSettings">
         <section class="card" style="--i:0">
@@ -368,6 +377,7 @@
   <script src="net.js"></script>
   <script src="autoreply.js"></script>
   <script src="repeat.js"></script>
+  <script src="inbox.js"></script>
   <script src="templates.js"></script>
   <script src="night.js"></script>
 </body>

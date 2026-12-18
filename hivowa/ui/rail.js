@@ -10,6 +10,7 @@ const settingsBtn = document.getElementById('settings');
 const bcastBtn = document.getElementById('bcast');
 const aiBtn = document.getElementById('aiBtn');
 const rpBtn = document.getElementById('rpBtn');
+const inBtn = document.getElementById('inBtn');
 let snap = { accounts: [], active: null, panel_open: false };
 let dragId = null;
 let pendingReveal = null; // id of a tile moved with Alt+↑/↓: scroll it into view on the next render
@@ -20,6 +21,7 @@ settingsBtn.querySelector('.f-icon').innerHTML = hvIcon('gear');
 bcastBtn.querySelector('.f-icon').innerHTML = hvIcon('send');
 aiBtn.querySelector('.f-icon').innerHTML = hvIcon('bot');
 rpBtn.querySelector('.f-icon').innerHTML = hvIcon('repeat');
+inBtn.querySelector('.f-icon').innerHTML = hvIcon('inbox');
 document.querySelectorAll('.ripple').forEach(hvRipple);
 
 function fmtTime(sec) {
@@ -155,7 +157,7 @@ function render() {
   const tiles = tilesNow();
   const cur = tiles.find((t) => t === document.activeElement) || tiles.find((t) => t.dataset.id === snap.active) || tiles[0];
   tiles.forEach((t) => { t.tabIndex = t === cur ? 0 : -1; });
-  const inSettings = snap.panel_open && !snap.panel_broadcast && !snap.panel_ai && !snap.panel_repeat;
+  const inSettings = snap.panel_open && !snap.panel_broadcast && !snap.panel_ai && !snap.panel_repeat && !snap.panel_inbox;
   const inBcast = snap.panel_open && !!snap.panel_broadcast;
   const inAi = snap.panel_open && !!snap.panel_ai;
   settingsBtn.classList.toggle('active', inSettings);
@@ -181,6 +183,16 @@ function render() {
   rpBtn.dataset.state = rp.on ? 'on' : 'off';
   rpBtn.title = rp.on ? `Авто-повтор — включён, ждут повтора: ${rp.waiting}` : 'Авто-повтор — выключен';
   rpBtn.setAttribute('aria-label', rpBtn.title);
+  // «Входящие»: how many chats in all loaded accounts wait unread
+  const inIn = snap.panel_open && !!snap.panel_inbox;
+  inBtn.classList.toggle('active', inIn);
+  inBtn.setAttribute('aria-pressed', String(inIn));
+  const inN = snap.inbox_unread || 0;
+  let inBadge = inBtn.querySelector('.badge');
+  if (inN && !inBadge) { inBadge = document.createElement('span'); inBadge.className = 'badge'; inBadge.setAttribute('aria-hidden', 'true'); inBtn.querySelector('.f-icon').append(inBadge); }
+  if (inBadge) { if (inN) { inBadge.textContent = inN > 99 ? '99+' : String(inN); inBadge.classList.toggle('wide', inN > 99); } else inBadge.remove(); }
+  inBtn.title = inN ? `Входящие — непрочитанных чатов: ${inN}` : 'Входящие';
+  inBtn.setAttribute('aria-label', inBtn.title);
   settingsBtn.setAttribute('aria-disabled', String(snap.panel_open && !snap.accounts.length));
   document.getElementById('add').classList.toggle('cta', !snap.accounts.length);
   const u = snap.update;
@@ -267,7 +279,7 @@ document.getElementById('add').addEventListener('click', () => say('add'));
 settingsBtn.addEventListener('click', () => {
   // with no accounts the settings panel is the empty screen: closing it would leave a blank pane
   if (snap.panel_open && !snap.accounts.length) return;
-  invoke(snap.panel_open && !snap.panel_broadcast && !snap.panel_ai && !snap.panel_repeat ? 'panel_close' : 'panel_open', {});
+  invoke(snap.panel_open && !snap.panel_broadcast && !snap.panel_ai && !snap.panel_repeat && !snap.panel_inbox ? 'panel_close' : 'panel_open', {});
 });
 bcastBtn.addEventListener('click', () => {
   if (snap.panel_open && snap.panel_broadcast) {
@@ -284,6 +296,14 @@ aiBtn.addEventListener('click', () => {
     return;
   }
   invoke('ai_open');
+});
+inBtn.addEventListener('click', () => {
+  if (snap.panel_open && snap.panel_inbox) {
+    if (snap.accounts.length) invoke('panel_close');
+    else invoke('panel_open', {});
+    return;
+  }
+  invoke('inbox_open');
 });
 rpBtn.addEventListener('click', () => {
   if (snap.panel_open && snap.panel_repeat) {

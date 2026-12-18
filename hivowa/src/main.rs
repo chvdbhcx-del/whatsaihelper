@@ -32,6 +32,7 @@ mod ai;
 mod autoreply;
 mod broadcast;
 mod guard;
+mod inbox;
 mod media;
 mod net;
 mod night;
@@ -277,6 +278,8 @@ struct State {
     panel_ai: Mutex<bool>,
     /// The panel shows «Авто-повтор» (the rail's «Повтор»).
     panel_repeat: Mutex<bool>,
+    /// The panel shows «Входящие» (the rail's «Входящие»).
+    panel_inbox: Mutex<bool>,
     /// The page shown in the content area last time (an account's label or the panel), so that a
     /// newly shown one plays its entry animation once.
     shown: Mutex<Option<String>>,
@@ -293,6 +296,8 @@ struct State {
     autoreply: autoreply::Engine,
     /// Авто-повтор (repeat.rs).
     repeat: repeat::Engine,
+    /// «Входящие» (inbox.rs).
+    inbox: inbox::Engine,
     /// Account → who drives its page now ("broadcast" / "autoreply"): never both at once.
     page_jobs: Mutex<HashMap<String, &'static str>>,
     /// The network changed, but WebView2 still holds the account's profile: it moves at the next
@@ -345,6 +350,9 @@ struct Snapshot {
     panel_broadcast: bool,
     panel_ai: bool,
     panel_repeat: bool,
+    panel_inbox: bool,
+    /// «Входящие»: unread chats in all loaded accounts.
+    inbox_unread: u32,
     /// Авто-повтор: on, chats waiting.
     repeat: repeat::Summary,
     /// A broadcast is sending (trial or full run).
@@ -1217,6 +1225,7 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
                 if !broadcast::on_title(webview.app_handle(), &title)
                     && !autoreply::on_title(webview.app_handle(), &title)
                     && !repeat::on_title(webview.app_handle(), &title)
+                    && !inbox::on_title(webview.app_handle(), &id, &title)
                 {
                     on_title(webview.app_handle(), &id, &title)
                 }
@@ -1701,6 +1710,7 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
     // before the state locks: autoreply never takes them while holding its own
     let ai = autoreply::badges(app);
     let rp = repeat::summary(app);
+    let inbox_unread = inbox::unread_chats(app);
     let state = app.state::<State>();
     let store = state.store.lock().unwrap();
     let unread = state.unread.lock().unwrap();
@@ -1710,6 +1720,7 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
     let panel_broadcast = *state.panel_broadcast.lock().unwrap();
     let panel_ai = *state.panel_ai.lock().unwrap();
     let panel_repeat = *state.panel_repeat.lock().unwrap();
+    let panel_inbox = *state.panel_inbox.lock().unwrap();
     let net_restart = state.net_restart.lock().unwrap().clone();
     let root = *state.root.lock().unwrap();
     let now = Instant::now();
@@ -1745,6 +1756,8 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
         panel_broadcast,
         panel_ai,
         panel_repeat,
+        panel_inbox,
+        inbox_unread,
         repeat: rp,
         broadcasting,
         app_net: store.net.clone().unwrap_or(Net::Direct).view(),
@@ -2368,6 +2381,7 @@ fn open_panel_for<R: Runtime>(app: &AppHandle<R>, focus: Option<String>, intent:
     *app.state::<State>().panel_broadcast.lock().unwrap() = false;
     *app.state::<State>().panel_ai.lock().unwrap() = false;
     *app.state::<State>().panel_repeat.lock().unwrap() = false;
+    *app.state::<State>().panel_inbox.lock().unwrap() = false;
     let intent = intent.map(|i| if was_open { i } else { format!("solo:{i}") });
     if ensure_panel(app, focus.as_deref(), intent.as_deref()) {
         // Just built: the page reads the focused account and the intent from its URL.
@@ -2424,6 +2438,7 @@ fn open_module_as<R: Runtime>(app: &AppHandle<R>, which: &str) {
     *state.panel_broadcast.lock().unwrap() = which == "bc";
     *state.panel_ai.lock().unwrap() = which == "ai";
     *state.panel_repeat.lock().unwrap() = which == "rp";
+    *state.panel_inbox.lock().unwrap() = which == "in";
     if !ensure_panel(app, None, None) {
         let _ = app.emit_to(PANEL_LABEL, "opened", ());
     }
@@ -2453,6 +2468,32 @@ fn repeat_open<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(),
     from_ui(&webview)?;
     open_module_as(&app, "rp");
     Ok(())
+}
+
+/// The rail's «Входящие» button: the same panel page, showing only the inbox.
+#[tauri::command(async)]
+fn inbox_open<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    inbox::hurry(&app);
+    open_module_as(&app, "in");
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn inbox_get<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<inbox::View, String> {
+    from_ui(&webview)?;
+    Ok(inbox::view(&app))
+}
+
+#[tauri::command(async)]
+fn inbox_go<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    account: String,
+    key: String,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    inbox::go(&app, &account, &key)
 }
 
 // ---------- Авто-повтор ----------
@@ -3039,6 +3080,7 @@ pub fn main() {
             broadcast::spawn(&handle);
             autoreply::spawn(&handle);
             repeat::spawn(&handle);
+            inbox::spawn(&handle);
 
             let window = tauri::window::WindowBuilder::new(app, "main")
                 .title(APP_NAME)
@@ -3137,6 +3179,9 @@ pub fn main() {
             broadcast_open,
             ai_open,
             repeat_open,
+            inbox_open,
+            inbox_get,
+            inbox_go,
             rp_get,
             rp_set,
             rp_account,
