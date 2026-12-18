@@ -429,7 +429,7 @@
         '<div class="stepper"><button data-step="-1">−</button><span>' + S.maxAwake + '</span><button data-step="1">+</button></div></div></div>' +
         '<div class="sec">Резервная копия</div><div class="card"><div class="row"><div><b>Сохранить в файл</b><small>Аккаунты, настройки, шаблоны, сортировка, метки и заметки. Без входов в WhatsApp и без ключа ИИ.</small></div><button class="pill" data-act="backup">Сохранить</button></div>' +
         '<div class="row"><div><b>Восстановить из файла</b><small>Подходит и файл из Windows-версии. Новые аккаунты попросят войти заново.</small></div><button class="pill" data-act="restore">Открыть</button></div>' + (backupNote ? '<p class="note">' + backupNote + "</p>" : "") + "</div>" +
-        '<div class="sec">Hivo WA</div><div class="card"><div class="row"><div><b>Выйти из Hivo WA</b><small>Понадобится пароль. Входы в WhatsApp сохранятся.</small></div><button class="btn danger" style="width:auto;margin:0;padding:6px" data-act="logout">Выйти</button></div></div></div>';
+        '<div class="sec">Hivo WA</div><div class="card"><div class="row"><div><b>Выйти из Hivo WA</b><small>Если задан пароль, его нужно будет ввести снова. Входы в WhatsApp сохранятся.</small></div><button class="btn danger" style="width:auto;margin:0;padding:6px" data-act="logout">Выйти</button></div></div></div>';
     }
     el.innerHTML = h;
   }

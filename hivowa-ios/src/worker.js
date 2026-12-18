@@ -1,7 +1,7 @@
 // Hivo WA для iPhone: Cloudflare Worker, который показывает настоящий WhatsApp Web на вашем адресе
 // и добавляет к нему мобильную раскладку и «Авто-повтор» (public/_hv/a/*).
 //
-// Вход в Hivo WA защищён паролем (секрет APP_PASSWORD), чтобы прокси не мог использовать кто угодно.
+// Пароль необязателен: если задан секрет APP_PASSWORD, вход защищён паролем; без него Hivo WA открывается сразу.
 import { relayRequest } from "./relay.js";
 import { isWorkerScript, requestHeaders, responseHeaders, rewriteHtml, upstreamUrl } from "./rewrite.js";
 
@@ -104,11 +104,12 @@ const NO_SW = "self.addEventListener('install',()=>self.skipWaiting());" +
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!env.APP_PASSWORD) return new Response("Не задан пароль: добавьте секрет APP_PASSWORD (см. hivowa-ios/README.md).", { status: 500 });
     if (url.pathname.startsWith("/_hv/a/")) return env.ASSETS.fetch(request);
-    if (url.pathname === "/_hv/login" && request.method === "POST") return login(request, env);
+    if (url.pathname === "/_hv/login" && request.method === "POST") {
+      return env.APP_PASSWORD ? login(request, env) : new Response(null, { status: 303, headers: { location: "/" } });
+    }
     if (url.pathname === "/_hv/logout") return new Response(null, { status: 303, headers: { location: "/", "set-cookie": "hv=; Path=/; Max-Age=0; Secure" } });
-    if (!(await loggedIn(request, env))) {
+    if (env.APP_PASSWORD && !(await loggedIn(request, env))) {
       if (request.headers.get("sec-fetch-mode") === "navigate" || url.pathname === "/") return loginPage();
       return new Response("Нужно войти", { status: 401 });
     }

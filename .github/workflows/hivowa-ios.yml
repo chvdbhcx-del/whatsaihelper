@@ -1,5 +1,5 @@
 # Hivo WA для iPhone: выкладка Worker на Cloudflare. Запускается вручную (Actions → «Hivo WA iPhone: выложить на Cloudflare»).
-# Нужны секреты репозитория: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, HIVOWA_APP_PASSWORD.
+# Нужны секреты репозитория: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID. Пароль для входа не используется.
 name: "Hivo WA iPhone: выложить на Cloudflare"
 on:
   workflow_dispatch:
@@ -23,7 +23,3 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: hivowa-ios
-          secrets: |
-            APP_PASSWORD
-        env:
-          APP_PASSWORD: ${{ secrets.HIVOWA_APP_PASSWORD }}

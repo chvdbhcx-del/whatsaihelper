@@ -83,7 +83,7 @@
 
 Как выложить (без компьютера):
 1. Cloudflare: My Profile → API Tokens → Create Token → шаблон «Edit Cloudflare Workers». Account ID — на странице Workers & Pages.
-2. GitHub: Settings → Secrets and variables → Actions, секреты `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `HIVOWA_APP_PASSWORD`.
+2. GitHub: Settings → Secrets and variables → Actions, секреты `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
 3. Actions → «Hivo WA iPhone: выложить на Cloudflare» → Run workflow. Адрес будет вида `https://hivowa.<поддомен>.workers.dev`.
 
 Подробно: [`hivowa-ios/README.md`](hivowa-ios/README.md).
