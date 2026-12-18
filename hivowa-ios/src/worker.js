@@ -1,0 +1,98 @@
+// Hivo WA для iPhone: Cloudflare Worker, который показывает настоящий WhatsApp Web на вашем адресе
+// и добавляет к нему мобильную раскладку и «Авто-повтор» (public/_hv/a/*).
+//
+// Вход в Hivo WA защищён паролем (секрет APP_PASSWORD), чтобы прокси не мог использовать кто угодно.
+import { isWorkerScript, requestHeaders, responseHeaders, rewriteHtml, upstreamUrl } from "./rewrite.js";
+
+const SESSION_DAYS = 180;
+
+async function hmac(secret, data) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data));
+  return btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]);
+}
+function same(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+async function loggedIn(request, env) {
+  const m = /(?:^|;\s*)hv=(\d+)\.([\w-]+)/.exec(request.headers.get("cookie") || "");
+  if (!m || Number(m[1]) < Date.now()) return false;
+  return same(m[2], await hmac(env.APP_PASSWORD, `session:${m[1]}`));
+}
+
+function loginPage(error) {
+  return new Response(
+    `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Hivo WA"><link rel="apple-touch-icon" href="/_hv/a/icon-180.png"><link rel="manifest" href="/_hv/a/manifest.webmanifest">
+<title>Hivo WA</title><style>
+body{margin:0;font:16px -apple-system,system-ui,sans-serif;background:#f0f2f5;color:#111b21;display:flex;min-height:100vh;align-items:center;justify-content:center}
+@media(prefers-color-scheme:dark){body{background:#0b141a;color:#e9edef}form{background:#111b21!important}input{background:#202c33!important;color:#e9edef!important;border-color:#2a3942!important}}
+form{background:#fff;border-radius:16px;padding:28px 22px;width:min(340px,88vw);box-shadow:0 2px 12px rgba(0,0,0,.08)}
+h1{font-size:26px;margin:0 0 6px}p{color:#667781;margin:0 0 18px;font-size:14px}
+input{width:100%;box-sizing:border-box;font-size:17px;padding:12px;border:1px solid #d1d7db;border-radius:10px;margin-bottom:12px}
+button{width:100%;font-size:17px;font-weight:600;padding:12px;border:0;border-radius:10px;background:#00a884;color:#fff}
+.e{color:#d9534f;font-size:14px;margin:-4px 0 12px}</style></head><body>
+<form method="post" action="/_hv/login"><h1>Hivo WA</h1><p>Введите пароль, который вы задали при установке.</p>
+${error ? `<div class="e">${error}</div>` : ""}<input type="password" name="password" autocomplete="current-password" autofocus placeholder="Пароль">
+<button>Войти</button></form></body></html>`,
+    { status: error ? 401 : 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
+  );
+}
+
+async function login(request, env) {
+  const form = await request.formData().catch(() => null);
+  const password = form ? String(form.get("password") || "") : "";
+  if (!same(await hmac("pw", password), await hmac("pw", env.APP_PASSWORD))) {
+    await scheduler.wait(800); // замедляем перебор
+    return loginPage("Неверный пароль");
+  }
+  const exp = Date.now() + SESSION_DAYS * 86400000;
+  const cookie = `hv=${exp}.${await hmac(env.APP_PASSWORD, `session:${exp}`)}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`;
+  return new Response(null, { status: 303, headers: { location: "/", "set-cookie": cookie } });
+}
+
+async function proxy(request, env, url) {
+  const target = upstreamUrl(url);
+  if (!target) return new Response("Not found", { status: 404 });
+  const headers = requestHeaders(request.headers, target);
+
+  // WebSocket (wss://web.whatsapp.com/ws/chat): тот же запрос, но с Origin web.whatsapp.com.
+  if ((request.headers.get("upgrade") || "").toLowerCase() === "websocket") {
+    return fetch(target, { headers });
+  }
+
+  const init = { method: request.method, headers, redirect: "manual" };
+  if (!["GET", "HEAD"].includes(request.method)) init.body = request.body;
+  const res = await fetch(target, init);
+  const out = responseHeaders(res.headers, url.origin);
+  const type = res.headers.get("content-type") || "";
+
+  if (/text\/html/i.test(type) && new URL(target).host === "web.whatsapp.com") {
+    out.set("cache-control", "no-store");
+    return new Response(rewriteHtml(await res.text(), url.origin), { status: res.status, headers: out });
+  }
+  if (isWorkerScript(request, type)) {
+    // В начало скрипта воркера WhatsApp — та же подмена адресов, что и на странице.
+    const patch = await (await env.ASSETS.fetch(new URL("/_hv/a/boot.js", url.origin))).text();
+    return new Response(`${patch}\n;${await res.text()}`, { status: res.status, headers: out });
+  }
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!env.APP_PASSWORD) return new Response("Не задан пароль: добавьте секрет APP_PASSWORD (см. hivowa-ios/README.md).", { status: 500 });
+    if (url.pathname.startsWith("/_hv/a/")) return env.ASSETS.fetch(request);
+    if (url.pathname === "/_hv/login" && request.method === "POST") return login(request, env);
+    if (url.pathname === "/_hv/logout") return new Response(null, { status: 303, headers: { location: "/", "set-cookie": "hv=; Path=/; Max-Age=0; Secure" } });
+    if (!(await loggedIn(request, env))) {
+      if (request.headers.get("sec-fetch-mode") === "navigate" || url.pathname === "/") return loginPage();
+      return new Response("Нужно войти", { status: 401 });
+    }
+    return proxy(request, env, url);
+  },
+};

@@ -1,0 +1,66 @@
+/* Hivo WA для iPhone: мобильная раскладка WhatsApp Web + модуль «Авто-повтор». */
+:root{--hv-acc:#00a884;--hv-acc2:#008069;--hv-warn:#b26b00;--hv-bg:#f0f2f5;--hv-card:#fff;--hv-t1:#111b21;--hv-t2:#667781;--hv-line:#e9edef}
+@media (prefers-color-scheme:dark){:root{--hv-acc2:#21c063;--hv-warn:#f0b232;--hv-bg:#0b141a;--hv-card:#111b21;--hv-t1:#e9edef;--hv-t2:#8696a0;--hv-line:#222d34}}
+html.dark,body.dark{--hv-acc2:#21c063;--hv-warn:#f0b232;--hv-bg:#0b141a;--hv-card:#111b21;--hv-t1:#e9edef;--hv-t2:#8696a0;--hv-line:#222d34}
+
+/* ---------- одна колонка на телефоне ---------- */
+body.hv-mobile{min-width:0!important;overscroll-behavior:none}
+body.hv-mobile #app,body.hv-mobile .hv-cols{min-width:0!important;width:100%!important;max-width:100vw!important}
+body.hv-mobile .hv-cols{padding:env(safe-area-inset-top) 0 0 0!important;top:0!important;height:100%!important;box-sizing:border-box}
+body.hv-mobile .hv-rail{flex:none!important}
+body.hv-mobile .hv-side-col{flex:1 1 auto!important;max-width:none!important;width:auto!important;min-width:0!important}
+body.hv-mobile:not(.hv-chat) .hv-main-col,body.hv-mobile.hv-force-list .hv-main-col{display:none!important}
+body.hv-mobile.hv-chat:not(.hv-force-list) .hv-side-col,body.hv-mobile.hv-chat:not(.hv-force-list) .hv-rail{display:none!important}
+body.hv-mobile.hv-chat:not(.hv-force-list) .hv-main-col{flex:1 1 auto!important;max-width:none!important;width:100%!important;min-width:0!important}
+body.hv-mobile footer{padding-bottom:env(safe-area-inset-bottom)!important}
+.hv-back{display:none}
+body.hv-mobile .hv-back{display:flex;align-items:center;justify-content:center;flex:none;width:36px;height:40px;margin:0 2px 0 -6px;border:0;background:none;color:var(--hv-acc2);font-size:34px;line-height:1;cursor:pointer}
+/* поля ввода не меньше 16px, иначе Safari увеличивает страницу при фокусе */
+body.hv-mobile [contenteditable="true"],body.hv-mobile input,body.hv-mobile textarea,body.hv-mobile select{font-size:16px!important}
+
+/* ---------- кнопка «Повтор» ---------- */
+.hv-fab{position:fixed;z-index:9000;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));width:52px;height:52px;border-radius:50%;border:0;background:var(--hv-card);color:var(--hv-acc2);box-shadow:0 2px 10px rgba(0,0,0,.22);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.hv-fab svg{width:26px;height:26px}
+.hv-fab.off{color:var(--hv-t2)}
+.hv-fab .hv-badge{position:absolute;top:-3px;right:-3px}
+.hv-fab .hv-dot{position:absolute;top:6px;left:8px;width:9px;height:9px;border-radius:50%;background:var(--hv-acc)}
+body.hv-chat:not(.hv-force-list).hv-mobile .hv-fab{display:none}
+.hv-badge{background:var(--hv-acc);color:#fff;border-radius:10px;font:700 11px/1.5 -apple-system,system-ui,sans-serif;padding:0 6px;min-width:20px;text-align:center}
+
+/* ---------- панель ---------- */
+.hv-panel{position:fixed;inset:0;z-index:9500;background:var(--hv-bg);color:var(--hv-t1);font:15px/1.35 -apple-system,"SF Pro Text",system-ui,sans-serif;display:none;flex-direction:column;padding-top:env(safe-area-inset-top)}
+.hv-panel.open{display:flex}
+.hv-panel button{font:inherit;cursor:pointer}
+.hv-head{display:flex;align-items:center;justify-content:space-between;padding:10px 16px 6px;background:var(--hv-card)}
+.hv-head h1{font-size:30px;font-weight:700;margin:0}
+.hv-x{border:0;background:none;color:var(--hv-t2);font-size:22px;width:40px;height:40px}
+.hv-seg{display:flex;margin:0;padding:2px 16px 12px;background:var(--hv-card)}
+.hv-seg button{flex:1;border:0;background:var(--hv-line);color:var(--hv-t2);font-weight:600;font-size:14px;padding:7px}
+.hv-seg button:first-child{border-radius:9px 0 0 9px}.hv-seg button:last-child{border-radius:0 9px 9px 0}
+.hv-seg button.on{background:var(--hv-card);color:var(--hv-t1);box-shadow:inset 0 0 0 2px var(--hv-line)}
+.hv-body{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+.hv-card{background:var(--hv-card);border-radius:14px;margin:12px 14px;padding:2px 16px}
+.hv-sec{font-size:13px;color:var(--hv-t2);text-transform:uppercase;letter-spacing:.3px;margin:18px 30px 6px}
+.hv-panel .hv-row{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--hv-line)}
+.hv-panel .hv-row:last-child{border-bottom:0}
+.hv-row>div{flex:1}.hv-row b{font-weight:400;font-size:16px;display:block}.hv-row small{color:var(--hv-t2);font-size:13px}
+.hv-note,.hv-hint,.hv-empty{color:var(--hv-t2);font-size:13.5px;margin:10px 0}
+.hv-hint{margin:12px 18px 0}.hv-empty{text-align:center;margin:40px 20px}
+.hv-panel select,.hv-panel input[type=number]{border:0;background:none;color:var(--hv-t2);font-size:16px;text-align:right;max-width:170px}
+.hv-panel input[type=number]{width:70px}
+.hv-panel textarea{width:100%;box-sizing:border-box;border:1px solid var(--hv-line);border-radius:10px;background:var(--hv-bg);color:var(--hv-t1);font:16px/1.35 inherit;padding:8px 10px;margin:0 0 10px}
+.hv-sw{appearance:none;-webkit-appearance:none;width:51px;height:31px;border-radius:16px;background:#d1d7db;position:relative;flex:none;margin:0;transition:background .2s}
+.hv-sw:after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .2s}
+.hv-sw:checked{background:var(--hv-acc)}.hv-sw:checked:after{left:22px}
+.hv-item{padding:12px 0;border-bottom:1px solid var(--hv-line)}.hv-item:last-child{border-bottom:0}
+.hv-top{display:flex;justify-content:space-between;gap:8px}.hv-top b{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hv-top span{font-weight:700;font-size:13.5px;white-space:nowrap}.hv-top .due{color:var(--hv-acc2)}.hv-top .soon{color:var(--hv-warn)}.hv-top .hv-time{color:var(--hv-t2);font-weight:400}
+.hv-prev{color:var(--hv-t2);font-size:14px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hv-acts{display:flex;gap:18px;margin-top:7px}
+.hv-acts button{border:0;background:none;padding:0;color:var(--hv-acc2);font-weight:600;font-size:14.5px}.hv-acts button.mute{color:var(--hv-t2)}
+.hv-res{font-size:13.5px;margin-top:2px}.hv-res.ok{color:var(--hv-acc2)}.hv-res.bad{color:#d9534f}.hv-res.hand,.hv-res.mute{color:var(--hv-t2)}
+
+/* ---------- плашка в чате ---------- */
+.hv-chatbar{margin:6px 10px;background:var(--hv-card);color:var(--hv-t1);border:1px solid var(--hv-line);border-radius:12px;padding:10px 14px;font:14px/1.35 -apple-system,system-ui,sans-serif;position:relative;z-index:2}
+.hv-cb-t{display:flex;align-items:center;gap:7px;font-weight:600;color:var(--hv-acc2)}.hv-cb-t svg{width:18px;height:18px}
+.hv-cb-s{color:var(--hv-t2);font-size:13px;margin-top:2px}

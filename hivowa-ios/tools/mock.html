@@ -1,0 +1,72 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:#eae6df;height:100vh;overflow:hidden}
+body.dark{background:#0b141a;color:#e9edef}
+#app{height:100%;min-width:648px}.row{display:flex;height:100%;min-width:648px}
+.rail{width:64px;background:#f0f2f5;border-right:1px solid #e9edef;display:flex;flex-direction:column;align-items:center;gap:22px;padding-top:18px;color:#54656f;font-size:20px}
+.sidecol{width:30%;min-width:340px;background:#fff;border-right:1px solid #e9edef}
+.dark .rail,.dark .sidecol{background:#111b21;border-color:#222d34;color:#aebac1}
+#side header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 6px;font-size:22px;font-weight:700}
+.search{margin:6px 12px 8px;background:#f0f2f5;border-radius:8px;padding:8px 12px;color:#667781;font-size:15px}.dark .search{background:#202c33}
+.filters{display:flex;gap:8px;padding:0 12px 8px}.filters span{background:#f0f2f5;border-radius:16px;padding:5px 12px;font-size:14px;color:#54656f}.filters span.on{background:#d9fdd3;color:#008069}
+.dark .filters span{background:#202c33;color:#aebac1}.dark .filters span.on{background:#0a332c;color:#21c063}
+.ch{display:flex;gap:12px;padding:9px 14px;align-items:center;cursor:pointer}.av{width:48px;height:48px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600}
+.ch .b{flex:1;min-width:0;border-bottom:1px solid #e9edef;padding-bottom:9px}.dark .ch .b{border-color:#222d34}
+.ch .t{display:flex;justify-content:space-between;font-size:16.5px}.ch .t small{font-size:12px;color:#667781}
+.ch .m{font-size:14px;color:#667781;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.maincol{flex:1;display:flex;flex-direction:column}
+.intro{flex:1;display:flex;align-items:center;justify-content:center;color:#667781;background:#f0f2f5}
+#main{flex:1;display:flex;flex-direction:column;height:100%}
+#main header{display:flex;align-items:center;gap:10px;background:#f0f2f5;padding:8px 14px;height:44px}.dark #main header{background:#202c33}
+.msgs{flex:1;padding:16px;background:#efeae2}.dark .msgs{background:#0b141a}
+.out{margin-left:auto;max-width:78%;background:#d9fdd3;border-radius:8px;padding:6px 9px;font-size:15px}.dark .out{background:#005c4b}
+.out small{display:block;text-align:right;font-size:11px;color:#667781}
+footer{display:flex;gap:10px;align-items:center;background:#f0f2f5;padding:8px 12px}.dark footer{background:#202c33}
+footer .in{flex:1;background:#fff;border-radius:8px;padding:9px 12px;color:#667781}.dark footer .in{background:#2a3942}
+</style></head><body>
+<div id="app"><div class="row">
+ <div class="rail"><span>💬</span><span>◎</span><span>📣</span><span>👥</span><span style="margin-top:auto;margin-bottom:18px">⚙︎</span></div>
+ <div class="sidecol"><div id="side"><header><span>Чаты</span><span style="font-size:20px;color:#54656f">＋ ⋮</span></header>
+  <div class="search">🔍︎ Поиск</div><div class="filters"><span class="on">Все</span><span>Непрочитанные</span><span>Избранное</span></div>
+  <div id="pane-side"></div></div></div>
+ <div class="maincol"><div class="intro">WhatsApp Web</div></div>
+</div></div>
+<script>
+const NOW = Date.now(), H = 3600;
+const wid = (u, s='c.us') => ({ user: u, server: s, _serialized: u + '@' + s, isLid(){ return s === 'lid'; } });
+let seq = 0;
+const msg = (fromMe, agoSec, body, type='chat') => ({ id: { fromMe, _serialized: 'M' + (++seq) }, t: Math.floor(NOW/1000) - agoSec, type, body });
+const mk = (u, name, color, msgs) => ({ id: wid(u), isGroup: false, formattedTitle: name, color, active: false, _arr: msgs, msgs: { getModelsArray(){ return this.c._arr; }, msgLoadState: { noEarlierMsgs: true } } });
+const chats = [
+ mk('79120000001','Ирина Соколова','#0aa3b0',[msg(true, 23*H+24*60, 'Здравствуйте, Ирина! Это «Сад и дом». Вы оставляли заявку на доставку саженцев, удобно обсудить сегодня?')]),
+ mk('79120000002','Алексей К.','#7a5af8',[msg(false, 600, 'Да, давайте в пятницу после обеда')]),
+ mk('79123456780','+7 912 345-67-80','#8a959e',[msg(true, 20*H+48*60, 'Добрый вечер! Пишу по вашей заявке на сайте. Удобно созвониться завтра?')]),
+ mk('79120000004','Ольга Мельник','#d6457a',[msg(false, 26*H, '', 'ptt')]),
+ mk('79120000005','Марина Л.','#c0399b',[msg(true, 2*H+30*60, 'Марина, здравствуйте! Ваш заказ собран, можно забрать сегодня до 20:00 или оформить доставку. Как вам удобнее?')]),
+ mk('79120000006','Пётр Волков','#e08a1e',[msg(true, 26*H, '', 'document')]),
+ mk('79120000007','Сергей','#3a8ee6',[msg(true, 40*H, 'Спасибо, получил'), msg(false, 41*H, 'Отправил документы')]),
+];
+chats[5]._arr[0].caption = '';
+chats.forEach(c => c.msgs.c = c);
+window.__forwards = [];
+window.require = (n) => ({
+  WAWebCollections: { Chat: { getModelsArray: () => chats } },
+  WAWebChatForwardMessage: { forwardMessages: async ({ chat, msgs }) => { window.__forwards.push(chat.formattedTitle); chat._arr.push({ id: { fromMe: true, _serialized: 'F' + (++seq) }, t: Math.floor(Date.now()/1000), type: msgs[0].type, body: msgs[0].body }); } },
+})[n];
+function renderList(){
+  const ps = document.getElementById('pane-side'); ps.innerHTML = '';
+  chats.forEach(c => { const last = c._arr[c._arr.length-1];
+    const d = document.createElement('div'); d.className='ch';
+    d.innerHTML = `<div class="av" style="background:${c.color}">${c.formattedTitle.replace('+7 ','').slice(0,2).toUpperCase()}</div><div class="b"><div class="t"><span>${c.formattedTitle}</span><small>${new Date(last.t*1000).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})}</small></div><div class="m">${last.id.fromMe?'✓✓ ':''}${last.body || (last.type==='ptt'?'🎤 Голосовое':'📄 Прайс-декабрь.pdf')}</div></div>`;
+    d.onclick = () => openChat(c); ps.appendChild(d); });
+}
+function openChat(c){
+  chats.forEach(x => x.active = x === c);
+  const col = document.querySelector('.maincol'); const m = c._arr[0];
+  col.innerHTML = `<div id="main"><header><div class="av" style="width:36px;height:36px;font-size:13px;background:${c.color}">${c.formattedTitle.slice(0,2).toUpperCase()}</div><div><b>${c.formattedTitle}</b><div style="font-size:12px;color:#667781">был(а) недавно</div></div></header><div class="msgs">${c._arr.map(x=>`<div class="out" style="${x.id.fromMe?'':'margin-left:0;background:#fff'}">${x.body||'📄 Прайс-декабрь.pdf'}<small>${new Date(x.t*1000).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})} ✓✓</small></div>`).join('')}</div><footer><span>😊</span><span>＋</span><div class="in">Введите сообщение</div><span>🎤</span></footer></div>`;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { chats.forEach(x => x.active = false); document.querySelector('.maincol').innerHTML = '<div class="intro">WhatsApp Web</div>'; } });
+renderList();
+</script>
+<script src="../public/_hv/a/boot.js"></script><link rel="stylesheet" href="../public/_hv/a/app.css"><script src="../public/_hv/a/app.js"></script>
+</body></html>

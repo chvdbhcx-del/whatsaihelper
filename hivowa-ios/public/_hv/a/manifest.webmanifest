@@ -1,0 +1,13 @@
+{
+  "name": "Hivo WA",
+  "short_name": "Hivo WA",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f0f2f5",
+  "theme_color": "#00a884",
+  "icons": [
+    { "src": "/_hv/a/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/_hv/a/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

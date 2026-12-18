@@ -1,0 +1,102 @@
+// Чистые функции прокси: какие адреса куда вести и как править заголовки и HTML.
+// Отдельно от worker.js, чтобы их можно было проверить тестами в Node.
+
+export const UPSTREAM = "web.whatsapp.com";
+// WhatsApp Web официально поддерживает Safari на Mac: под него и представляемся.
+export const DESKTOP_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15";
+
+/** Хосты, к которым прокси пускает запросы через /_hv/p/<host>/… (медиа, аватарки, статика WhatsApp). */
+export function allowedHost(host) {
+  return /^(?:[a-z0-9-]+\.)*(?:whatsapp\.net|whatsapp\.com|fbcdn\.net)$/i.test(host) && !/[^a-z0-9.-]/i.test(host);
+}
+
+/** Куда отправить запрос, пришедший на наш адрес. null — не проксировать. */
+export function upstreamUrl(url) {
+  const m = /^\/_hv\/p\/([^/]+)(\/.*)?$/.exec(url.pathname);
+  if (m) {
+    if (!allowedHost(m[1])) return null;
+    return `https://${m[1]}${m[2] || "/"}${url.search}`;
+  }
+  if (url.pathname.startsWith("/_hv/")) return null;
+  return `https://${UPSTREAM}${url.pathname}${url.search}`;
+}
+
+const DROP_RESPONSE = [
+  "content-security-policy",
+  "content-security-policy-report-only",
+  "x-frame-options",
+  "report-to",
+  "reporting-endpoints",
+  "nel",
+  "alt-svc",
+  "content-length",
+  "content-encoding",
+];
+
+/** Заголовки ответа: убираем запреты встраивания/CSP, куки привязываем к нашему адресу. */
+export function responseHeaders(src, origin) {
+  const h = new Headers();
+  for (const [k, v] of src) {
+    const key = k.toLowerCase();
+    if (DROP_RESPONSE.includes(key) || key === "set-cookie") continue;
+    h.append(k, key === "location" ? rewriteUrlString(v, origin) : v);
+  }
+  const cookies = typeof src.getSetCookie === "function" ? src.getSetCookie() : [];
+  for (const c of cookies) h.append("set-cookie", rewriteCookie(c));
+  return h;
+}
+
+export function rewriteCookie(c) {
+  return c.replace(/;\s*domain=[^;]*/gi, "").replace(/;\s*samesite=none/gi, "; SameSite=Lax");
+}
+
+/** Абсолютные адреса web.whatsapp.com → наш адрес; остальные хосты WhatsApp → /_hv/p/<host>. */
+export function rewriteUrlString(s, origin) {
+  const host = new URL(origin).host;
+  return s
+    .replace(/\b(https?:|wss?:)(\/\/|\\\/\\\/)web\.whatsapp\.com\b/gi, (_, proto, slashes) => `${proto}${slashes}${host}`)
+    .replace(/\b(https?:)(\/\/|\\\/\\\/)((?:[a-z0-9-]+\.)+(?:whatsapp\.net|whatsapp\.com|fbcdn\.net))\b/gi, (all, proto, slashes, h) =>
+      h.toLowerCase() === host.toLowerCase() ? all : `${proto}${slashes}${host}${slashes === "//" ? "/" : "\\/"}_hv${slashes === "//" ? "/" : "\\/"}p${slashes === "//" ? "/" : "\\/"}${h}`,
+    );
+}
+
+/** Заголовки запроса к WhatsApp: как будто это обычный Safari на web.whatsapp.com. */
+export function requestHeaders(src, upstream) {
+  const h = new Headers();
+  for (const [k, v] of src) {
+    const key = k.toLowerCase();
+    if (key.startsWith("cf-") || key.startsWith("x-forwarded") || key === "x-real-ip" || key === "host" || key === "cookie") continue;
+    if (key === "origin") h.set("origin", `https://${UPSTREAM}`);
+    else if (key === "referer") h.set("referer", `https://${UPSTREAM}/`);
+    else h.set(k, v);
+  }
+  h.set("user-agent", DESKTOP_UA);
+  // свою куку входа в Hivo WA в WhatsApp не отправляем
+  const cookie = (src.get("cookie") || "")
+    .split(/;\s*/)
+    .filter((c) => c && !c.startsWith("hv="))
+    .join("; ");
+  if (cookie && new URL(upstream).host === UPSTREAM) h.set("cookie", cookie);
+  return h;
+}
+
+const HEAD_INJECT = `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Hivo WA"><link rel="apple-touch-icon" href="/_hv/a/icon-180.png"><link rel="manifest" href="/_hv/a/manifest.webmanifest"><script src="/_hv/a/boot.js"></script><link rel="stylesheet" href="/_hv/a/app.css"><script src="/_hv/a/app.js" defer></script>`;
+
+/** HTML страницы WhatsApp: свой viewport и манифест, наши скрипты первыми в <head>. */
+export function rewriteHtml(html, origin) {
+  let out = html
+    .replace(/<meta[^>]+name=["']?viewport["']?[^>]*>/gi, "")
+    .replace(/<link[^>]+rel=["']?manifest["']?[^>]*>/gi, "")
+    .replace(/\sintegrity=("[^"]*"|'[^']*')/gi, "");
+  out = rewriteUrlString(out, origin);
+  const viewport = `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`;
+  if (/<head[^>]*>/i.test(out)) return out.replace(/<head[^>]*>/i, (m) => `${m}${viewport}${HEAD_INJECT}`);
+  return `${viewport}${HEAD_INJECT}${out}`;
+}
+
+/** Скрипт воркера (Service Worker, Web Worker): дописываем в начало подмену адресов. */
+export function isWorkerScript(request, contentType) {
+  const dest = request.headers.get("sec-fetch-dest") || "";
+  return /^(worker|sharedworker|serviceworker)$/.test(dest) && /javascript|ecmascript/i.test(contentType || "");
+}
