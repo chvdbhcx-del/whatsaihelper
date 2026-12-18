@@ -79,6 +79,8 @@ const MAX_ORIGINS: &[&str] = &["https://web.whatsapp.com"];
 /// Entry / exit animations for the WhatsApp page (shared with the Android app).
 /// «/» templates in the message field (src/templates.js), the list put in at start.
 const TEMPLATES_SCRIPT: &str = include_str!("templates.js");
+/// Метки, статусы и заметки: kept in each account page's own storage.
+const LABELS_SCRIPT: &str = include_str!("labels.js");
 /// Most templates kept, and the longest text.
 const TEMPLATES_MAX: usize = 200;
 const TEMPLATE_TEXT_MAX: usize = 4000;
@@ -1158,6 +1160,7 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
         .initialization_script_for_all_frames(guard::init_script(settings.files, &media))
         // «/» templates in the message field (src/templates.js); top frame only.
         .initialization_script(templates_script(app))
+        .initialization_script(LABELS_SCRIPT)
         .initialization_script_for_all_frames(if proxied { NO_WEBTRANSPORT } else { "" })
         .on_permission_request(|webview, kind| permission(&webview, kind))
         .on_download(|webview, event| match event {
