@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.app.Activity
 import android.graphics.Bitmap
@@ -41,7 +41,7 @@ class AccountBarRenderTest {
 
     private fun render(name: String) {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        activity.setTheme(R.style.Theme_HivoMax)
+        activity.setTheme(R.style.Theme_HivoWa)
         val bar = AccountBar(activity, noop)
         bar.render(tiles(), settingsOpen = false, updateReady = true)
         val dp = activity.resources.displayMetrics.density

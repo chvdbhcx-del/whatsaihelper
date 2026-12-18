@@ -3,37 +3,37 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// The version lives here; the build number is HIVOMAX_BUILD (the CI run, 0 for a hand build).
-// The in-app updater compares both with the hivomax-v<version>-build.<n> releases (one for both apps: the
-// version must equal hivomax/Cargo.toml, hivomax.yml checks it).
-val appVersion = "0.3.1"
-val buildNumber = (System.getenv("HIVOMAX_BUILD") ?: "0").toInt()
-require(buildNumber in 0..999) { "HIVOMAX_BUILD must be 0..999" }
+// The version lives here; the build number is HIVOWA_BUILD (the CI run, 0 for a hand build).
+// The in-app updater compares both with the hivowa-v<version>-build.<n> releases (one for both apps: the
+// version must equal hivowa/Cargo.toml, hivowa.yml checks it).
+val appVersion = "0.1.0"
+val buildNumber = (System.getenv("HIVOWA_BUILD") ?: "0").toInt()
+require(buildNumber in 0..999) { "HIVOWA_BUILD must be 0..999" }
 val (vMajor, vMinor, vPatch) = appVersion.split(".").map { it.toInt() }
 
 android {
-    namespace = "app.hivo.max"
+    namespace = "app.hivo.wa"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.hivo.max"
+        applicationId = "app.hivo.wa"
         minSdk = 26
         targetSdk = 36
         versionCode = ((vMajor * 100 + vMinor) * 100 + vPatch) * 1000 + buildNumber
         versionName = appVersion
-        buildConfigField("int", "HIVOMAX_BUILD", buildNumber.toString())
+        buildConfigField("int", "HIVOWA_BUILD", buildNumber.toString())
     }
 
-    // Release key: HIVOMAX_KEYSTORE (file) + HIVOMAX_KEYSTORE_PASSWORD, alias "hivomax". Every release and every
+    // Release key: HIVOWA_KEYSTORE (file) + HIVOWA_KEYSTORE_PASSWORD, alias "hivowa". Every release and every
     // test APK must be signed with it, or Android refuses to install an update over the installed app.
-    val keystore = System.getenv("HIVOMAX_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }
+    val keystore = System.getenv("HIVOWA_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }
     signingConfigs {
         if (keystore != null) {
             create("release") {
                 storeFile = keystore
-                storePassword = System.getenv("HIVOMAX_KEYSTORE_PASSWORD")
-                keyAlias = "hivomax"
-                keyPassword = System.getenv("HIVOMAX_KEYSTORE_PASSWORD")
+                storePassword = System.getenv("HIVOWA_KEYSTORE_PASSWORD")
+                keyAlias = "hivowa"
+                keyPassword = System.getenv("HIVOWA_KEYSTORE_PASSWORD")
                 enableV1Signing = false
                 enableV2Signing = true
                 enableV3Signing = true

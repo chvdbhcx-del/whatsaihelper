@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -81,7 +81,7 @@ class Page(private val hub: Hub, val account: Account) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(w.settings, false)
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(w, "hivoMax", Rules.MAX_ORIGINS) { _, message, origin, isMainFrame, _ ->
+            WebViewCompat.addWebMessageListener(w, "hivoWa", Rules.MAX_ORIGINS) { _, message, origin, isMainFrame, _ ->
                 if (isMainFrame && origin.toString().trimEnd('/') in Rules.MAX_ORIGINS) {
                     message.data?.let { onMessage(it) }
                 }

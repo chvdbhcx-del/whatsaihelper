@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import org.bouncycastle.crypto.digests.Blake2bDigest
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters

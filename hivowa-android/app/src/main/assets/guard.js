@@ -16,7 +16,7 @@
   };
   lock(window, '__hvGuard', true);
   lock(window, '__hvMedia', (m) => { if (m && typeof m === 'object') MEDIA = m; });
-  const post = (m) => { try { if (window.hivoMax) window.hivoMax.postMessage(JSON.stringify(m)); } catch (_) {} };
+  const post = (m) => { try { if (window.hivoWa) window.hivoWa.postMessage(JSON.stringify(m)); } catch (_) {} };
 
   // Max asks navigator.permissions before a call or a voice message and shows «Разрешите доступ к
   // микрофону в настройках браузера» unless the answer is «granted». Android WebView does not answer

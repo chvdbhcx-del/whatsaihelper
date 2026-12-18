@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.annotation.SuppressLint
 import android.content.Context

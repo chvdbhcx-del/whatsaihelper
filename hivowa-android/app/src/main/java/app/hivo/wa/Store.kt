@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.content.Context
 import android.util.AtomicFile

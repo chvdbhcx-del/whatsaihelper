@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -471,7 +471,7 @@ class Hub(val app: HivoApp) {
         changed()
         val v = version
         io.execute {
-            val result = runCatching { Updater.check(v, BuildConfig.HIVOMAX_BUILD) }
+            val result = runCatching { Updater.check(v, BuildConfig.HIVOWA_BUILD) }
             main.post {
                 updateBusy = false
                 result.onSuccess { u ->
@@ -560,7 +560,7 @@ class Hub(val app: HivoApp) {
             .put("active", store.active ?: JSONObject.NULL)
             .put("settings", store.settings.toJson())
             .put("version", version)
-            .put("build", BuildConfig.HIVOMAX_BUILD)
+            .put("build", BuildConfig.HIVOWA_BUILD)
             .put("multi_profile", multiProfile)
             .put("demo", demo)
             .put("android", perms)

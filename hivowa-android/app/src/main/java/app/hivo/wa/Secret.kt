@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties

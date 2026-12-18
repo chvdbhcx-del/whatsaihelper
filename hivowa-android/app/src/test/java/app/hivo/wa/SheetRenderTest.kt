@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.app.Activity
 import android.graphics.Bitmap

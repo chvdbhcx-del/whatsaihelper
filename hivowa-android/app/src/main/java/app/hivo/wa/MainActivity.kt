@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -473,7 +473,7 @@ class MainActivity : Activity(), AccountBar.Listener {
     }
 
     companion object {
-        const val EXTRA_ACCOUNT = "app.hivo.max.ACCOUNT"
+        const val EXTRA_ACCOUNT = "app.hivo.wa.ACCOUNT"
         private const val REQ_FILES = 1
         private const val REQ_INSTALLS = 2
     }

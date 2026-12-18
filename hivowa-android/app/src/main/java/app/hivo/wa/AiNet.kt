@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import org.json.JSONObject
 import java.io.IOException
@@ -17,7 +17,7 @@ object AiNet {
         c.useCaches = false
         c.connectTimeout = minOf(15_000, timeoutMs)
         c.readTimeout = timeoutMs
-        c.setRequestProperty("User-Agent", "HivoMax")
+        c.setRequestProperty("User-Agent", "HivoWA")
         c.setRequestProperty("Accept", "application/json")
         for ((k, v) in p.headers) c.setRequestProperty(k, v)
         return c

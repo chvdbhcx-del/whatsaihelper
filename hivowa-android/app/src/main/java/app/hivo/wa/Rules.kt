@@ -1,21 +1,27 @@
-package app.hivo.max
+package app.hivo.wa
 
 import java.net.URI
 
 /** Small pure helpers, unit-tested on the JVM (src/test). */
 object Rules {
-    const val START_URL = "https://web.max.ru/"
+    const val START_URL = "https://web.whatsapp.com/"
     /** WebViewAssetLoader's host for the app's own pages (settings, demo). */
     const val ASSETS_HOST = "appassets.androidplatform.net"
 
-    /** Hosts a Max page may open inside its own WebView (sign-in, CDN, VK ID); anything else goes to the browser. */
-    val ALLOWED_HOSTS = listOf(
-        "max.ru", "oneme.ru", "vk.ru", "vk.com", "vkontakte.ru", "ok.ru", "okcdn.ru", "mycdn.me",
-        "vkuser.net", "userapi.com", "mail.ru", "gosuslugi.ru",
-    )
+    /** Hosts a WhatsApp page may open inside its own WebView (the app, its CDN and media); anything else goes to the browser. */
+    val ALLOWED_HOSTS = listOf("whatsapp.com", "whatsapp.net", "wa.me")
+
+    /**
+     * web.whatsapp.com refuses a phone browser («use the app»), so every account page says it is desktop Chrome
+     * on Windows. The Chrome version follows the phone's WebView, so WhatsApp never sees an outdated browser.
+     */
+    fun desktopUserAgent(webViewUa: String?): String {
+        val chrome = Regex("Chrome/(\\d+)").find(webViewUa ?: "")?.groupValues?.get(1) ?: "131"
+        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome.0.0.0 Safari/537.36"
+    }
 
     /** Origins whose pages may talk to the app (unread hints, downloads) and get the guard script's reports. */
-    val MAX_ORIGINS = setOf("https://web.max.ru")
+    val MAX_ORIGINS = setOf("https://web.whatsapp.com")
 
     fun hostAllowed(host: String?): Boolean {
         val h = host?.lowercase()?.trimEnd('.') ?: return false
@@ -40,7 +46,7 @@ object Rules {
         }
     }
 
-    /** "(3) MAX", "MAX (12)" → the number in the first brackets; otherwise 0. */
+    /** "(3) WhatsApp", "WhatsApp (12)" → the number in the first brackets; otherwise 0. */
     fun parseUnread(title: String?): Int {
         val t = title ?: return 0
         val start = t.indexOf('(')

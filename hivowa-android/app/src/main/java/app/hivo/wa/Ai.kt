@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import org.json.JSONArray
 import org.json.JSONObject

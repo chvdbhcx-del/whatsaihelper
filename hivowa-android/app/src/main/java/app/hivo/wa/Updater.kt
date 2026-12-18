@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import org.json.JSONArray
 import java.io.ByteArrayOutputStream
@@ -19,18 +19,18 @@ import java.security.MessageDigest
  * to Android's package installer, which also insists that the APK is signed with the same key as this app.
  */
 object Updater {
-    private const val RELEASES = "https://api.github.com/repos/chvdbhcx-del/maxpatcher/releases?per_page=100"
-    const val RELEASE_PREFIX = "https://github.com/chvdbhcx-del/maxpatcher/releases/download/"
+    private const val RELEASES = "https://api.github.com/repos/chvdbhcx-del/whatsaihelper/releases?per_page=100"
+    const val RELEASE_PREFIX = "https://github.com/chvdbhcx-del/whatsaihelper/releases/download/"
     /** The common release of both apps; the APK is one of its files. */
-    const val TAG_PREFIX = "hivomax-v"
+    const val TAG_PREFIX = "hivowa-v"
     /** Android-only releases (0.1.0, 0.1.1 and the one bridge release for phones on 0.1.1). */
-    const val OLD_TAG_PREFIX = "hivomax-android-v"
-    const val SUMS_NAME = "SHA256SUMS-hivomax-android.txt"
+    const val OLD_TAG_PREFIX = "hivowa-android-v"
+    const val SUMS_NAME = "SHA256SUMS-hivowa-android.txt"
     private const val MAX_APK = 200L * 1024 * 1024
     private const val MAX_SMALL = 2L * 1024 * 1024
 
-    /** Hivo Max update key (minisign, key id D6022E365AB58E35), the same as in hivomax/src/update.rs. */
-    const val PUBLIC_KEY = "RWQ1jrVaNi4C1t+8CrboABU47ay/EUXl8w2LYFiTLyGnofg1QKRDlF9Y"
+    /** Hivo WA update key (minisign), the same as UPDATE_PUBLIC_KEY in hivowa/src/update.rs. */
+    const val PUBLIC_KEY = "RWTVBLKk8LxrgECpv+S3vys0VoR4VRl6DlnPK3eByrdJbRjLDw4EjVu7"
 
     data class Update(
         val tag: String,
@@ -147,7 +147,7 @@ object Updater {
         c.connectTimeout = 20_000
         c.readTimeout = 60_000
         c.instanceFollowRedirects = true
-        c.setRequestProperty("User-Agent", "HivoMax-android-updater")
+        c.setRequestProperty("User-Agent", "HivoWa-android-updater")
         if (c.responseCode !in 200..299) {
             c.disconnect()
             throw IOException("HTTP ${c.responseCode}")

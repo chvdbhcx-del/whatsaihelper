@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

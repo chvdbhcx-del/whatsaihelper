@@ -1,6 +1,6 @@
-package app.hivo.max
+package app.hivo.wa
 
-import app.hivo.max.Ai.Provider
+import app.hivo.wa.Ai.Provider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

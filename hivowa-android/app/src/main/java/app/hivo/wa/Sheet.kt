@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.app.Activity
 import android.app.Dialog
@@ -43,7 +43,7 @@ class Sheet(private val activity: Activity) {
     private val sep = activity.getColor(R.color.sep)
     private val surface = activity.getColor(R.color.surface)
     private val danger = "#E53935".toColorInt()
-    private val dialog = Dialog(activity, R.style.Theme_HivoMax_Sheet)
+    private val dialog = Dialog(activity, R.style.Theme_HivoWa_Sheet)
     private val card = LinearLayout(activity)
     private val content = LinearLayout(activity)
     private var closing = false

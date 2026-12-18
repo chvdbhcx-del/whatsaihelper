@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.annotation.SuppressLint
 import android.app.DownloadManager
@@ -68,7 +68,7 @@ class Downloads(private val hub: Hub) {
     private fun readBlob(page: Page, url: String, name: String) {
         val js = """
             (async (u, name) => {
-              const post = (m) => window.hivoMax && window.hivoMax.postMessage(JSON.stringify(m));
+              const post = (m) => window.hivoWa && window.hivoWa.postMessage(JSON.stringify(m));
               const id = Math.random().toString(36).slice(2);
               try {
                 const b = await (await fetch(u)).blob();

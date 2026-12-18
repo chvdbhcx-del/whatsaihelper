@@ -1,9 +1,9 @@
-package app.hivo.max
+package app.hivo.wa
 
-import app.hivo.max.Ai.ChatMsg
-import app.hivo.max.Ai.Provider
-import app.hivo.max.AutoReply.ChatRec
-import app.hivo.max.AutoReply.Decision
+import app.hivo.wa.Ai.ChatMsg
+import app.hivo.wa.Ai.Provider
+import app.hivo.wa.AutoReply.ChatRec
+import app.hivo.wa.AutoReply.Decision
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

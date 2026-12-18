@@ -1,4 +1,4 @@
-package app.hivo.max
+package app.hivo.wa
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -18,7 +18,7 @@ object Installer {
         val id = pi.createSession(params)
         pi.openSession(id).use { session ->
             apk.inputStream().use { input ->
-                session.openWrite("hivomax.apk", 0, apk.length()).use { out ->
+                session.openWrite("hivowa.apk", 0, apk.length()).use { out ->
                     input.copyTo(out, 64 * 1024)
                     session.fsync(out)
                 }
