@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- themed (monochrome) icon: hexagon outline + bubble with the W cut out -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1536" android:viewportHeight="1536">
+    <group android:translateX="256" android:translateY="256">
+        <path android:pathData="M512,102 L867.1,307 L867.1,717 L512,922 L156.9,717 L156.9,307 Z"
+            android:strokeColor="#FFFFFFFF" android:strokeWidth="60" android:strokeLineJoin="round" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M512,300 C640,300 730,382 730,492 C730,602 640,684 512,684 C478,684 446,678 418,668 L326,716 Q306,726 310,704 L326,628 C300,592 294,550 294,492 C294,382 384,300 512,300 Z M421,577 L426,585 L434,591 L443,594 L452,593 L461,589 L468,582 L512,514 L556,582 L563,589 L572,593 L581,594 L590,591 L598,585 L603,577 L651,439 L652,428 L649,419 L643,411 L635,405 L624,404 L615,407 L607,413 L601,421 L571,509 L534,452 L527,445 L517,441 L507,441 L497,445 L490,452 L453,509 L423,421 L417,413 L409,407 L400,404 L389,405 L381,411 L375,419 L372,428 L373,439 Z" />
+    </group>
+</vector>
