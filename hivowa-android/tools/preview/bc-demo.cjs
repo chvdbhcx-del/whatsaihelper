@@ -49,6 +49,7 @@ function scenarios(demo) {
     { name: 'set-1-links-light', scheme: 'light', state: st, bc: bcView(), ai: nightView(), run: "document.querySelector('#aiLink').scrollIntoView({block:'start'})", wait: 900 },
     { name: 'set-2-night-light', scheme: 'light', state: st, bc: bcView(), ai: nightView(), run: "document.querySelector('#night').scrollIntoView({block:'start'})", wait: 900 },
     { name: 'set-3-night-dark', scheme: 'dark', state: st, bc: bcView(), ai: nightView(), run: "document.querySelector('#nAccounts').scrollIntoView({block:'start'})", wait: 900 },
+    { name: 'set-5-sort-light', scheme: 'light', state: st, bc: bcView(), ai: nightView(), run: "document.querySelector('#sort').scrollIntoView({block:'start'})", wait: 900 },
     { name: 'set-4-proxy-light', scheme: 'light', state: st, bc: bcView(), ai: nightView(), px: { supported: true, on: true, label: 'http://185.22.10.4:3128', login: true, applied: true }, run: "document.querySelector('#proxy').scrollIntoView({block:'start'})", wait: 900 },
   ];
 }

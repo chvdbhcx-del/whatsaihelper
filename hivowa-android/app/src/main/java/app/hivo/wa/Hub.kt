@@ -446,6 +446,23 @@ class Hub(val app: HivoApp) {
         changed()
     }
 
+    /**
+     * Android is short of memory: loaded accounts that may sleep (not the open one, not «Не усыплять», not one a
+     * module works in, no call) go to sleep, least recently used first; [all] = all of them, else about half.
+     */
+    fun trimMemory(all: Boolean) {
+        val inCall = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode == AudioManager.MODE_IN_COMMUNICATION
+        if (inCall || !store.settings.sleep) return
+        val may = store.accounts.filter { a ->
+            val p = pages[a.id]
+            p != null && !p.asleep && !(a.id == store.active && visible) && !a.keepAwake && !moduleWantsAwake(a.id)
+        }.sortedBy { it.lastUsed }
+        val n = if (all) may.size else (may.size + 1) / 2
+        if (n == 0) return
+        may.take(n).forEach { pages[it.id]?.destroy() }
+        changed()
+    }
+
     fun onPageGone(p: Page) {
         p.destroy()
         if (p.account.id == store.active && visible) {
@@ -510,6 +527,12 @@ class Hub(val app: HivoApp) {
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(openIntent(a.id))
+            // on the lock screen: no account name, only that something came
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                Notification.Builder(app, CH_MESSAGES).setSmallIcon(R.drawable.ic_stat).setColor(a.color.toColorInt())
+                    .setContentTitle("Hivo WA").setContentText("Новые сообщения").build(),
+            )
             .build()
         nm.notify(notificationId(a.id), note)
     }

@@ -41,3 +41,8 @@ body.only-bc .bc-table { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 body.only-bc .bc-table table { min-width: 36rem; }
 body.only-bc .bc-grid { grid-template-columns: 1fr 1fr; }
 body.only-bc .bc-btns .btn { flex: 1 1 auto; }
+
+/* «Сортировка чатов» on a phone: the arrows close to the switch, more room for the words */
+.sort-row { gap: 0; padding-right: 0.5rem; }
+.sort-n { width: 1.75rem; }
+.sort-row .sort-sw { padding-left: 0.5rem; padding-right: 0.5rem; }
