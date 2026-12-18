@@ -15,6 +15,10 @@ on:
       ref:
         description: Branch to build
         default: main
+      stable:
+        description: Publish as a full release (installed apps update to it) even from another branch
+        type: boolean
+        default: false
   push:
     branches: ['claude/**']
     paths: ['hivowa/**', 'hivowa-android/**', '.github/workflows/hivowa.yml', '.github/workflows/hivowa-android.yml']
@@ -29,6 +33,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   HIVOMAX_BUILD: ${{ github.run_number }}
+  # the branch Hivo WA is developed on until it is merged into main: its builds are full releases
+  HIVOWA_STABLE_BRANCH: claude/project-thread-z8v7mc
 
 jobs:
   windows:
@@ -115,6 +121,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ inputs.ref || github.ref_name }}
+          FORCE_STABLE: ${{ inputs.stable }}
           BUILD: ${{ github.run_number }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
@@ -136,9 +143,10 @@ jobs:
             SIGNED="Эта сборка без подписи обновлений: установленные приложения не обновятся с неё сами, ставьте вручную."
           fi
           ls -l
-          # a test build of another branch is a pre-release: the in-app updater skips those
+          # main and the Hivo WA working branch (HIVOWA_STABLE_BRANCH) publish full releases that
+          # installed apps update to; a build of any other branch is a pre-release the updater skips
           PRE=""
-          [ "$REF" = main ] || PRE="--prerelease"
+          if [ "$REF" != main ] && [ "$REF" != "$HIVOWA_STABLE_BRANCH" ] && [ "$FORCE_STABLE" != true ]; then PRE="--prerelease"; fi
           gh release create "$TAG" * $PRE --latest=false \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Hivo WA ${VERSION}, сборка ${BUILD}" \
