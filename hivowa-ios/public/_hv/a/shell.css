@@ -1,8 +1,10 @@
 /* Hivo WA для iPhone: оболочка с аккаунтами (полоса сверху, фреймы WhatsApp, панель «Авто-повтор»). */
-:root{--tabs:calc(50px + env(safe-area-inset-bottom));--acc:#00a884;--acc2:#008069;--warn:#b26b00;--bad:#d9534f;--bg:#f0f2f5;--card:#fff;--t1:#111b21;--t2:#667781;--line:#e9edef;--strip:#fff}
-@media (prefers-color-scheme:dark){:root{--acc2:#21c063;--warn:#f0b232;--bg:#0b141a;--card:#111b21;--t1:#e9edef;--t2:#8696a0;--line:#222d34;--strip:#111b21}}
+:root{--tabs:calc(50px + env(safe-area-inset-bottom));--acc:#00a884;--acc2:#008069;--warn:#b26b00;--bad:#d9534f;--bg:#f0f2f5;--card:#fff;--t1:#111b21;--t2:#667781;--line:#e9edef;--strip:#fff;--honey:#e0861a}
+@media (prefers-color-scheme:dark){:root{--acc2:#21c063;--warn:#f0b232;--bg:#0b141a;--card:#111b21;--t1:#e9edef;--t2:#8696a0;--line:#222d34;--strip:#111b21;--honey:#f2a73b}}
+/* Hivo family: Nunito, as in every Hivo app */
+@font-face{font-family:"Nunito";src:url("fonts/Nunito.woff2") format("woff2");font-weight:200 1000;font-display:swap}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--t1);font:15px/1.35 -apple-system,"SF Pro Text",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--t1);font:15px/1.35 "Nunito",-apple-system,"SF Pro Text",system-ui,sans-serif;-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 svg{display:block}
 
@@ -12,13 +14,13 @@ svg{display:block}
 #strip .accs::-webkit-scrollbar{display:none}
 .tile{flex:none;width:62px;border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--t2);font-size:10.5px;-webkit-touch-callout:none}
 .tile .a{position:relative;width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:16px}
-.tile.on .a{box-shadow:0 0 0 2px var(--strip),0 0 0 4px var(--acc)}
+.tile.on .a{box-shadow:0 0 0 2px var(--strip),0 0 0 4px var(--honey)} /* Hivo family: honey ring on the current account */
 .tile.on{color:var(--t1);font-weight:600}
 .tile .n{max-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile.sleep .a{opacity:.55}
 .tile .z{position:absolute;right:-3px;bottom:-3px;width:18px;height:18px;border-radius:50%;background:var(--strip);color:var(--t2);display:flex;align-items:center;justify-content:center}
 .tile .z svg{width:12px;height:12px;fill:currentColor}
-.badge{position:absolute;top:-4px;right:-6px;background:var(--acc);color:#fff;border-radius:10px;font:700 11px/18px -apple-system,system-ui,sans-serif;padding:0 5px;min-width:18px;text-align:center;box-shadow:0 0 0 2px var(--strip)}
+.badge{position:absolute;top:-4px;right:-6px;background:var(--acc);color:#fff;border-radius:10px;font:700 11px/18px "Nunito",-apple-system,system-ui,sans-serif;padding:0 5px;min-width:18px;text-align:center;box-shadow:0 0 0 2px var(--strip)}
 .tile .ico{width:46px;height:46px;border-radius:50%;background:var(--bg);color:var(--acc2);display:flex;align-items:center;justify-content:center;position:relative}
 .tile .ico svg{width:24px;height:24px}
 .tile .ico.off{color:var(--t2)}
