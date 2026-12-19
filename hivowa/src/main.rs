@@ -413,8 +413,11 @@ fn restore_into(store: &mut Store, b: Backup) -> Result<(usize, usize), String> 
     let mut ids: HashMap<String, String> = HashMap::new();
     for a in b.accounts {
         let name: String = a.name.trim().chars().take(40).collect();
+        // same rule as account_update: «#» and 6 hex digits (the colour goes into the pages' styles)
         let color = if COLORS.contains(&a.color.as_str())
-            || (a.color.len() == 7 && a.color.starts_with('#'))
+            || (a.color.len() == 7
+                && a.color.starts_with('#')
+                && a.color[1..].chars().all(|c| c.is_ascii_hexdigit()))
         {
             a.color
         } else {
@@ -4389,6 +4392,18 @@ mod tests {
         let id = &here.accounts[0].id;
         assert_eq!(id.len(), 32);
         assert!(here.meta.contains_key(id));
+    }
+
+    #[test]
+    fn a_backup_colour_that_is_not_hex_falls_back_to_the_first_one() {
+        use super::*;
+        let file = r##"{"app":"Hivo WA","version":1,"saved_at":0,
+            "accounts":[{"id":"0123456789abcdef","name":"А","color":"#\"><b>x"},
+                        {"id":"fedcba9876543210","name":"Б","color":"#12ab9F"}]}"##;
+        let mut here: Store = serde_json::from_str(r#"{"accounts":[],"active":null}"#).unwrap();
+        restore_into(&mut here, serde_json::from_str(file).unwrap()).unwrap();
+        assert_eq!(here.accounts[0].color, COLORS[0]);
+        assert_eq!(here.accounts[1].color, "#12ab9F");
     }
 
     #[test]

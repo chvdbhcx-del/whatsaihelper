@@ -457,7 +457,9 @@ pub fn exits_from_text(name: &str, text: &str) -> (Vec<Exit>, Vec<String>) {
         .map(|(i, _)| i)
         .filter(|&i| {
             (i == 0 || text[..i].ends_with('\n'))
-                && text[i..].to_ascii_lowercase().starts_with("[interface]")
+                && text
+                    .get(i..i + 11)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("[interface]"))
         })
         .collect();
     if starts.is_empty() {
