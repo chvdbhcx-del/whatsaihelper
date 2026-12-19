@@ -328,10 +328,11 @@
       <button class="ai-pp ripple" type="button"></button>
       <label class="sw ai-sw"><input type="checkbox"><i></i></label>`;
     el.querySelectorAll('.ripple').forEach(hvRipple);
-    el.querySelector('input').addEventListener('change', (e) => invoke('ai_account', { id, on: e.target.checked }));
+    el.querySelector('input').addEventListener('change', (e) => invoke('ai_account', { id, on: e.target.checked }).catch((err) => toast(String(err), { error: true })));
     el.querySelector('.ai-pp').addEventListener('click', () => {
       const a = v.accounts.find((x) => x.id === id);
-      invoke('ai_pause', { id, paused: !a.paused });
+      if (!a) return; // the account was just removed
+      invoke('ai_pause', { id, paused: !a.paused }).catch((err) => toast(String(err), { error: true }));
     });
     return el;
   }

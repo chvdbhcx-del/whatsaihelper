@@ -31,6 +31,10 @@
   }
   function paint() {
     if (!v) return;
+    // the list is rebuilt every 5 s: a keyboard user's focus stays on the same row / filter
+    const f = document.activeElement;
+    const keep = f?.matches?.('#inList .in-row') ? `#inList .in-row[data-k="${CSS.escape(f.dataset.k)}"]`
+      : f?.matches?.('#inFilters .in-f') ? `#inFilters .in-f[data-f="${CSS.escape(f.dataset.f)}"]` : null;
     paintFilters();
     const acc = (id) => v.accounts.find((a) => a.id === id) || { name: '', color: '#888' };
     const rows = v.rows.filter(matches);
@@ -46,6 +50,7 @@
       </button>`;
     }).join('');
     hvRowsIn($('#inList'));
+    if (keep) document.querySelector(keep)?.focus({ preventScroll: true });
     $('#inList').querySelectorAll('.in-row').forEach((b) => b.addEventListener('click', () => {
       const r = v.rows[Number(b.dataset.i)];
       invoke('inbox_go', { account: r.account, key: r.key }).catch((e) => toast(String(e), { error: true }));

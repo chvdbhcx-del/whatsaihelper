@@ -136,6 +136,7 @@ function accountRow(a) {
   row.querySelector('input[type=color]').addEventListener('change', (e) => invoke('account_update', { id, patch: { color: e.target.value } }));
   row.querySelector('.keep').addEventListener('click', () => {
     const cur = snap.accounts.find((x) => x.id === id);
+    if (!cur) return; // the account was just removed: its row is leaving
     invoke('account_update', { id, patch: { keep_awake: !cur.keep_awake } });
   });
   row.querySelector('.rl').addEventListener('click', () => {

@@ -97,7 +97,7 @@
         <span class="rp-msg"><b>Вы, ${day(w.sent_at)} в ${hm(w.sent_at)}:</b> ${w.media ? esc(w.media) + ' · ' : ''}${esc(w.text)}</span>
         <span class="rp-act"><button class="ai-link" data-a="now">Повторить сейчас</button><button class="ai-link q" data-a="cancel">Не повторять</button></span></span>
         <span class="rp-when${soon ? ' soon' : ''}"><b>через ${left(w.due_at)}</b><small>${day(w.due_at)} в ${hm(w.due_at)}</small></span>`;
-      el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => invoke('rp_chat', { key: w.key, action: b.dataset.a })));
+      el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => invoke('rp_chat', { key: w.key, action: b.dataset.a }).catch((err) => toast(String(err), { error: true }))));
       box.append(el);
       if (i < list.length - 1) { const s = document.createElement('div'); s.className = 'rp-sep'; box.append(s); }
     });

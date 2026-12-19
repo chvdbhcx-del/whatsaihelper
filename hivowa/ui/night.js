@@ -66,7 +66,8 @@
     });
     el.querySelector('.ai-pp').addEventListener('click', () => {
       const a = v.accounts.find((x) => x.id === id);
-      invoke('ai_pause', { id, paused: !a.paused });
+      if (!a) return; // the account was just removed
+      invoke('ai_pause', { id, paused: !a.paused }).catch((err) => toast(String(err), { error: true }));
     });
     return el;
   }
