@@ -256,7 +256,10 @@
   const row = (key, name, unread, last, t, m) => ({
     key, name: name.slice(0, 80), unread, last: norm(last).slice(0, 90), t,
     status: (m && m.status) || '', labels: ((m && m.labels) || []).map((n) => ({ name: n, color: labelColor(n) })), note: !!(m && m.note),
+    w: !!unread || !!(m && (OPEN.has(m.status) || m.labels.length)),
   });
+  // «Входящие» get the chats that wait (w), «Все чаты» every chat: up to 60 of each kind
+  const cap = (out) => { out.sort((a, b) => b.t - a.t); return out.filter((r) => r.w).slice(0, 60).concat(out.filter((r) => !r.w).slice(0, 60)); };
   window.__hvInboxScan = () => {
     const st = store(); const out = [];
     if (st) {
@@ -266,7 +269,6 @@
         const name = norm(chat.formattedTitle || chat.name || (chat.contact && (chat.contact.name || chat.contact.pushname)) || '') || ('+' + (chat.id.user || ''));
         const m = metaOf(key, name);
         const unread = Math.max(0, chat.unreadCount || 0);
-        if (!unread && !(m && (OPEN.has(m.status) || m.labels.length))) continue;
         const lm = models(chat.msgs).filter((x) => x && x.id && !x.isNotification).pop();
         const last = lm ? (lm.type === 'chat' ? lm.body : (MEDIA[lm.type] || 'Вложение') + (lm.caption ? ': ' + lm.caption : '')) : '';
         out.push(row(key, name, unread, (lm && lm.id.fromMe ? 'Вы: ' : '') + (last || ''), chat.t || 0, m));
@@ -276,12 +278,10 @@
       rows().forEach((r, i) => {
         const name = rowName(r); const m = metaOf('n:' + name, name);
         const unread = Number((r.querySelector('.cnt') || {}).textContent) || 0;
-        if (!unread && !(m && (OPEN.has(m.status) || m.labels.length))) return;
         out.push(row('n:' + name, name, unread, (r.querySelector('.msg') || {}).textContent || '', Math.floor(Date.now() / 1000) - i * 1700, m));
       });
     }
-    out.sort((a, b) => b.t - a.t);
-    return out.slice(0, 60);
+    return cap(out);
   };
   window.__hvOpenChat = (key) => {
     const st = store();

@@ -18,6 +18,7 @@ const ALL = {
   // «Входящие»
   'in-1-light': { s: 'inpage', scheme: 'light', dpr: 2 }, 'in-2-dark': { s: 'inpage', scheme: 'dark', dpr: 2 },
   'in-3-filter-light': { s: 'inpage', scheme: 'light', click: 'pane:.in-f >> nth=2', dpr: 2 }, 'in-4-empty-light': { s: 'inpage-inempty', scheme: 'light', dpr: 2 },
+  'all-1-light': { s: 'inpage-inall', scheme: 'light', dpr: 2 }, 'all-2-dark': { s: 'inpage-inall', scheme: 'dark', dpr: 2 }, 'all-3-rail-click': { s: 'main', scheme: 'light', click: 'rail:#chBtn' },
   // Метки, статусы, заметки (src/labels.js)
   'lb-1-chat-light': { s: 'main', scheme: 'light', dpr: 2 }, 'lb-2-chat-dark': { s: 'main', scheme: 'dark', dpr: 2 },
   'lb-3-status-light': { s: 'main', scheme: 'light', dpr: 2, lbclick: '#hv-lb span' }, 'lb-4-labels-dark': { s: 'main', scheme: 'dark', dpr: 2, lbclick: '#hv-lb span >> nth=1' },
@@ -27,7 +28,7 @@ const ALL = {
   'rp-3-waiting-light': { s: 'rppage', scheme: 'light', click: 'pane:#rpTabWaiting', dpr: 2 }, 'rp-4-waiting-dark': { s: 'rppage', scheme: 'dark', click: 'pane:#rpTabWaiting', dpr: 2 },
   'rp-5-journal-light': { s: 'rppage', scheme: 'light', click: 'pane:#rpTabJournal', dpr: 2 }, 'rp-6-journal-dark': { s: 'rppage', scheme: 'dark', click: 'pane:#rpTabJournal', dpr: 2 },
   'rp-7-off-light': { s: 'rppage-rpoff', scheme: 'light', dpr: 2 },
-  'rp-8-own-text-light': { s: 'rppage', scheme: 'light', h: 1250, click: 'pane:label.radio >> nth=1', dpr: 2 },
+  'rp-8-own-text-light': { s: 'rppage', scheme: 'light', h: 1250, click: 'pane:#rpOwn + i', dpr: 2 },
   'rp-9-chat-light': { s: 'main-rp', scheme: 'light', dpr: 2 }, 'rp-10-chat-dark': { s: 'main-rp', scheme: 'dark', dpr: 2 },
   'rp-11-small': { s: 'rppage', scheme: 'light', w: 600, h: 600, click: 'pane:#rpTabWaiting', dpr: 2 },
   'main-light': { s: 'main', scheme: 'light' }, 'main-dark': { s: 'main', scheme: 'dark' },
@@ -77,7 +78,7 @@ const ALL = {
   // a set of photos per company (texts 1–2 and 3–4)
   'pool-1-light': { s: 'bcpage-bcdraft-bccompany', scheme: 'light', el: '#bcCard2', h: 1100 },
   'pool-2-company2-dark': { s: 'bcpage-bcdraft-bccompany', scheme: 'dark', el: '#bcCard2', h: 1100, click: 'pane:#bcVarN', click2: 'pane:#bcVarN' },
-  'pool-3-tap-chip-light': { s: 'bcpage-bcdraft-bccompanyedit', scheme: 'light', el: '#bcCard2', h: 1100, click: 'pane:.chip[data-id=p6][data-v="2"]' },
+  'pool-3-tap-chip-light': { s: 'bcpage-bcdraft-bccompanyedit', scheme: 'light', el: '#bcCard2', h: 1100, click: 'pane:.goes[data-id=p6]', click2: 'pane:.chip[data-id=p6][data-v="2"]' },
   'pool-4-small': { s: 'bcpage-bcdraft-bccompany', scheme: 'light', el: '.bc-atts', w: 600, h: 440 },
   'att-7-empty-light': { s: 'bcpage-bcdraft', scheme: 'light', el: '#bcCard2', h: 900 },
   'rail-bc-click': { s: 'main', scheme: 'light', click: 'rail:#bcast' },

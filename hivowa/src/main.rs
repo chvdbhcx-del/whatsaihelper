@@ -746,6 +746,8 @@ struct State {
     panel_repeat: Mutex<bool>,
     /// The panel shows «Входящие» (the rail's «Входящие»).
     panel_inbox: Mutex<bool>,
+    /// the inbox page shows «Все чаты» (every chat), not only the ones that wait
+    panel_all: Mutex<bool>,
     /// The page shown in the content area last time (an account's label or the panel), so that a
     /// newly shown one plays its entry animation once.
     shown: Mutex<Option<String>>,
@@ -845,6 +847,7 @@ struct Snapshot {
     panel_ai: bool,
     panel_repeat: bool,
     panel_inbox: bool,
+    panel_all: bool,
     /// «Входящие»: unread chats in all loaded accounts.
     inbox_unread: u32,
     /// Автоповтор: on, chats waiting.
@@ -2793,6 +2796,7 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
     let panel_ai = *state.panel_ai.lock_ok();
     let panel_repeat = *state.panel_repeat.lock_ok();
     let panel_inbox = *state.panel_inbox.lock_ok();
+    let panel_all = *state.panel_all.lock_ok();
     let net_restart = state.net_restart.lock_ok().clone();
     let root = *state.root.lock_ok();
     let pool_wait = state.pool_wait.lock_ok().clone();
@@ -2839,6 +2843,7 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
         panel_ai,
         panel_repeat,
         panel_inbox,
+        panel_all,
         inbox_unread,
         repeat: rp,
         broadcasting,
@@ -3902,6 +3907,7 @@ fn open_panel_for<R: Runtime>(app: &AppHandle<R>, focus: Option<String>, intent:
     *app.state::<State>().panel_ai.lock_ok() = false;
     *app.state::<State>().panel_repeat.lock_ok() = false;
     *app.state::<State>().panel_inbox.lock_ok() = false;
+    *app.state::<State>().panel_all.lock_ok() = false;
     let intent = intent.map(|i| if was_open { i } else { format!("solo:{i}") });
     if ensure_panel(app, focus.as_deref(), intent.as_deref()) {
         // Just built: the page reads the focused account and the intent from its URL.
@@ -3959,7 +3965,8 @@ fn open_module_as<R: Runtime>(app: &AppHandle<R>, which: &str) {
     *state.panel_broadcast.lock_ok() = which == "bc";
     *state.panel_ai.lock_ok() = which == "ai";
     *state.panel_repeat.lock_ok() = which == "rp";
-    *state.panel_inbox.lock_ok() = which == "in";
+    *state.panel_inbox.lock_ok() = which == "in" || which == "all";
+    *state.panel_all.lock_ok() = which == "all";
     if !ensure_panel(app, None, None) {
         let _ = app.emit_to(PANEL_LABEL, "opened", ());
     }
@@ -3997,6 +4004,15 @@ fn inbox_open<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), 
     from_ui(&webview)?;
     inbox::hurry(&app);
     open_module_as(&app, "in");
+    Ok(())
+}
+
+/// The rail's «Все чаты» button: the inbox page with every chat of the loaded accounts.
+#[tauri::command(async)]
+fn chats_open<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    inbox::hurry(&app);
+    open_module_as(&app, "all");
     Ok(())
 }
 
@@ -4765,6 +4781,7 @@ pub fn main() {
             ai_open,
             repeat_open,
             inbox_open,
+            chats_open,
             sort_get,
             backup_export,
             backup_restore,
