@@ -71,7 +71,7 @@ select:focus { border-color: var(--color-focus); box-shadow: 0 0 0 3px var(--col
 /* busy spinner, matches the rail update tile's ring */
 .btn[aria-busy="true"] { display: inline-flex; align-items: center; gap: 0.5rem; }
 .btn[aria-busy="true"]::before { content: ''; flex: none; width: 0.875rem; height: 0.875rem; box-sizing: border-box; border-radius: 50%;
-  border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; animation: spin 1s linear infinite; }
+  border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; animation: spin 1s linear infinite, fade-in 150ms linear 150ms both; } /* the ring shows only if it takes a moment */
 @media (prefers-reduced-motion: reduce) {
   .btn[aria-busy="true"]::before { animation: none; border-style: dotted; border-color: currentColor; }
 }
@@ -189,7 +189,7 @@ details.help > :not(summary) { animation: slide-up var(--duration-slide) var(--e
 .hv-nav-item { display: flex; align-items: center; gap: 1rem; min-height: 3rem; padding: 0.5rem 1rem; border-radius: var(--hv-radius-md);
   text-align: left; font-size: 0.9375rem; font-weight: 500; color: var(--color-text);
   transition: background var(--duration-state) var(--ease-standard); }
-.hv-nav-item .icon { width: 1.375rem; height: 1.375rem; color: var(--color-text-secondary); }
+.hv-nav-item .icon { width: 1.375rem; height: 1.375rem; color: var(--color-text-secondary); transition: color var(--duration-state); }
 .hv-nav-item span { min-width: 0; line-height: 1.25; }
 .hv-nav-item:hover { background: var(--color-background-secondary); }
 .hv-nav-item.on { background: var(--color-primary-tint); }

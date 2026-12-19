@@ -87,10 +87,28 @@ class AiBar(context: Context, private val onAction: (AiEngine.Bar) -> Unit) : Li
         canvas.drawRect(0f, height - dp.coerceAtLeast(1f), width.toFloat(), height.toFloat(), sep)
     }
 
+    private var hiding = false
+
+    /** Family motion: the bar drops in from above (200 ms) and fades out (160 ms) before it goes. */
+    private fun slide(show: Boolean) {
+        if (show) {
+            if (visibility == VISIBLE && !hiding) return
+            animate().cancel()
+            hiding = false
+            if (visibility != VISIBLE) { alpha = 0f; translationY = -8 * dp }
+            visibility = VISIBLE
+            animate().alpha(1f).translationY(0f).setDuration(200).setInterpolator(Sheet.EASE_SLIDE).start()
+        } else if (visibility == VISIBLE && !hiding) {
+            hiding = true
+            animate().alpha(0f).setDuration(160).setInterpolator(Sheet.EASE_STANDARD)
+                .withEndAction { hiding = false; visibility = GONE; alpha = 1f; translationY = 0f }.start()
+        }
+    }
+
     /** Shows `b`, or hides the bar for null. */
     fun render(b: AiEngine.Bar?) {
         state = b
-        visibility = if (b == null) GONE else VISIBLE
+        slide(b != null)
         if (b == null) return
         val dot = SpannableStringBuilder("● ").apply {
             setSpan(ForegroundColorSpan(if (b.quiet) 0xFF9AA0A6.toInt() else 0xFF00A884.toInt()), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

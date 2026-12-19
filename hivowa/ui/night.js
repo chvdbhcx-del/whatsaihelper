@@ -112,7 +112,8 @@
       ob.setAttribute('aria-label', `Свой текст автоответа для ${hvQ(x.name)}`);
       ob.hidden = !on;
       const box2 = el.querySelector('.n-own-text');
-      box2.hidden = !on || !shown;
+      box2.dataset.m = 'drop';
+      hvToggle(box2, on && shown);
       const ta = box2.querySelector('textarea');
       if (ta !== focused) ta.value = own || '';
       ta.placeholder = `Пусто — уходит общий текст. Для ${x.name} можно написать свой.`;

@@ -240,11 +240,11 @@
   const paste = $('#poolPaste');
   const pasteBtn = $('#poolPasteBtn');
   function showPaste(on) {
-    paste.hidden = !on;
+    hvToggle(paste, on);
     pasteBtn.setAttribute('aria-expanded', String(on));
     if (on) $('#poolList').focus(); else pasteBtn.focus();
   }
-  pasteBtn.addEventListener('click', () => showPaste(paste.hidden));
+  pasteBtn.addEventListener('click', () => showPaste(!hvIsShown(paste)));
   $('#poolListCancel').addEventListener('click', () => showPaste(false));
   paste.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); showPaste(false); } });
   $('#poolListAdd').addEventListener('click', async () => {

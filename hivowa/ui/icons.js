@@ -92,6 +92,81 @@ window.hvFlip = (items) => {
     }
   };
 };
+// ---- family presets (motion.css, design/MOTION.md): `hv-m-<preset>` classes ----
+// Plays a preset's entry once; the class is taken off at the end so the next call plays it again.
+window.hvPlay = (el, preset, { back = false } = {}) => {
+  if (!el || hvReduced()) return;
+  const cls = 'hv-m-' + preset;
+  el.classList.remove(cls, 'hv-m-back', 'hv-m-out');
+  void el.offsetWidth;
+  el.classList.add(cls);
+  if (back) el.classList.add('hv-m-back');
+  const end = (e) => {
+    if (e && e.target !== el) return;
+    clearTimeout(t); el.removeEventListener('animationend', end);
+    if (!el.classList.contains('hv-m-out')) el.classList.remove(cls, 'hv-m-back');
+  };
+  const t = setTimeout(end, 900);
+  el.addEventListener('animationend', end);
+};
+// Shows / hides an element through `hidden` with the preset's entry / exit (data-m names the preset).
+// Hiding: the exit plays, then `hidden` is set; showing again during the exit cancels it.
+window.hvToggle = (el, show, preset) => {
+  if (!el) return;
+  preset = preset || el.dataset.m || 'fade';
+  const cls = 'hv-m-' + preset;
+  if (show) {
+    if (el._hvOut) { el._hvOut(true); el.hidden = false; return; }
+    if (el.hidden) { el.hidden = false; if (!el.dataset.m) hvPlay(el, preset); } // data-m: the observer plays it
+    return;
+  }
+  if (el.hidden || el._hvOut) return;
+  if (hvReduced() || !el.isConnected || !el.getClientRects().length) { el.hidden = true; return; }
+  el.classList.add(cls, 'hv-m-out');
+  const fin = (cancel) => {
+    clearTimeout(t); el.removeEventListener('animationend', onEnd); el._hvOut = null;
+    el.classList.remove('hv-m-out', cls, 'hv-m-back');
+    if (cancel !== true) el.hidden = true;
+  };
+  const onEnd = (e) => { if (e.target === el) fin(); };
+  const t = setTimeout(fin, 320);
+  el.addEventListener('animationend', onEnd);
+  el._hvOut = fin;
+};
+window.hvIsShown = (el) => !!el && !el.hidden && !el._hvOut;
+// Every element with data-m="<preset>" plays that preset whenever it is unhidden (el.hidden = false).
+window.hvAutoMotion = (root = document.body) => {
+  if (!root || root._hvAuto) return;
+  root._hvAuto = true;
+  new MutationObserver((list) => {
+    for (const m of list) {
+      const el = m.target;
+      if (m.oldValue === null || el.hidden || !el.dataset || !el.dataset.m || el._hvOut) continue;
+      hvPlay(el, el.dataset.m, { back: el.dataset.mBack === '1' });
+    }
+  }).observe(root, { subtree: true, attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
+};
+// New list rows: only rows whose key was not on screen before cascade in (Web A chat list rows);
+// the first paint of a list cascades all (capped), repaints with the same rows stay still.
+window.hvRowsIn = (box, keyOf = (el) => el.dataset.k) => {
+  if (!box) return;
+  const rows = [...box.children].filter((el) => !el.classList.contains('leaving') && keyOf(el) != null);
+  const seen = box._hvSeen;
+  box._hvSeen = new Set(rows.map(keyOf));
+  if (hvReduced()) return;
+  let n = 0;
+  for (const el of rows) {
+    if (seen && seen.has(keyOf(el))) continue;
+    el.animate([{ opacity: 0, translate: '0 -0.375rem' }, { opacity: 1, translate: '0 0' }],
+      { duration: 250, easing: 'cubic-bezier(0.25, 1, 0.5, 1)', delay: Math.min(n++, 8) * 40, fill: 'backwards' });
+  }
+};
+// Forget the rows (next paint cascades all), e.g. when a page is opened again.
+window.hvRowsReset = (box) => { if (box) box._hvSeen = null; };
+// Wrong input: the field shakes (and keeps its focus).
+window.hvShake = (el) => hvPlay(el, 'shake');
+// Something got saved / updated in place: a short accent wash.
+window.hvFlash = (el) => hvPlay(el, 'flash');
 // A Hivo dialog instead of the system confirm(): animated in and out, Esc / Enter, focus kept inside.
 window.hvDialog = ({ title, text = '', ok = 'OK', cancel = 'Отмена', danger = false }) => new Promise((resolve) => {
   const d = document.createElement('dialog');

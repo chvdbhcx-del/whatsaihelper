@@ -474,8 +474,14 @@ class MainActivity : Activity(), AccountBar.Listener {
     fun showMediaHint(a: Account, device: String, text: String) {
         hintFor = a.id to device
         hint.text = getString(R.string.media_hint, text)
+        val wasShown = hint.visibility == View.VISIBLE
+        hint.animate().cancel()
         hint.visibility = View.VISIBLE
         hint.bringToFront()
+        if (!wasShown) { // family «drop»: the hint comes in from above
+            hint.alpha = 0f; hint.translationY = -12 * resources.displayMetrics.density
+        }
+        hint.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(Sheet.EASE_SLIDE).start()
     }
 
     fun hideMediaHint(a: Account, device: String) {
@@ -484,7 +490,10 @@ class MainActivity : Activity(), AccountBar.Listener {
 
     private fun hideHint() {
         hintFor = null
-        hint.visibility = View.GONE
+        if (hint.visibility != View.VISIBLE) return
+        hint.animate().cancel()
+        hint.animate().alpha(0f).translationY(-12 * resources.displayMetrics.density).setDuration(160).setInterpolator(Sheet.EASE_STANDARD)
+            .withEndAction { if (hintFor == null) { hint.visibility = View.GONE; hint.alpha = 1f; hint.translationY = 0f } }.start()
     }
 
     private fun onHintClick() {

@@ -11,6 +11,101 @@
   var PATROL_EVERY = 10 * 60000; // не чаще раза в 10 минут на аккаунт
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); };
+
+  // ---------- Hivo family motion (motion.css: hv-m-<preset>, design/MOTION.md) ----------
+  // Never blocks a tap: hidden elements come back at once if asked during their exit.
+  var reduced = function () { return !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); };
+  /** Plays a preset's entry once (the class comes off at the end, so it can play again). */
+  function mPlay(el, preset, back) {
+    if (!el || reduced()) return;
+    var cls = "hv-m-" + preset;
+    el.classList.remove(cls, "hv-m-back", "hv-m-out", "closing");
+    void el.offsetWidth;
+    el.classList.add(cls);
+    if (back) el.classList.add("hv-m-back");
+    var t = 0;
+    var end = function (e) {
+      if (e && e.target !== el) return;
+      clearTimeout(t); el.removeEventListener("animationend", end);
+      if (!el.classList.contains("hv-m-out")) el.classList.remove(cls, "hv-m-back");
+    };
+    t = setTimeout(end, 900);
+    el.addEventListener("animationend", end);
+  }
+  /** Shows a hidden element with the preset's entry. */
+  function mShow(el, preset) {
+    if (!el) return;
+    if (el._mOut) { el._mOut(true); return; }
+    if (!el.hidden) return;
+    el.hidden = false;
+    mPlay(el, preset);
+  }
+  /** Plays the preset's exit, then hides; `done` runs once it is hidden. */
+  function mHide(el, preset, done) {
+    if (!el) return;
+    if (el.hidden || el._mOut) { if (el.hidden && done) done(); return; }
+    if (reduced()) { el.hidden = true; if (done) done(); return; }
+    var cls = "hv-m-" + preset, t = 0;
+    el.classList.add(cls, "hv-m-out", "closing");
+    var fin = function (cancel) {
+      clearTimeout(t); el.removeEventListener("animationend", onEnd); el._mOut = null;
+      el.classList.remove(cls, "hv-m-out", "closing", "hv-m-back");
+      if (cancel === true) return;
+      el.hidden = true;
+      if (done) done();
+    };
+    var onEnd = function (e) { if (e.target === el) fin(); };
+    t = setTimeout(fin, 320);
+    el.addEventListener("animationend", onEnd);
+    el._mOut = fin;
+  }
+  /** A list's rows cascade in (Web A list rows), 40 ms apart, at most 8 steps. */
+  function mRows(list) {
+    if (reduced() || !list || !list[0] || !list[0].animate) return;
+    Array.prototype.forEach.call(list, function (el, i) {
+      el.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
+        { duration: 250, easing: "cubic-bezier(0.25, 1, 0.5, 1)", delay: Math.min(i, 8) * 40, fill: "backwards" });
+    });
+  }
+  /** Wrong input: the field shakes. */
+  function mShake(el) { mPlay(el, "shake"); }
+  /** The family dialog instead of the system confirm(): a card over a dimmed page, both animated.
+   *  Resolves true for OK. `opts.ok` / `opts.cancel` (null: no cancel button) / `opts.danger`. */
+  function hvConfirm(text, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      var d = document.createElement("div");
+      d.className = "hv-dlg";
+      d.setAttribute("role", "alertdialog");
+      d.setAttribute("aria-modal", "true");
+      d.innerHTML = '<div class="box"><p></p><div class="b">' + (opts.cancel === null ? "" : '<button class="mute" data-v="0"></button>') +
+        '<button data-v="1"' + (opts.danger ? ' class="danger"' : "") + "></button></div></div>";
+      d.querySelector("p").textContent = text;
+      var no = d.querySelector('[data-v="0"]'), yes = d.querySelector('[data-v="1"]');
+      if (no) no.textContent = opts.cancel || "Отмена";
+      yes.textContent = opts.ok || "OK";
+      document.body.appendChild(d);
+      mPlay(d, "fade");
+      mPlay(d.querySelector(".box"), "modal");
+      d.querySelector(".box").classList.add("hv-m-nested");
+      var answered = false;
+      var close = function (v) {
+        if (answered) return;
+        answered = true;
+        resolve(v);
+        d.querySelector(".box").classList.add("hv-m-modal");
+        mHide(d, "fade", function () { d.remove(); });
+      };
+      d.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-v]");
+        if (b) close(b.dataset.v === "1");
+        else if (e.target === d) close(false);
+      });
+      (opts.danger && no ? no : yes).focus();
+    });
+  }
+  /** One-button notice (instead of alert()). */
+  function hvAlert(text) { return hvConfirm(text, { cancel: null, ok: "Понятно" }); }
   var I = {
     rep: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>',
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
@@ -151,12 +246,13 @@
   function show(id) {
     S.active = id;
     save();
-    $("home").hidden = !!id;
+    if (id) $("home").hidden = true; else mShow($("home"), "fade");
     pages.hidden = !id;
     if (id) {
       var f = wake(id);
       live[id].used = Date.now();
       live[id].patrol = false;
+      if (!f.classList.contains("on")) mPlay(f, "fade"); // switching accounts: the page fades in
       Array.prototype.forEach.call(pages.children, function (x) { x.classList.toggle("on", x === f); });
       var fb = null;
       try { fb = f.contentDocument && f.contentDocument.body; } catch (e) {}
@@ -257,8 +353,21 @@
     h += '<button class="tile add" data-act="add"><span class="ico">' + I.plus + '</span><span class="n">Добавить</span></button>';
     h += "</div>";
     $("strip").innerHTML = h;
+    // motion: a new account's tile pops in, a changed counter bounces (badge), the current one gets its ring with a pop
+    var was = stripWas;
+    stripWas = {};
+    Array.prototype.forEach.call($("strip").querySelectorAll(".tile[data-id]"), function (t) {
+      var id = t.dataset.id, b = t.querySelector(".badge"), v = (b ? b.textContent : "") + (t.classList.contains("on") ? "|on" : "");
+      stripWas[id] = v;
+      if (!was) return;
+      if (!(id in was)) return mPlay(t, "pop");
+      var old = was[id].split("|");
+      if (b && old[0] !== b.textContent) mPlay(b, "badge");
+      if (t.classList.contains("on") && old[1] !== "on") mPlay(t.querySelector(".a"), "pop");
+    });
     renderTabs();
   }
+  var stripWas = null, tabsWas = null;
   // Нижняя панель модулей, как вкладки iOS. Пока в аккаунте открыт чат, она прячется — чату нужна высота.
   function renderTabs() {
     var n = waitingCount(), cur = $("sheet").hidden ? "" : sheetKind;
@@ -274,6 +383,14 @@
         (x.badge ? '<span class="badge' + (x.warn ? " warn" : "") + '">' + x.badge + "</span>" : x.on && x.dot !== false && it[0] !== "settings" && it[0] !== "inbox" ? '<span class="dot' + (x.warn ? " warn" : "") + '"></span>' : "") +
         "</span>" + x.label + "</button>";
     }).join("");
+    // motion: a tab's counter or dot that appears or changes bounces in
+    var was = tabsWas;
+    tabsWas = {};
+    Array.prototype.forEach.call($("tabs").querySelectorAll("[data-act]"), function (b) {
+      var m = b.querySelector(".badge,.dot"), v = m ? m.className + ":" + m.textContent : "";
+      tabsWas[b.dataset.act] = v;
+      if (was && m && was[b.dataset.act] !== v) mPlay(m, "badge");
+    });
   }
   /** Фрейм сообщает, открыт ли в нём чат (app.js) — тогда прячем нижнюю панель. */
   function chatOpen(id, open) {
@@ -339,13 +456,18 @@
       pickColor = a ? a.color : COLORS[S.accounts.length % COLORS.length];
     }
     if (EXT[kind] && EXT[kind].open) EXT[kind].open(id);
-    $("sheet").hidden = false;
-    $("sheet").scrollTop = 0;
+    var sh = $("sheet"), wasOpen = !sh.hidden && !sh._mOut;
+    if (sh._mOut) sh._mOut(true);
+    sh.hidden = false;
+    sh.scrollTop = 0;
     renderSheet();
+    // motion: the panel rises in (another panel over an open one slides in), its cards cascade
+    mPlay(sh, wasOpen ? "slide" : "rise");
+    mRows(sh.querySelectorAll(".sh-body > .card, .sh-body > .stat"));
     renderTabs();
     if (kind === "repeat") S.accounts.forEach(function (a) { var w = win(a.id); if (w && w.__hvRepeat && w.__hvRepeat.ready()) w.__hvRepeat.scan({ dry: true }); });
   }
-  function closeSheet() { $("sheet").hidden = true; sheetKind = ""; renderTabs(); }
+  function closeSheet() { sheetKind = ""; mHide($("sheet"), "rise"); renderTabs(); }
   function left(ms) {
     var s = Math.max(0, Math.floor(ms / 1000));
     if (s < 60) return "меньше минуты";
@@ -433,6 +555,17 @@
     }
     el.innerHTML = h;
   }
+  // motion: switching a panel's tabs (.seg) slides the new tab in from its side
+  $("sheet").addEventListener("click", function (e) {
+    var b = e.target.closest(".seg button");
+    if (!b || b.classList.contains("on")) return;
+    var all = Array.prototype.slice.call(b.parentNode.children), cur = b.parentNode.querySelector(".on");
+    var back = all.indexOf(b) < all.indexOf(cur);
+    setTimeout(function () {
+      var body = $("sheet").querySelector(".sh-body");
+      mPlay(body, "slide", back);
+    }, 0);
+  }, true);
   $("sheet").addEventListener("click", function (e) {
     var x = EXT[sheetKind];
     if (x && x.click && x.click(e)) return;
@@ -523,11 +656,22 @@
       return '<button data-m="' + x[0] + '" class="' + (x[3] || "") + '">' + x[1] + x[2] + "</button>";
     }).join("") + "</div>";
     $("menu").dataset.id = id;
-    $("menu").hidden = false;
+    var m = $("menu");
+    if (m._mOut) m._mOut(true);
+    m.hidden = false;
+    // motion: the dim fades in, the list rises from the bottom (motion.css fade + sheet)
+    m.querySelector(".box").classList.add("hv-m-nested");
+    mPlay(m, "fade");
+    mPlay(m.querySelector(".box"), "sheet");
+  }
+  function closeMenu() {
+    var m = $("menu"), box = m.querySelector(".box");
+    if (box) box.classList.add("hv-m-sheet");
+    mHide(m, "fade");
   }
   $("menu").addEventListener("click", function (e) {
     var id = $("menu").dataset.id, a = acc(id), b = e.target.closest("[data-m]");
-    $("menu").hidden = true;
+    closeMenu();
     if (!b || !a) return;
     var i = S.accounts.indexOf(a);
     switch (b.dataset.m) {
@@ -542,13 +686,17 @@
       case "left": S.accounts.splice(i, 1); S.accounts.splice(i - 1, 0, a); break;
       case "right": S.accounts.splice(i, 1); S.accounts.splice(i + 1, 0, a); break;
       case "del":
-        if (!confirm("Удалить аккаунт «" + a.name + "» из Hivo WA? Вход в WhatsApp на этом iPhone будет забыт.")) return;
-        forget(id);
-        S.accounts.splice(i, 1);
-        delete S.waiting[id]; delete S.unread[id]; delete S.checked[id];
-        if (S.active === id) S.active = S.accounts.length ? S.accounts[0].id : null;
-        save();
-        return show(S.active);
+        hvConfirm("Удалить аккаунт «" + a.name + "» из Hivo WA? Вход в WhatsApp на этом iPhone будет забыт.", { ok: "Удалить", danger: true }).then(function (ok) {
+          if (!ok || !acc(id)) return;
+          var k = S.accounts.indexOf(a);
+          forget(id);
+          S.accounts.splice(k, 1);
+          delete S.waiting[id]; delete S.unread[id]; delete S.checked[id];
+          if (S.active === id) S.active = S.accounts.length ? S.accounts[0].id : null;
+          save();
+          show(S.active);
+        });
+        return;
     }
     save();
     renderStrip();
@@ -576,13 +724,15 @@
     el.innerHTML = '<span class="av" style="background:' + esc(a.color) + '">' + esc(initials(a.name)) + '</span><div><b>' + esc(n.title || "WhatsApp") + "</b><small>" + esc(a.name) + " · " + esc(String(n.body || "").slice(0, 120)) + "</small></div>";
     el.dataset.id = id;
     el.dataset.nid = n.nid || "";
-    el.hidden = false;
+    if (el._mOut) el._mOut(true);
+    if (el.hidden) { el.hidden = false; mPlay(el, "drop"); } else mPlay(el, "flash"); // a newer message in the shown banner: accent wash
     clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(function () { el.hidden = true; }, 5000);
+    bannerTimer = setTimeout(function () { mHide(el, "drop"); }, 5000);
   }
   $("banner").addEventListener("click", function () {
     var el = $("banner"), id = el.dataset.id, nid = el.dataset.nid;
-    el.hidden = true;
+    clearTimeout(bannerTimer);
+    mHide(el, "drop");
     if (!acc(id)) return;
     closeSheet();
     show(id);
@@ -721,6 +871,7 @@
     awake: function (id) { var l = live[id]; return !!(l && l.frame); },
     patrolDone: patrolDone, renderStrip: renderStrip, renderSheet: renderSheet, openSheet: openSheet, closeSheet: closeSheet,
     sheet: function () { return $("sheet").hidden ? "" : sheetKind; },
+    confirm: hvConfirm, alert: hvAlert, shake: mShake, play: mPlay, rows: mRows,
     backupData: backupData, restore: restore,
     esc: esc, initials: initials, when: when, head: head, accDot: accDot, I: I,
   };

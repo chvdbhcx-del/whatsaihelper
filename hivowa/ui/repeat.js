@@ -137,8 +137,12 @@
 
   // ---------- tabs ----------
   const TABS = ['Settings', 'Waiting', 'Journal'];
+  let cur = 'Settings';
   function showTab(t, focus) {
+    const back = TABS.indexOf(t) < TABS.indexOf(cur);
+    cur = t;
     for (const x of TABS) {
+      $('#rpPane' + x).dataset.mBack = back ? '1' : '';
       const b = $('#rpTab' + x);
       b.setAttribute('aria-selected', String(x === t)); b.tabIndex = x === t ? 0 : -1;
       $('#rpPane' + x).hidden = x !== t;

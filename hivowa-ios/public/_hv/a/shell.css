@@ -157,3 +157,22 @@ body.kb #pages,body.kb .sheet{bottom:0}
 #home .logo{box-shadow:0 8px 24px rgba(0,0,0,.18)}
 .feat{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .feat svg{width:36px;height:36px;padding:7px;box-sizing:border-box;border-radius:12px;background:color-mix(in srgb,var(--acc2) 14%,transparent)}
+
+/* ---------- Hivo family motion (motion.css presets; shell.js hvM*) ---------- */
+/* press feedback: scale .96 while pressed, 100 ms */
+.tile .a,.tile .ico,#tabs .ti,.btn,.pill,.chip,.seg button,.acts button,.stepper button,.colors button,.x,.in-row,.hv-dlg button{transition:transform .1s ease,background-color .15s ease,color .15s ease,box-shadow .2s ease,opacity .15s ease}
+.tile:active .a,.tile:active .ico,#tabs button:active .ti,.btn:active,.pill:active,.chip:active,.seg button:active,.acts button:active,.stepper button:active,.colors button:active,.x:active,.hv-dlg button:active{transform:scale(.96)}
+.menu button{transition:background-color .15s ease}
+.menu button:active,.in-row:active{background:var(--line)}
+#tabs button{transition:color .15s ease}
+.sw:after{transition:left .2s cubic-bezier(.25,1,.5,1)}
+.menu .box{transform-origin:bottom center}
+/* family dialog instead of the system confirm()/alert() (shell.js hvConfirm) */
+.hv-dlg{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.4)}
+.hv-dlg .box{width:100%;max-width:340px;background:var(--card);color:var(--t1);border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:20px 20px 12px}
+.hv-dlg p{margin:0 0 14px;font-size:16px;line-height:1.4}
+.hv-dlg .b{display:flex;justify-content:flex-end;gap:6px}
+.hv-dlg button{border:0;border-radius:10px;background:none;color:var(--acc2);font-weight:600;font-size:16px;padding:10px 14px}
+.hv-dlg button.mute{color:var(--t2)}
+.hv-dlg button.danger{color:var(--bad)}
+@media (prefers-reduced-motion:reduce){.tile .a,.tile .ico,#tabs .ti,.btn,.pill,.chip,.seg button,.acts button,.stepper button,.colors button,.x,.in-row,.hv-dlg button,.sw:after{transition:none}}

@@ -14,6 +14,7 @@ document.querySelectorAll('[data-icon]').forEach((el) => {
 });
 $('#close').innerHTML = hvIcon('close');
 document.querySelectorAll('.ripple').forEach(hvRipple);
+hvAutoMotion(); // data-m elements in settings.html animate when they are shown (icons.js, motion.css)
 
 // The rail's «Рассылка» and «Автоответы» open this page with only that module (broadcast.js,
 // autoreply.js); the gear — the settings without them.
@@ -38,6 +39,7 @@ function enter() {
   page.classList.remove('enter');
   void page.offsetWidth;
   page.classList.add('enter');
+  hvPlay(document.querySelector('.hv-nav'), 'side'); // the sections list comes in next to the rail
   // give the scroller focus so PageDown/Space/End/arrows scroll at once (focus-account focuses the name field instead)
   if (!focusId) page.focus({ preventScroll: true });
 }
@@ -54,6 +56,9 @@ function toast(text, { error = false } = {}) {
   t.textContent = text;
   t.classList.toggle('err', error);
   t.hidden = false;
+  // a refused value: the field being edited shakes (motion.css «shake»)
+  const f = document.activeElement;
+  if (error && f && f.matches('input:not([type=checkbox]):not([type=radio]), textarea, select')) hvShake(f);
   announce(text);
   t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
   clearTimeout(toast.t);
