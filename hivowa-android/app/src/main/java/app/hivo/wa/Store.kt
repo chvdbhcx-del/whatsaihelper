@@ -113,6 +113,9 @@ class Store private constructor(private val file: AtomicFile?) {
     var active: String? = null
     var settings = Settings()
     val pendingDelete = mutableSetOf<String>()
+    /** accounts.json is there but could not be read at start: kept as accounts.json.bad, never saved over in this run. */
+    var loadFailed = false
+        private set
 
     fun account(id: String?) = accounts.firstOrNull { it.id == id }
 
@@ -136,6 +139,10 @@ class Store private constructor(private val file: AtomicFile?) {
 
     fun save() {
         val file = file ?: return // the demo
+        if (loadFailed) {
+            android.util.Log.w("HivoWA", "accounts.json could not be read at start: not saved over")
+            return
+        }
         val o = JSONObject()
             .put("version", 1)
             .put("active", active ?: JSONObject.NULL)
@@ -153,10 +160,13 @@ class Store private constructor(private val file: AtomicFile?) {
     }
 
     private fun load() {
-        val o = try {
-            JSONObject(String(file!!.readFully()))
-        } catch (_: Exception) {
-            return
+        val o = when (val r = readSafe(file!!) { it }) {
+            is Read.Ok -> r.value
+            Read.Missing -> return
+            Read.Failed -> {
+                loadFailed = true
+                return
+            }
         }
         o.optJSONArray("accounts")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -171,7 +181,41 @@ class Store private constructor(private val file: AtomicFile?) {
         }
     }
 
+    /** What [readSafe] found. */
+    sealed class Read<out T> {
+        class Ok<T>(val value: T) : Read<T>()
+        /** No file at all: a fresh start. */
+        data object Missing : Read<Nothing>()
+        /** A file that cannot be read or parsed: it is kept as `<name>.bad`; nothing may be saved over it. */
+        data object Failed : Read<Nothing>()
+    }
+
     companion object {
+        /**
+         * Reads an app file written with [AtomicFile] (which itself falls back to the copy of an unfinished write).
+         * A file that is there but does not parse is copied to `<name>.bad` and reported as [Read.Failed]: the caller
+         * then starts empty and must not save over it, so the user's accounts and settings are never lost to a
+         * broken or newer file.
+         */
+        fun <T> readSafe(file: AtomicFile, parse: (JSONObject) -> T): Read<T> {
+            val base = file.baseFile
+            val bytes = try {
+                file.readFully()
+            } catch (_: java.io.FileNotFoundException) {
+                return Read.Missing
+            } catch (e: Exception) {
+                android.util.Log.w("HivoWA", "${base.name} cannot be read: ${e.javaClass.simpleName}")
+                return Read.Failed
+            }
+            return try {
+                Read.Ok(parse(JSONObject(String(bytes))))
+            } catch (e: Exception) {
+                android.util.Log.w("HivoWA", "${base.name} is broken (${e.javaClass.simpleName}): kept as ${base.name}.bad")
+                runCatching { File(base.parentFile, base.name + ".bad").writeBytes(bytes) }
+                Read.Failed
+            }
+        }
+
         /** Tile colours offered for accounts (WhatsApp/Telegram-like avatar palette). */
         val COLORS = listOf("#00A884", "#F7891F", "#7B61FF", "#E53935", "#8E44AD", "#00A3BF", "#E91E63", "#5C6BC0")
         private val rnd = SecureRandom()

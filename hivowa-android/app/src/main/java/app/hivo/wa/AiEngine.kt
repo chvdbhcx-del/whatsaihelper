@@ -35,6 +35,8 @@ class AiEngine(private val hub: Hub) {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newCachedThreadPool()
     private val lock = Any()
+    /** autoreply.json is there but could not be read: it is kept (Store.readSafe), never saved over in this run. */
+    private var loadFailed = false
     private val file = AtomicFile(File(app.filesDir, "autoreply.json"))
     private val keyFile = AtomicFile(File(app.filesDir, "autoreply-key"))
     private var book = AutoReply.Book()
@@ -59,10 +61,13 @@ class AiEngine(private val hub: Hub) {
     // ---------- storage ----------
 
     private fun load() {
-        val b = try {
-            AutoReply.Book.fromJson(JSONObject(String(file.readFully())))
-        } catch (_: Exception) {
-            AutoReply.Book()
+        val b = when (val r = Store.readSafe(file) { AutoReply.Book.fromJson(it) }) {
+            is Store.Read.Ok -> r.value
+            Store.Read.Missing -> AutoReply.Book()
+            Store.Read.Failed -> {
+                loadFailed = true
+                AutoReply.Book()
+            }
         }
         val k = try {
             Secret.open(String(keyFile.readFully()).trim())
@@ -86,7 +91,26 @@ class AiEngine(private val hub: Hub) {
     }
 
     /** Call with [lock] held. */
-    private fun save() = write(file, book.toJson().toString(1).toByteArray())
+    private fun save() {
+        if (loadFailed) return
+        write(file, book.toJson().toString(1).toByteArray())
+    }
+
+    /** The account was removed from Hivo WA: what the bot kept for it goes (its chats, reply times, pause). */
+    fun forgetAccount(id: String) {
+        synchronized(lock) {
+            book.config.accounts.remove(id)
+            book.night.accounts.remove(id)
+            book.chats.remove(id)
+            book.sent.remove(id)
+            book.paused.remove(id)
+            book.limitNoted.remove(id)
+            status.remove(id)
+            woken.remove(id)
+            openChat.remove(id)
+            save()
+        }
+    }
 
     private fun saveKey(k: String?) {
         if (k == null) keyFile.delete() else runCatching { write(keyFile, Secret.seal(k).toByteArray()) }
@@ -129,7 +153,7 @@ class AiEngine(private val hub: Hub) {
     private fun awayFor() = (SystemClock.elapsedRealtime() - (if (presentAt == 0L) startedAt else presentAt)) / 60_000
 
     /** The account should stay loaded for the bot. */
-    fun wantsAwake(id: String) = !hub.demo && synchronized(lock) { active(id) }
+    fun wantsAwake(id: String) = !hub.demo && !hub.safeMode && synchronized(lock) { active(id) }
 
     /** For the strip's button: "on", "paused" or "off". */
     fun mark(): String = synchronized(lock) {
@@ -515,7 +539,8 @@ class AiEngine(private val hub: Hub) {
     // ---------- the worker ----------
 
     private fun wanted(): List<String> {
-        if (hub.demo) return emptyList()
+        // a careful start after crashes (HivoApp.safeStart): the bot waits
+        if (hub.demo || hub.safeMode) return emptyList()
         val ids = onMain { hub.store.accounts.map { it.id } } ?: return emptyList()
         return synchronized(lock) { ids.filter(::active) }
     }

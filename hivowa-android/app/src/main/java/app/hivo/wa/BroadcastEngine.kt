@@ -25,6 +25,8 @@ class BroadcastEngine(private val hub: Hub) {
     private val app = hub.app
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
+    /** broadcast.json is there but could not be read: it is kept (Store.readSafe), never saved over in this run. */
+    private var loadFailed = false
     private val file = AtomicFile(File(app.filesDir, "broadcast.json"))
     private val filesDir = File(app.filesDir, "broadcast-files")
     private var book = Broadcast.Book()
@@ -61,16 +63,34 @@ class BroadcastEngine(private val hub: Hub) {
     // ---------- storage ----------
 
     private fun load() {
-        val b = try {
-            Broadcast.Book.fromJson(JSONObject(String(file.readFully())))
-        } catch (_: Exception) {
-            Broadcast.Book()
+        val b = when (val r = Store.readSafe(file) { Broadcast.Book.fromJson(it) }) {
+            is Store.Read.Ok -> r.value
+            Store.Read.Missing -> Broadcast.Book()
+            Store.Read.Failed -> {
+                loadFailed = true
+                Broadcast.Book()
+            }
         }
         synchronized(lock) { book = b }
     }
 
+    /** The account was removed from Hivo WA: it no longer sends in the campaign; its send times and rest go. */
+    fun forgetAccount(id: String) {
+        synchronized(lock) {
+            book.campaign.accounts = book.campaign.accounts.filter { it != id }
+            book.log.remove(id)
+            book.cooldown.remove(id)
+            nextAt.remove(id)
+            errors.remove(id)
+            off.remove(id)
+            woken.remove(id)
+            save()
+        }
+    }
+
     /** Call with [lock] held. */
     private fun save() {
+        if (loadFailed) return
         val out = file.startWrite()
         try {
             out.write(book.toJson().toString().toByteArray())

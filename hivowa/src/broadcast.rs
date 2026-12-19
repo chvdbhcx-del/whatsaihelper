@@ -43,7 +43,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use crate::{label_of, now_secs, State, PANEL_LABEL};
+use crate::{label_of, now_secs, LockExt, State, PANEL_LABEL};
 
 /// Marks a page title that carries a broadcast result (an invisible separator first).
 pub const TITLE_TAG: &str = "\u{2063}HVB:";
@@ -349,6 +349,9 @@ pub struct Book {
     /// Account → until when it rests after WhatsApp signalled a limit (unix seconds). Survives
     /// restarts and «Продолжить».
     pub cooldown: HashMap<String, u64>,
+    /// broadcast.json was there but could not be read at start: nothing is saved over it.
+    #[serde(skip)]
+    pub load_failed: bool,
 }
 
 /// Rest after WhatsApp signalled a limit on an account.
@@ -863,12 +866,13 @@ fn file_path<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<PathBuf> {
 }
 
 pub fn load<R: Runtime>(app: &AppHandle<R>) {
-    let path = book_path(app);
-    let read =
-        |p: &PathBuf| -> Option<Book> { serde_json::from_slice(&std::fs::read(p).ok()?).ok() };
-    let mut book = read(&path)
-        .or_else(|| read(&path.with_extension("json.bak")))
-        .unwrap_or_default();
+    let mut book = match crate::load_json::<Book>(&book_path(app)) {
+        Ok(b) => b.unwrap_or_default(),
+        Err(()) => Book {
+            load_failed: true,
+            ..Book::default()
+        },
+    };
     if book.campaign.limits.old_default() {
         book.campaign.limits = Limits::default();
     }
@@ -883,24 +887,18 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) {
         book.campaign.phase = Phase::Paused;
         book.campaign.stop_reason = "Приложение было закрыто во время рассылки.".into();
     }
-    *engine(app).book.lock().unwrap() = book;
+    *engine(app).book.lock_ok() = book;
 }
 
 fn save<R: Runtime>(app: &AppHandle<R>, book: &Book) {
-    let path = book_path(app);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+    if book.load_failed {
+        crate::log_line("broadcast.json could not be read at start: not saved over");
+        return;
     }
     let Ok(data) = serde_json::to_vec_pretty(book) else {
         return;
     };
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, &data).is_ok() {
-        if path.exists() {
-            let _ = std::fs::copy(&path, path.with_extension("json.bak"));
-        }
-        let _ = std::fs::rename(&tmp, &path);
-    }
+    crate::save_json(&book_path(app), &data);
 }
 
 fn engine<R: Runtime>(app: &AppHandle<R>) -> &Engine {
@@ -931,8 +929,8 @@ pub struct View {
 
 pub fn view<R: Runtime>(app: &AppHandle<R>) -> View {
     let e = engine(app);
-    let book = e.book.lock().unwrap();
-    let rt = e.rt.lock().unwrap();
+    let book = e.book.lock_ok();
+    let rt = e.rt.lock_ok();
     let now = now_secs();
     let inst = Instant::now();
     View {
@@ -976,7 +974,7 @@ pub fn notify<R: Runtime>(app: &AppHandle<R>) {
 /// A broadcast is sending (trial or full run).
 pub fn is_live<R: Runtime>(app: &AppHandle<R>) -> bool {
     matches!(
-        engine(app).book.lock().unwrap().campaign.phase,
+        engine(app).book.lock_ok().campaign.phase,
         Phase::Trial | Phase::Running
     )
 }
@@ -986,16 +984,34 @@ pub fn is_live<R: Runtime>(app: &AppHandle<R>) -> bool {
 fn editable<R: Runtime>(app: &AppHandle<R>, phase: Phase) -> Result<(), String> {
     if matches!(phase, Phase::Trial | Phase::Running) {
         Err("Сначала остановите рассылку.".into())
-    } else if engine(app).rt.lock().unwrap().current.is_some() {
+    } else if engine(app).rt.lock_ok().current.is_some() {
         Err("Дождитесь, пока закончится отправка текущего сообщения (до минуты).".into())
     } else {
         Ok(())
     }
 }
 
+/// The account was removed from Hivo WA: it no longer sends in the campaign, and its send times
+/// and rest go. Who sent to whom stays in the list (the report).
+pub fn forget_account<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let e = engine(app);
+    {
+        let mut book = e.book.lock_ok();
+        book.campaign.accounts.retain(|a| a != id);
+        book.log.remove(id);
+        book.cooldown.remove(id);
+        save(app, &book);
+    }
+    let mut rt = e.rt.lock_ok();
+    rt.next_at.remove(id);
+    rt.errors.remove(id);
+    rt.off.remove(id);
+    rt.woken.remove(id);
+}
+
 pub fn import<R: Runtime>(app: &AppHandle<R>, text: &str) -> Result<Imported, String> {
     let info = {
-        let mut book = engine(app).book.lock().unwrap();
+        let mut book = engine(app).book.lock_ok();
         editable(app, book.campaign.phase)?;
         let (new, info) = parse_list(text, &book.campaign.recipients, &book.done_phones);
         book.campaign.recipients.extend(new);
@@ -1018,13 +1034,12 @@ pub fn configure<R: Runtime>(
         let known: Vec<String> = app
             .state::<State>()
             .store
-            .lock()
-            .unwrap()
+            .lock_ok()
             .accounts
             .iter()
             .map(|a| a.id.clone())
             .collect();
-        let mut book = engine(app).book.lock().unwrap();
+        let mut book = engine(app).book.lock_ok();
         editable(app, book.campaign.phase)?;
         let c = &mut book.campaign;
         c.variants = variants;
@@ -1058,7 +1073,7 @@ pub fn attach_add<R: Runtime>(
         ));
     }
     let a = {
-        let mut book = engine(app).book.lock().unwrap();
+        let mut book = engine(app).book.lock_ok();
         editable(app, book.campaign.phase)?;
         let c = &mut book.campaign;
         if c.attachments.len() >= MAX_ATTACHMENTS {
@@ -1094,7 +1109,7 @@ pub fn attach_add<R: Runtime>(
 
 pub fn attach_remove<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), String> {
     {
-        let mut book = engine(app).book.lock().unwrap();
+        let mut book = engine(app).book.lock_ok();
         editable(app, book.campaign.phase)?;
         book.campaign.attachments.retain(|a| a.id != id);
         save(app, &book);
@@ -1122,7 +1137,7 @@ pub fn attach_variants<R: Runtime>(
 ) -> Result<(), String> {
     let variants = clean_variants(variants);
     {
-        let mut book = engine(app).book.lock().unwrap();
+        let mut book = engine(app).book.lock_ok();
         editable(app, book.campaign.phase)?;
         for a in book.campaign.attachments.iter_mut() {
             if ids.contains(&a.id) {
@@ -1139,8 +1154,7 @@ pub fn attach_variants<R: Runtime>(
 pub fn attach_data<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<Vec<u8>, String> {
     let known = engine(app)
         .book
-        .lock()
-        .unwrap()
+        .lock_ok()
         .campaign
         .attachments
         .iter()
@@ -1153,7 +1167,7 @@ pub fn attach_data<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<Vec<u8>, 
 
 pub fn clear_list<R: Runtime>(app: &AppHandle<R>, pending_only: bool) -> Result<(), String> {
     {
-        let mut book = engine(app).book.lock().unwrap();
+        let mut book = engine(app).book.lock_ok();
         editable(app, book.campaign.phase)?;
         if pending_only {
             book.campaign
@@ -1178,13 +1192,12 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, trial: bool) -> Result<(), String> 
         let known: Vec<String> = app
             .state::<State>()
             .store
-            .lock()
-            .unwrap()
+            .lock_ok()
             .accounts
             .iter()
             .map(|a| a.id.clone())
             .collect();
-        let mut book = engine(app).book.lock().unwrap();
+        let mut book = engine(app).book.lock_ok();
         let c = &mut book.campaign;
         editable(app, c.phase)?;
         if c.variants.is_empty() {
@@ -1244,7 +1257,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, trial: bool) -> Result<(), String> 
         save(app, &book);
     }
     {
-        let mut rt = engine(app).rt.lock().unwrap();
+        let mut rt = engine(app).rt.lock_ok();
         rt.off.clear();
         rt.errors.clear();
         rt.not_found_row = 0;
@@ -1256,7 +1269,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, trial: bool) -> Result<(), String> 
 
 pub fn stop<R: Runtime>(app: &AppHandle<R>, reason: &str) {
     {
-        let mut book = engine(app).book.lock().unwrap();
+        let mut book = engine(app).book.lock_ok();
         if matches!(book.campaign.phase, Phase::Trial | Phase::Running) {
             book.campaign.phase = Phase::Paused;
             book.campaign.stop_reason = reason.to_string();
@@ -1270,7 +1283,7 @@ pub fn stop<R: Runtime>(app: &AppHandle<R>, reason: &str) {
 /// Lets the accounts used by the broadcast fall asleep again.
 fn release<R: Runtime>(app: &AppHandle<R>) {
     let ids: Vec<String> = {
-        let mut rt = engine(app).rt.lock().unwrap();
+        let mut rt = engine(app).rt.lock_ok();
         // The page in the middle of a send stays; the sender releases it when done.
         let busy = rt.current.as_ref().map(|c| c.0.clone());
         let ids: Vec<String> = rt
@@ -1289,7 +1302,7 @@ fn release<R: Runtime>(app: &AppHandle<R>) {
     }
     {
         let state = app.state::<State>();
-        let mut live = state.live.lock().unwrap();
+        let mut live = state.live.lock_ok();
         for id in &ids {
             if let Some(l) = live.get_mut(id) {
                 l.broadcast = false;
@@ -1325,7 +1338,7 @@ pub fn not_found_lines(recipients: &[Recipient]) -> String {
 
 /// «Нет в WhatsApp …txt» into Downloads\Hivo WA; returns its path.
 pub fn not_found_txt<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
-    let text = not_found_lines(&engine(app).book.lock().unwrap().campaign.recipients);
+    let text = not_found_lines(&engine(app).book.lock_ok().campaign.recipients);
     if text.is_empty() {
         return Err("Нет номеров, которых не нашёл WhatsApp.".into());
     }
@@ -1343,13 +1356,12 @@ pub fn report<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let names: HashMap<String, String> = app
         .state::<State>()
         .store
-        .lock()
-        .unwrap()
+        .lock_ok()
         .accounts
         .iter()
         .map(|a| (a.id.clone(), a.name.clone()))
         .collect();
-    let book = engine(app).book.lock().unwrap();
+    let book = engine(app).book.lock_ok();
     let path = dir.join(format!("Рассылка {}.csv", stamp(now_secs())));
     let mut f = std::fs::File::create(&path).map_err(|e| e.to_string())?;
     let cell = |s: &str| format!("\"{}\"", csv_safe(s).replace('"', "\"\""));
@@ -1430,8 +1442,7 @@ pub fn on_title<R: Runtime>(app: &AppHandle<R>, title: &str) -> bool {
     if let Some((nonce, json)) = rest.split_once(':') {
         engine(app)
             .results
-            .lock()
-            .unwrap()
+            .lock_ok()
             .insert(nonce.to_string(), json.to_string());
     }
     true
@@ -1489,7 +1500,7 @@ pub fn send_here<R: Runtime>(app: &AppHandle<R>, account: &str, text: &str) -> H
     let script = here_script(&nonce, text);
     let started = Instant::now();
     let res = loop {
-        if let Some(json) = engine(app).results.lock().unwrap().remove(&nonce) {
+        if let Some(json) = engine(app).results.lock_ok().remove(&nonce) {
             break serde_json::from_str::<Here>(&json).unwrap_or(Here {
                 r: "error".into(),
                 ..Default::default()
@@ -1595,7 +1606,7 @@ fn run_job<R: Runtime>(
     }
     drop(parts);
     let result = loop {
-        if let Some(json) = engine(app).results.lock().unwrap().remove(&nonce) {
+        if let Some(json) = engine(app).results.lock_ok().remove(&nonce) {
             break serde_json::from_str(&json).unwrap_or(StepResult {
                 r: "error".into(),
                 ..Default::default()
@@ -1639,7 +1650,7 @@ fn running<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 fn set_doing<R: Runtime>(app: &AppHandle<R>, text: String) {
     let changed = {
-        let mut rt = engine(app).rt.lock().unwrap();
+        let mut rt = engine(app).rt.lock_ok();
         std::mem::replace(&mut rt.doing, text.clone()) != text
     };
     if changed {
@@ -1653,14 +1664,14 @@ fn hold_awake<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     crate::ensure_live(app, id, true);
     let asleep = {
         let state = app.state::<State>();
-        let mut live = state.live.lock().unwrap();
+        let mut live = state.live.lock_ok();
         live.get_mut(id).is_none_or(|l| {
             l.broadcast = true;
             l.asleep
         })
     };
     let loaded = !asleep && app.get_webview(&label_of(id)).is_some();
-    let mut rt = engine(app).rt.lock().unwrap();
+    let mut rt = engine(app).rt.lock_ok();
     if !loaded {
         rt.woken.insert(id.to_string(), Instant::now());
         drop(rt);
@@ -1681,14 +1692,13 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
     let known: Vec<String> = app
         .state::<State>()
         .store
-        .lock()
-        .unwrap()
+        .lock_ok()
         .accounts
         .iter()
         .map(|a| a.id.clone())
         .collect();
     let (idx, phone, name, variants, attachments, accounts, limits) = {
-        let mut book = e.book.lock().unwrap();
+        let mut book = e.book.lock_ok();
         let c = &mut book.campaign;
         if !matches!(c.phase, Phase::Trial | Phase::Running) {
             return;
@@ -1731,14 +1741,14 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
     let inst = Instant::now();
     let shown = {
         let state = app.state::<State>();
-        let open = !*state.panel_open.lock().unwrap();
-        let active = state.store.lock().unwrap().active.clone();
+        let open = !*state.panel_open.lock_ok();
+        let active = state.store.lock_ok().active.clone();
         active.filter(|_| open)
     };
     let mut busy_shown = false;
     let (pick, soonest) = {
-        let book = e.book.lock().unwrap();
-        let rt = e.rt.lock().unwrap();
+        let book = e.book.lock_ok();
+        let rt = e.rt.lock_ok();
         let mut best: Option<(String, usize)> = None;
         let mut soonest: Option<u64> = None;
         for id in accounts.iter().filter(|a| known.contains(a)) {
@@ -1806,7 +1816,7 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
     }
 
     let (last, last_photos) = {
-        let rt = e.rt.lock().unwrap();
+        let rt = e.rt.lock_ok();
         (rt.last_variant, rt.last_photos.clone())
     };
     let variant = pick_variant(variants.len(), last, rand_u64());
@@ -1818,7 +1828,7 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
         .map(|a| a.name.clone())
         .collect();
     {
-        let mut rt = e.rt.lock().unwrap();
+        let mut rt = e.rt.lock_ok();
         rt.last_variant = Some(variant);
         rt.last_photos = files
             .iter()
@@ -1829,7 +1839,7 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
     {
         // Marked before the page acts: if the app dies mid-send, this person is never written
         // to a second time (they show as «не ясно, проверить вручную»).
-        let mut book = e.book.lock().unwrap();
+        let mut book = e.book.lock_ok();
         let r = &mut book.campaign.recipients[idx];
         r.status = RStatus::Unknown;
         r.account = Some(account.clone());
@@ -1842,7 +1852,7 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
         save(app, &book);
     }
     {
-        let mut rt = e.rt.lock().unwrap();
+        let mut rt = e.rt.lock_ok();
         rt.current = Some((account.clone(), phone.clone()));
         rt.doing = format!("Отправляется: {phone}");
     }
@@ -1851,8 +1861,8 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
     let res = run_job(app, &account, &phone, &text, &files);
     crate::page_release(app, &account);
     if res.r == "cancelled" {
-        e.rt.lock().unwrap().current = None;
-        let mut book = e.book.lock().unwrap();
+        e.rt.lock_ok().current = None;
+        let mut book = e.book.lock_ok();
         book.done_phones.remove(&phone);
         let Some(r) = book
             .campaign
@@ -1874,8 +1884,8 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
     let out = outcome(&res);
     let mut stop_reason: Option<String> = None;
     {
-        let mut book = e.book.lock().unwrap();
-        let mut guard = e.rt.lock().unwrap();
+        let mut book = e.book.lock_ok();
+        let mut guard = e.rt.lock_ok();
         let rt = &mut *guard;
         rt.current = None;
         let pause = pause_secs(&limits);
@@ -2018,13 +2028,12 @@ fn no_senders_reason<R: Runtime>(app: &AppHandle<R>, accounts: &[String]) -> Str
     let names: Vec<(String, String)> = app
         .state::<State>()
         .store
-        .lock()
-        .unwrap()
+        .lock_ok()
         .accounts
         .iter()
         .map(|a| (a.id.clone(), a.name.clone()))
         .collect();
-    let rt = engine(app).rt.lock().unwrap();
+    let rt = engine(app).rt.lock_ok();
     let mut lines = Vec::new();
     for id in accounts {
         let Some((_, name)) = names.iter().find(|(i, _)| i == id) else {
