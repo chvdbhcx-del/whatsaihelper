@@ -34,6 +34,8 @@ class RepeatEngine(private val hub: Hub) {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newCachedThreadPool()
     private val lock = Any()
+    /** repeat.json is there but could not be read: it is kept (Store.readSafe), never saved over in this run. */
+    private var loadFailed = false
     private val file = AtomicFile(File(app.filesDir, "repeat.json"))
     private var book = Repeat.Book()
     private val workers = HashSet<String>()
@@ -52,16 +54,34 @@ class RepeatEngine(private val hub: Hub) {
     // ---------- storage ----------
 
     private fun load() {
-        val b = try {
-            Repeat.Book.fromJson(JSONObject(String(file.readFully())))
-        } catch (_: Exception) {
-            Repeat.Book()
+        val b = when (val r = Store.readSafe(file) { Repeat.Book.fromJson(it) }) {
+            is Store.Read.Ok -> r.value
+            Store.Read.Missing -> Repeat.Book()
+            Store.Read.Failed -> {
+                loadFailed = true
+                Repeat.Book()
+            }
         }
         synchronized(lock) { book = b }
     }
 
+    /** The account was removed from Hivo WA: its waiting chats, settled chats and send times go. */
+    fun forgetAccount(id: String) {
+        synchronized(lock) {
+            book.config.accounts.remove(id)
+            book.waiting.remove(id)
+            book.done.remove(id)
+            book.sent.remove(id)
+            status.remove(id)
+            woken.remove(id)
+            now.remove(id)
+            save()
+        }
+    }
+
     /** Call with [lock] held. */
     private fun save() {
+        if (loadFailed) return
         val out = file.startWrite()
         try {
             out.write(book.toJson().toString(1).toByteArray())
@@ -78,7 +98,7 @@ class RepeatEngine(private val hub: Hub) {
     private fun on(id: String) = book.config.enabled && id in book.config.accounts
 
     /** The account should stay loaded for the repeats. */
-    fun wantsAwake(id: String) = !hub.demo && synchronized(lock) { on(id) }
+    fun wantsAwake(id: String) = !hub.demo && !hub.safeMode && synchronized(lock) { on(id) }
 
     /** For the strip's button: on, and how many chats wait. */
     fun summary(): Pair<Boolean, Int> = synchronized(lock) {
@@ -276,7 +296,8 @@ class RepeatEngine(private val hub: Hub) {
     // ---------- the worker ----------
 
     private fun wanted(): List<String> {
-        if (hub.demo) return emptyList()
+        // a careful start after crashes (HivoApp.safeStart): the repeats wait
+        if (hub.demo || hub.safeMode) return emptyList()
         val ids = onMain { hub.store.accounts.map { it.id } } ?: return emptyList()
         return synchronized(lock) { ids.filter(::on) }
     }

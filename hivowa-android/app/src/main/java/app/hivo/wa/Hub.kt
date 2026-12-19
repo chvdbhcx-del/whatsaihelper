@@ -72,8 +72,14 @@ class Hub(val app: HivoApp) {
     /** A job other than [who] drives the page now. Any thread. */
     fun pageBusyFor(id: String, who: String) = synchronized(pageJobs) { pageJobs[id]?.let { it != who } ?: false }
 
+    /**
+     * A careful start after a crash loop ([HivoApp.safeStart]): only the open account loads, no background checks,
+     * «Автоответы» and «Автоповтор» wait. Ends by itself after [SAFE_MS] without a crash.
+     */
+    val safeMode get() = app.safeStart
+
     /** A module needs the account's page loaded. */
-    fun moduleWantsAwake(id: String) = ai.wantsAwake(id) || repeat.wantsAwake(id) || broadcast.wantsAwake(id)
+    fun moduleWantsAwake(id: String) = !safeMode && (ai.wantsAwake(id) || repeat.wantsAwake(id) || broadcast.wantsAwake(id))
 
     /** The strip's «Модули» mark: "on" when one works, "paused" when the AI is paused and nothing else works. */
     fun modulesMark(): String {
@@ -117,9 +123,13 @@ class Hub(val app: HivoApp) {
         runCatching { app.assets.open("ui/motion.js").bufferedReader().use { it.readText() } }.getOrDefault("")
     }
 
+    private val startedAt = SystemClock.elapsedRealtime()
+    private var stableMarked = false
+
     init {
         createChannels()
         purgeDeletedProfiles()
+        if (safeMode) toast("Hivo WA закрывалось с ошибкой несколько раз: загружен только открытый аккаунт, автоответы и автоповтор подождут")
         main.postDelayed(::tick, TICK_MS)
         main.postDelayed({ checkUpdates(false) }, 20_000)
     }
@@ -138,6 +148,7 @@ class Hub(val app: HivoApp) {
     }
 
     fun setVisible(v: Boolean) {
+        if (v && !visible) visibleSince = SystemClock.elapsedRealtime()
         visible = v
         if (v) {
             store.active?.let { cancelNotification(it) }
@@ -185,6 +196,18 @@ class Hub(val app: HivoApp) {
         pages.remove(id)?.destroy()
         store.accounts.remove(a)
         cancelNotification(id)
+        // everything kept for it: labels and notes, reminders shown, the modules' per-account data, crash counts
+        if (!demo) {
+            if (meta.remove(id) != null) saveMeta()
+            if (told.keys.removeAll { it.startsWith("$id|") }) saveTold()
+            ai.forgetAccount(id)
+            repeat.forgetAccount(id)
+            broadcast.forgetAccount(id)
+        }
+        crashes.remove(id)
+        crashHeld.remove(id)
+        checkQueue.remove(id)
+        pageRelease(id)
         if (store.active == id) store.active = store.accounts.maxByOrNull { it.lastUsed }?.id
         store.pendingDelete.add(id)
         save()
@@ -376,6 +399,10 @@ class Hub(val app: HivoApp) {
             if (!demo) notifyReminder(a, d)
         }
         Remind.prune(told, now)
+        saveTold()
+    }
+
+    private fun saveTold() {
         val out = toldFile.startWrite()
         try {
             out.write(JSONObject(told as Map<*, *>).toString().toByteArray())
@@ -560,6 +587,8 @@ class Hub(val app: HivoApp) {
     private fun awakeSet(now: Long): Set<String> {
         val s = store.settings
         val active = store.active
+        // a careful start after crashes: the open account only
+        if (safeMode) return setOfNotNull(active)
         if (!s.sleep) return store.accounts.map { it.id }.filter { it !in crashHeld }.toSet()
         val set = mutableSetOf<String>()
         active?.let(set::add)
@@ -583,46 +612,148 @@ class Hub(val app: HivoApp) {
         val t = SystemClock.elapsedRealtime()
         // a call in progress: nothing goes to sleep under it
         val inCall = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode == AudioManager.MODE_IN_COMMUNICATION
-        for (a in store.accounts) {
+        // pages load one at a time, LOAD_GAP_MS apart (the open one first and at once): 30 WebViews starting in the
+        // same second is what makes a phone kill the app
+        var waiting = false
+        for (a in store.accounts.sortedBy { if (it.id == store.active) 0 else 1 }) {
             val p = pages[a.id]
             val want = a.id in awake || (p != null && p.checkingUntil > t)
-            if (want && (p == null || p.asleep)) page(a).load()
+            if (want && (p == null || p.asleep)) {
+                if (a.id == store.active || t - lastLoadAt >= LOAD_GAP_MS) {
+                    page(a).load()
+                    lastLoadAt = t
+                } else {
+                    waiting = true
+                }
+            }
             if (!want && p != null && !p.asleep && !inCall) {
                 p.destroy()
             }
         }
         pages.keys.filter { id -> store.account(id) == null }.forEach { pages.remove(it)?.destroy() }
         activity?.showPages()
+        if (waiting && !loadQueued) {
+            loadQueued = true
+            main.postDelayed({
+                loadQueued = false
+                reconcile()
+                changed()
+            }, LOAD_GAP_MS)
+        }
     }
+
+    private var lastLoadAt = 0L
+    private var loadQueued = false
 
     private fun tick() {
         main.postDelayed(::tick, TICK_MS)
         remindTick()
         val s = store.settings
         val t = SystemClock.elapsedRealtime()
+        if (!stableMarked && t - startedAt > SAFE_MS) {
+            stableMarked = true
+            app.markStable()
+        }
         // finished checks go back to sleep
         if (pages.values.any { it.checkingUntil in 1..t }) {
             pages.values.forEach { if (it.checkingUntil in 1..t) it.checkingUntil = 0 }
         }
-        if (s.sleep) {
-            val due = pages.values.none { it.checkingUntil > t } &&
-                store.accounts.any { a -> pages[a.id]?.asleep != false && t - (pages[a.id]?.checkedAt ?: 0) > s.checkEveryMin * 60_000L }
-            if (due) checkSleeping(1)
+        val online = online()
+        if (s.sleep && !safeMode && online) {
+            val checking = pages.values.count { it.checkingUntil > t }
+            if (checkQueue.isNotEmpty()) {
+                // «Проверить сейчас»: the rest, CHECK_AT_ONCE at a time
+                startChecks(CHECK_AT_ONCE - checking)
+            } else {
+                val due = checking == 0 &&
+                    store.accounts.any { a -> pages[a.id]?.asleep != false && t - (pages[a.id]?.checkedAt ?: 0) > s.checkEveryMin * 60_000L }
+                if (due) checkSleeping(1)
+            }
+        }
+        watch(t, online)
+        reconcile()
+        changed()
+    }
+
+    /** «Проверить сейчас»: sleeping accounts still to check, woken [CHECK_AT_ONCE] at a time. */
+    private val checkQueue = ArrayDeque<String>()
+
+    /**
+     * Wakes [n] sleeping accounts (the longest unchecked first) for a short time to refresh their counters; more than
+     * [CHECK_AT_ONCE] wait in a queue that the tick works through. Nothing while offline (the pages would only show
+     * an error) or in a careful start after crashes.
+     */
+    fun checkSleeping(n: Int) {
+        if (safeMode || !online()) return
+        val sleeping = store.accounts.map { page(it) }.filter { it.asleep }.sortedBy { it.checkedAt }.take(n)
+        checkQueue.clear()
+        sleeping.forEach { checkQueue.addLast(it.account.id) }
+        val t = SystemClock.elapsedRealtime()
+        startChecks(CHECK_AT_ONCE - pages.values.count { it.checkingUntil > t })
+    }
+
+    private fun startChecks(room: Int) {
+        val t = SystemClock.elapsedRealtime()
+        var left = room
+        while (left > 0 && checkQueue.isNotEmpty()) {
+            val p = pages[checkQueue.removeFirst()] ?: continue
+            if (!p.asleep) continue
+            p.checkingUntil = t + CHECK_MS
+            p.checkedAt = t
+            left--
         }
         reconcile()
         changed()
     }
 
-    /** Wakes [n] sleeping accounts (the longest unchecked first) for a short time to refresh their counters. */
-    fun checkSleeping(n: Int) {
-        val t = SystemClock.elapsedRealtime()
-        store.accounts.map { page(it) }.filter { it.asleep }.sortedBy { it.checkedAt }.take(n).forEach {
-            it.checkingUntil = t + CHECK_MS
-            it.checkedAt = t
+    /** The phone has a network that reaches the internet (unknown counts as yes). */
+    private fun online(): Boolean = try {
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+        val n = cm?.activeNetwork
+        if (cm == null) {
+            true
+        } else {
+            n != null && cm.getNetworkCapabilities(n)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         }
-        reconcile()
-        changed()
+    } catch (_: Exception) {
+        true
     }
+
+    /**
+     * The blank / stuck page watchdog (as the Windows app's watch_tick and Hivogram's frameWatchdog.ts): every tick a
+     * loaded page is asked for a sign of life ([Page.ping]); one that does not answer for [Watchdog.SILENT_MS] or shows
+     * no WhatsApp (white, about:blank, an error page) for [Watchdog.STUCK_MS] is loaded again, with a longer grace after
+     * each reload; [Watchdog.MAX_RELOADS] reloads within [Watchdog.WINDOW_MS] and it sleeps until opened (the open
+     * account is left as it is). Only while the app is on screen: in the background Android may freeze pages.
+     */
+    private fun watch(t: Long, online: Boolean) {
+        if (demo || !visible) return
+        for (p in pages.values.toList()) {
+            if (p.asleep || pageBusyFor(p.account.id, "")) continue
+            p.reloads.removeAll { t - it >= Watchdog.WINDOW_MS }
+            val since = maxOf(p.loadedAt, visibleSince)
+            when (Watchdog.verdict(since, p.lastBeat, p.uiOk, p.online, p.reloads.size, t, !online)) {
+                Watchdog.Verdict.FINE -> p.ping(t)
+                Watchdog.Verdict.RELOAD -> {
+                    p.reloads += t
+                    android.util.Log.w("HivoWA", "page of ${p.account.id} shows nothing / does not answer: reloaded")
+                    p.restart()
+                }
+                Watchdog.Verdict.GIVE_UP -> {
+                    android.util.Log.w("HivoWA", "page of ${p.account.id} keeps failing: watchdog gives up for now")
+                    if (p.account.id == store.active) {
+                        p.loadedAt = t // judged again after the grace; reloaded once old reloads leave the window
+                    } else {
+                        crashHeld += p.account.id
+                        p.destroy()
+                    }
+                }
+            }
+        }
+    }
+
+    /** When the app came on screen: the watchdog counts from then (pages may have been frozen in the background). */
+    private var visibleSince = 0L
 
     /**
      * Android is short of memory: loaded accounts that may sleep (not the open one, not «Не усыплять», not one a
@@ -944,6 +1075,12 @@ class Hub(val app: HivoApp) {
         private const val TICK_MS = 30_000L
         private const val CHECK_MS = 75_000L
         private const val CRASH_WINDOW_MS = 3 * 60_000L
+        /** Pages start this far apart (reconcile). */
+        private const val LOAD_GAP_MS = 1_500L
+        /** «Проверить сейчас» wakes at most this many sleeping accounts at the same time. */
+        private const val CHECK_AT_ONCE = 3
+        /** A careful start after crashes ends, and the crash count starts over, after this long without a crash. */
+        const val SAFE_MS = 10 * 60_000L
 
         fun unreadText(n: Int): String {
             val m10 = n % 10

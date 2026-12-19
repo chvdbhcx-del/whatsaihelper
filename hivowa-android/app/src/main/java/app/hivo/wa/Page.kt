@@ -43,6 +43,17 @@ class Page(private val hub: Hub, val account: Account) {
 
     val asleep get() = web == null
 
+    // the blank / stuck page watchdog (Hub.watch): when the page was (re)loaded, its last answer and what it said
+    var loadedAt = 0L
+    var lastBeat = 0L
+        private set
+    var uiOk = false
+        private set
+    var online = true
+        private set
+    /** Reloads by the watchdog lately (elapsedRealtime). */
+    val reloads = mutableListOf<Long>()
+
     fun attach(context: Context) {
         ctx.baseContext = context
     }
@@ -95,7 +106,38 @@ class Page(private val hub: Hub, val account: Account) {
             hub.downloads.start(this, url, URLUtil.guessFileName(url, contentDisposition, mime), mime)
         }
         w.loadUrl(if (demo) "https://${Rules.ASSETS_HOST}/assets/ui/demo.html#${account.id}" else Rules.START_URL)
+        watchLoaded()
         return w
+    }
+
+    private fun watchLoaded() {
+        loadedAt = android.os.SystemClock.elapsedRealtime()
+        lastBeat = 0L
+        uiOk = false
+        online = true
+    }
+
+    /** Asks the page for a sign of life; the answer (if the page still runs) comes back on the main thread. */
+    fun ping(now: Long) {
+        val w = web ?: return
+        if (now - lastAsk < Watchdog.ASK_MS) return
+        lastAsk = now
+        w.evaluateJavascript(Watchdog.BEAT_JS) { r ->
+            if (w !== web) return@evaluateJavascript
+            val s = r?.trim('"').orEmpty()
+            lastBeat = android.os.SystemClock.elapsedRealtime()
+            uiOk = s.startsWith("1")
+            online = s.getOrNull(1) != '0'
+        }
+    }
+
+    private var lastAsk = 0L
+
+    /** The watchdog loads WhatsApp again (also from about:blank or an error page, which a reload would keep). */
+    fun restart() {
+        val w = web ?: return
+        watchLoaded()
+        if (hub.demo) w.reload() else w.loadUrl(Rules.START_URL)
     }
 
     /** The guard script (assets/guard.js) with this account's choices, before every WhatsApp document. */
@@ -116,6 +158,7 @@ class Page(private val hub: Hub, val account: Account) {
     }
 
     fun reload() {
+        if (web != null) watchLoaded()
         web?.reload()
     }
 
@@ -213,5 +256,40 @@ class Page(private val hub: Hub, val account: Account) {
         }
 
         override fun onConsoleMessage(consoleMessage: ConsoleMessage?) = true
+    }
+}
+
+/** The blank / stuck page watchdog's rules (Hub.watch); the same as the Windows app's watch_verdict. */
+object Watchdog {
+    enum class Verdict { FINE, RELOAD, GIVE_UP }
+
+    /** The page answers "<ui><online>": 1/0 WhatsApp shows something (https, a real DOM), 1/0 navigator.onLine. */
+    const val BEAT_JS = "(function(){try{var b=document.body;var n=b?b.getElementsByTagName('*').length:0;" +
+        "return (location.protocol==='https:'&&n>=8?'1':'0')+(navigator.onLine?'1':'0');}catch(e){return '00';}})()"
+    const val ASK_MS = 25_000L
+    /** After a (re)load the page is not judged for this long, plus [BACKOFF_MS] per recent reload. */
+    const val GRACE_MS = 45_000L
+    const val BACKOFF_MS = 60_000L
+    /** No answer for this long (the tick asks every 30 s): the page hangs or is gone. */
+    const val SILENT_MS = 75_000L
+    /** Answers but shows no WhatsApp this long after the load. */
+    const val STUCK_MS = 120_000L
+    const val WINDOW_MS = 10 * 60_000L
+    const val MAX_RELOADS = 3
+
+    /** [since]: when the page was loaded (or the app came on screen); [lastBeat] 0 = no answer yet. */
+    fun verdict(since: Long, lastBeat: Long, uiOk: Boolean, online: Boolean, recentReloads: Int, now: Long, offline: Boolean): Verdict {
+        if (since <= 0L) return Verdict.FINE
+        val grace = GRACE_MS + BACKOFF_MS * recentReloads
+        val age = now - since
+        // offline: an error page or a stalled load says nothing about the page
+        if (age < grace || offline || (lastBeat > 0L && !online)) return Verdict.FINE
+        val silent = lastBeat <= 0L || now - lastBeat >= SILENT_MS
+        val stuck = !uiOk && age >= maxOf(grace, STUCK_MS)
+        return when {
+            !(silent || stuck) -> Verdict.FINE
+            recentReloads >= MAX_RELOADS -> Verdict.GIVE_UP
+            else -> Verdict.RELOAD
+        }
     }
 }
