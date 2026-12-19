@@ -553,7 +553,7 @@
   function renderTpl() {
     var h = H.head("Шаблоны") + '<div class="sh-body"><p class="hint">Наберите «/» в начале сообщения в WhatsApp — появится список шаблонов. {имя} заменится на имя собеседника, {дата} и {время} — на сегодняшние.</p><div class="card">';
     h += tpl.length ? tpl.map(function (t, i) {
-      return '<div class="row"><div><b>/' + esc(t.title || "без названия") + "</b><small>" + esc(t.text) + '</small></div><button class="pill" data-tpl-edit="' + i + '">Изменить</button><button class="pill bad-t" data-tpl-rm="' + i + '">✕</button></div>';
+      return '<div class="row"><div><b>/' + esc(t.title || "без названия") + "</b><small>" + esc(t.text) + '</small></div><button class="pill" data-tpl-edit="' + i + '">Изменить</button><button class="pill bad-t" data-tpl-rm="' + i + '" aria-label="Удалить шаблон /' + esc(t.title || "без названия") + '">✕</button></div>';
     }).join("") : '<p class="note">Шаблонов пока нет.</p>';
     h += "</div>";
     if (tplEdit >= 0) {

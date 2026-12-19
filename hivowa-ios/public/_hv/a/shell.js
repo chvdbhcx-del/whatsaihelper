@@ -437,7 +437,7 @@
   // ---------- первый запуск ----------
   function renderHome() {
     $("home").innerHTML =
-      '<div class="logo"><img src="/_hv/a/icon-180.png" alt=""></div><h1>Hivo WA</h1><p>Все ваши аккаунты WhatsApp в одном приложении</p>' +
+      '<div class="logo"><img src="/_hv/a/icon-180.png" alt=""></div><h1>Hivo WA</h1><p>Все ваши аккаунты WhatsApp в одном окне</p>' +
       '<div class="feat">' + I.shield + "<div><b>Отдельный вход</b><span>У каждого аккаунта свои данные, как в разных браузерах</span></div></div>" +
       '<div class="feat">' + I.rep + "<div><b>Автоповтор</b><span>Клиент не ответил на первое сообщение — через сутки оно уйдёт ещё раз</span></div></div>" +
       '<div class="feat">' + I.sleepi + "<div><b>Бережёт память</b><span>Давно не открытые аккаунты засыпают сами</span></div></div>" +
@@ -810,6 +810,7 @@
     if (!b || b.app !== "Hivo WA" || b.version !== 1 || !Array.isArray(b.accounts)) return "Это не файл резервной копии Hivo WA.";
     var added = 0, updated = 0;
     b.accounts.forEach(function (x) {
+      if (!x || typeof x !== "object") return; // a broken entry: the others still come back
       var name = String(x.name || "").trim().slice(0, 40);
       var color = /^#[0-9a-fA-F]{6}$/.test(x.color || "") ? x.color : COLORS[0];
       var id = /^[A-Za-z0-9_-]{1,40}$/.test(x.id || "") ? x.id : "a" + Date.now().toString(36) + added;
