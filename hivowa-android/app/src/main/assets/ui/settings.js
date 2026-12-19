@@ -256,6 +256,7 @@ function renderAccounts() {
     if (document.activeElement !== name) name.value = a.name;
     row.querySelector('.st').innerHTML = status(a);
     const u = row.querySelector('.unread');
+    if (a.unread && u.textContent && u.textContent !== String(a.unread > 99 ? '99+' : a.unread)) hvPlay(u, 'badge'); // the count changed
     u.hidden = !a.unread;
     u.textContent = a.unread > 99 ? '99+' : a.unread;
     u.setAttribute('aria-label', `Непрочитанных: ${a.unread}`);
@@ -271,7 +272,12 @@ function renderAccounts() {
   });
   palette.shown = paletteFor;
   // a removed account's row collapses away; a new one comes in (icons.js)
-  for (const row of have.values()) hvLeave(row, 'leaving', 260).then(() => row.remove());
+  for (const row of have.values()) {
+    if (row.classList.contains('leaving')) continue;
+    row.inert = true;
+    const rows = () => [...box.querySelectorAll('.acc:not(.leaving)')];
+    hvLeave(row, 'leaving', 260).then(() => { const up = hvFlip(rows); row.remove(); up(); }); // then the rows below move up
+  }
   hvRowsIn(box, (el) => (el.classList.contains('acc') ? el.dataset.id : null));
   $('#noMulti').hidden = snap.multi_profile;
   $('#add').hidden = !snap.multi_profile && snap.accounts.length > 0;

@@ -3820,9 +3820,9 @@ fn account_menu<R: Runtime>(
         menu = menu.separator().item(&item(
             if b.paused { "ai-resume" } else { "ai-pause" },
             if b.paused {
-                "Автоответчик: продолжить"
+                "Автоответы: продолжить"
             } else {
-                "Автоответчик: пауза"
+                "Автоответы: пауза"
             },
         )?);
     }

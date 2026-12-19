@@ -88,11 +88,11 @@ function update(b, a, i) {
   b.querySelector('.avatar').dataset.len = [...ini].length;
   b.querySelector('.f-title').textContent = a.name;
   const state = a.checking ? 'Проверяется…' : a.asleep ? `Спит${a.checked_at ? ' · проверено в ' + fmtTime(a.checked_at) : ''}` : '';
-  b.title = [a.name, a.unread ? `${a.unread} ${unreadWord(a.unread)}` : '', state, a.ai ? `Автоответчик: ${a.ai.note}` : a.keep_awake && snap.settings?.sleep ? 'Не усыплять' : '', a.personal_only ? 'Только личные сообщения: счётчик и уведомления без групп' : '', a.net_now && a.net_now.kind === 'proxy' ? `Прокси: ${a.net_now.label}` : a.net_now && a.net_now.kind === 'wg' ? `WireGuard: ${a.net_now.label}` : '', 'Правый клик — меню · порядок: перетаскивание или Alt+↑/↓'].filter(Boolean).join('\n');
+  b.title = [a.name, a.unread ? `${a.unread} ${unreadWord(a.unread)}` : '', state, a.ai ? `Автоответы: ${a.ai.note}` : a.keep_awake && snap.settings?.sleep ? 'Не усыплять' : '', a.personal_only ? 'Только личные сообщения: счётчик и уведомления без групп' : '', a.net_now && a.net_now.kind === 'proxy' ? `Прокси: ${a.net_now.label}` : a.net_now && a.net_now.kind === 'wg' ? `WireGuard: ${a.net_now.label}` : '', 'Правый клик — меню · порядок: перетаскивание или Alt+↑/↓'].filter(Boolean).join('\n');
   b.setAttribute('aria-selected', String(b.classList.contains('active')));
   b.setAttribute('aria-posinset', String(i + 1));
   b.setAttribute('aria-setsize', String(snap.accounts.length));
-  b.setAttribute('aria-label', [a.name, a.unread ? `${a.unread} ${unreadWord(a.unread)}` : '', a.checking ? 'проверяется' : a.asleep ? 'спит' : '', a.ai ? (a.ai.paused ? 'автоответчик на паузе' : 'автоответчик включён') : a.keep_awake && snap.settings?.sleep ? 'не усыплять' : ''].filter(Boolean).join(', '));
+  b.setAttribute('aria-label', [a.name, a.unread ? `${a.unread} ${unreadWord(a.unread)}` : '', a.checking ? 'проверяется' : a.asleep ? 'спит' : '', a.ai ? (a.ai.paused ? 'автоответы на паузе' : 'автоответы включены') : a.keep_awake && snap.settings?.sleep ? 'не усыплять' : ''].filter(Boolean).join(', '));
   const icon = b.querySelector('.f-icon');
   let badge = icon.querySelector('.badge:not(.leaving)');
   if (a.unread) {
@@ -188,9 +188,16 @@ function render() {
   inBtn.classList.toggle('active', inIn);
   inBtn.setAttribute('aria-pressed', String(inIn));
   const inN = snap.inbox_unread || 0;
-  let inBadge = inBtn.querySelector('.badge');
+  let inBadge = inBtn.querySelector('.badge:not(.leaving)');
   if (inN && !inBadge) { inBadge = document.createElement('span'); inBadge.className = 'badge'; inBadge.setAttribute('aria-hidden', 'true'); inBtn.querySelector('.f-icon').append(inBadge); }
-  if (inBadge) { if (inN) { inBadge.textContent = inN > 99 ? '99+' : String(inN); inBadge.classList.toggle('wide', inN > 99); } else inBadge.remove(); }
+  if (inBadge) {
+    if (inN) {
+      const text = inN > 99 ? '99+' : String(inN);
+      // as on the account tiles: a changed count bumps once, the last one shrinks away
+      if (inBadge.textContent && inBadge.textContent !== text && !hvReduced()) inBadge.animate([{ scale: '1' }, { scale: '1.22' }, { scale: '1' }], { duration: 260, easing: 'cubic-bezier(0.25, 1, 0.5, 1)' });
+      inBadge.textContent = text; inBadge.classList.toggle('wide', inN > 99);
+    } else popOut(inBadge);
+  }
   inBtn.title = inN ? `Входящие — непрочитанных чатов: ${inN}` : 'Входящие';
   inBtn.setAttribute('aria-label', inBtn.title);
   settingsBtn.setAttribute('aria-disabled', String(snap.panel_open && !snap.accounts.length));

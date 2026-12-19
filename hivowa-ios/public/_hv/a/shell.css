@@ -173,7 +173,9 @@ body.kb #pages,body.kb .sheet{bottom:0}
 /* family dialog instead of the system confirm()/alert() (shell.js hvConfirm) */
 .hv-dlg{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.4)}
 .hv-dlg .box{width:100%;max-width:340px;background:var(--card);color:var(--t1);border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:20px 20px 12px}
-.hv-dlg p{margin:0 0 14px;font-size:16px;line-height:1.4}
+.hv-dlg h3{margin:0 0 6px;font-size:17px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.hv-dlg p{margin:0 0 14px;font-size:14px;line-height:1.45;color:var(--t2)}
+.hv-dlg h3[hidden]{display:none}.hv-dlg .plain p{font-size:16px;line-height:1.4;color:var(--t1)}
 .hv-dlg .b{display:flex;justify-content:flex-end;gap:6px}
 .hv-dlg button{border:0;border-radius:10px;background:none;color:var(--acc2);font-weight:600;font-size:16px;padding:10px 14px}
 .hv-dlg button.mute{color:var(--t2)}
