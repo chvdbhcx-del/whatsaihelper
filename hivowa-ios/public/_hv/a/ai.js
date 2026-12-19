@@ -653,13 +653,18 @@
     if (t.dataset.tplEdit) tplEdit = Number(t.dataset.tplEdit);
     else if (t.dataset.tplRm) {
       var x = tpl[Number(t.dataset.tplRm)];
-      if (!confirm("Удалить шаблон «" + (x.title || x.text.slice(0, 30)) + "»?")) return true;
-      tpl.splice(Number(t.dataset.tplRm), 1); pushTpl(); tplEdit = -1;
+      var rmAt = Number(t.dataset.tplRm);
+      H.confirm("Удалить шаблон «" + (x.title || x.text.slice(0, 30)) + "»?", { ok: "Удалить", danger: true }).then(function (ok) {
+        if (!ok || tpl[rmAt] !== x) return;
+        tpl.splice(rmAt, 1); pushTpl(); tplEdit = -1;
+        H.renderSheet();
+      });
+      return true;
     } else if (t.dataset.tplDo === "add") tplEdit = tpl.length;
     else if (t.dataset.tplDo === "cancel") tplEdit = -1;
     else if (t.dataset.tplDo === "save") {
       var item = { title: document.getElementById("tplTitle").value.trim().replace(/^\//, ""), text: document.getElementById("tplText").value.trim() };
-      if (!item.text) { alert("Напишите текст шаблона"); return true; }
+      if (!item.text) { H.shake(document.getElementById("tplText")); H.alert("Напишите текст шаблона"); return true; }
       tpl[tplEdit] = item; pushTpl(); tplEdit = -1;
     }
     H.renderSheet();

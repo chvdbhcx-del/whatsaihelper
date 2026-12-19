@@ -6,7 +6,7 @@
   function paint() {
     const box = $('#tplList'); box.textContent = '';
     list.forEach((t, i) => {
-      const el = document.createElement('div'); el.className = 'tpl-row'; el.setAttribute('role', 'listitem');
+      const el = document.createElement('div'); el.className = 'tpl-row'; el.setAttribute('role', 'listitem'); el.dataset.k = t.title + '\n' + t.text;
       el.innerHTML = `<span class="tpl-mid"><b>/${esc(t.title || 'без названия')}</b><small>${esc(t.text)}</small></span>
         <button class="ai-pp" data-a="edit" title="Изменить" aria-label="Изменить шаблон ${esc(t.title)}">${hvIcon('edit')}</button>
         <button class="ai-pp" data-a="rm" title="Удалить" aria-label="Удалить шаблон ${esc(t.title)}">${hvIcon('trash')}</button>`;
@@ -17,8 +17,9 @@
       });
       box.append(el);
     });
+    hvRowsIn(box);
     $('#tplNone').hidden = list.length > 0;
-    $('#tplForm').hidden = editing < 0;
+    hvToggle($('#tplForm'), editing >= 0);
     $('#tplAdd').hidden = editing >= 0;
   }
   function edit(i) {
@@ -35,7 +36,7 @@
   $('#tplCancel').addEventListener('click', () => { editing = -1; paint(); });
   $('#tplSave').addEventListener('click', () => {
     const t = { title: $('#tplTitle').value.trim(), text: $('#tplText').value.trim() };
-    if (!t.text) { toast('Напишите текст шаблона', { error: true }); return; }
+    if (!t.text) { hvShake($('#tplText')); $('#tplText').focus(); toast('Напишите текст шаблона', { error: true }); return; }
     const next = list.slice(); next[editing] = t; save(next);
   });
   invoke('tpl_get').then((l) => { list = l || []; paint(); }).catch(() => paint());

@@ -152,11 +152,12 @@
       const bad = mine.some((v) => v >= vs.length);
       const kind = isMedia(a) ? 'фото' : 'документ';
       const goes = !mine.length ? (n > 1 ? ' · с любым текстом' : '') : ` · ${mine.length > 1 ? 'с текстами' : 'с текстом'} ${nums(mine)}`;
-      return `<div class="bc-att${bad ? ' bad' : ''}" role="listitem">${attFace(a, 'face')}
+      return `<div class="bc-att${bad ? ' bad' : ''}" role="listitem" data-k="${esc(a.id)}">${attFace(a, 'face')}
         <span class="meta"><b title="${esc(a.name)}">${esc(a.name)}</b><small>${kind} · ${mb(a.size)}${goes}</small>${chips}</span>
         <button class="round rm" data-f="rm-${esc(a.id)}" data-id="${esc(a.id)}" aria-label="Убрать «${esc(a.name)}»"${off}>${hvIcon('close')}</button></div>`;
     }).join('');
     box.hidden = !list.length;
+    hvRowsIn(box); // only a newly attached file comes in (icons.js)
     box.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
       const a = list.find((x) => x.id === c.dataset.id);
       if (!a) return;
@@ -257,8 +258,13 @@
     const done = rs.filter((r) => r.status !== 'pending').sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 30);
     const next = rs.filter((r) => r.status === 'pending').slice(0, 5);
     if (!rs.length) { q('#bcTable').innerHTML = '<p class="empty">Список пуст.</p>'; return; }
-    const row = (r) => `<tr class="st-${r.status}${bc.current === r.phone ? ' now' : ''}"><td>${esc(r.phone)}</td><td>${esc(r.name)}</td><td>${bc.current === r.phone ? 'отправляется…' : STATUS[r.status]}</td><td>${r.account ? esc(accName(r.account)) : ''}</td><td>${time(r.at)}</td><td>${esc(r.note)}</td></tr>`;
+    const row = (r) => `<tr class="st-${r.status}${bc.current === r.phone ? ' now' : ''}" data-k="${esc(r.phone + '/' + r.status + (bc.current === r.phone ? '/now' : ''))}"><td>${esc(r.phone)}</td><td>${esc(r.name)}</td><td>${bc.current === r.phone ? 'отправляется…' : STATUS[r.status]}</td><td>${r.account ? esc(accName(r.account)) : ''}</td><td>${time(r.at)}</td><td>${esc(r.note)}</td></tr>`;
     q('#bcTable').innerHTML = `<table><thead><tr><th>Номер</th><th>Имя</th><th>Статус</th><th>Аккаунт</th><th>Время</th><th>Примечание</th></tr></thead><tbody>${done.map(row).join('')}${next.length ? `<tr class="sep"><td colspan="6">Дальше в очереди</td></tr>` + next.map(row).join('') : ''}</tbody></table>`;
+    // a row that was just sent / changed status slides in; the first paint stays still
+    const tb = q('#bcTable tbody');
+    tb._hvSeen = q('#bcTable')._hvSeen || new Set([...tb.children].map((el) => el.dataset.k));
+    hvRowsIn(tb);
+    q('#bcTable')._hvSeen = tb._hvSeen;
   }
 
   function renderAll() {
@@ -277,7 +283,7 @@
     if (c.phase === 'trial') status = `Идёт пробная партия: осталось ${c.trial_left}.`;
     if (c.stop_reason && c.phase === 'paused') status += ' ' + c.stop_reason;
     if (live() && bc.doing) status += ' ' + bc.doing;
-    q('#bcStatus').textContent = status;
+    if (q('#bcStatus').textContent !== status) { q('#bcStatus').textContent = status; hvPlay(q('#bcStatus'), 'fade'); }
     q('#bcStatus').classList.toggle('warn', c.phase === 'paused' && !!c.stop_reason && c.stop_reason !== 'Остановлено вами.');
     q('#bcTrial').hidden = live();
     q('#bcTrial').textContent = `Пробная партия (${c.limits.trial})`;

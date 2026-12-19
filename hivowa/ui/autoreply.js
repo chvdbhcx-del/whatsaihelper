@@ -193,7 +193,7 @@
   const menu = $('#aiModels');
   let active = -1;
   let opts = [];
-  const isOpen = () => !menu.hidden;
+  const isOpen = () => hvIsShown(menu);
   function paintMenu() {
     $('#aiModelBtn').hidden = !(list && list.length);
     if (!isOpen()) return;
@@ -218,7 +218,7 @@
   }
   function openMenu() {
     if (!list || !list.length || isOpen()) return;
-    menu.hidden = false;
+    hvToggle(menu, true);
     $('#aiModel').setAttribute('aria-expanded', 'true');
     active = Math.max(0, (list || []).findIndex((m) => m.id === v.config.model));
     paintMenu();
@@ -227,7 +227,7 @@
     if (a) a.scrollIntoView({ block: 'nearest' });
   }
   function closeMenu() {
-    menu.hidden = true; active = -1;
+    hvToggle(menu, false); active = -1;
     $('#aiModel').setAttribute('aria-expanded', 'false');
     $('#aiModel').removeAttribute('aria-activedescendant');
   }
@@ -282,8 +282,10 @@
   const TABS = ['Settings', 'Chats', 'Journal'];
   let tab = 'Settings';
   function showTab(t, focus) {
+    const back = TABS.indexOf(t) < TABS.indexOf(tab);
     tab = t;
     for (const x of TABS) {
+      $('#aiPane' + x).dataset.mBack = back ? '1' : '';
       const b = $('#aiTab' + x);
       b.setAttribute('aria-selected', String(x === t));
       b.tabIndex = x === t ? 0 : -1;
