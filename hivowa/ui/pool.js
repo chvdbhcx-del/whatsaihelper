@@ -27,6 +27,7 @@
     el.textContent = text || '';
     el.classList.toggle('bad', cls === 'bad');
     el.classList.toggle('good', cls === 'good');
+    if (text) hvPlay(el, cls === 'bad' ? 'shake' : cls === 'good' ? 'rise' : 'fade'); // refused: shake; done: rises in
   }
 
   const SHORT = {
@@ -182,14 +183,16 @@
       row.className = 'pool-exit';
       const ip = e.seen ? (e.seen.error ? `<span class="ip bad" title="${esc(e.seen.error)}">не отвечает</span>` : `<span class="ip">${esc(e.seen.ip)}</span>`) : '<span class="ip">—</span>';
       const who = e.taken_by ? `<span class="who taken">${esc(names.get(e.taken_by) || '')}</span>` : '<span class="who">свободен</span>';
-      row.innerHTML = `<span class="cc${e.country ? '' : ' unk'}" title="${esc(ccTitle(e.country))}">${cc(e.country)}</span>
+      row.innerHTML = `<span class="cc${e.country ? '' : ' unk'}" title="${esc(ccTitle(e.country))}">${esc(cc(e.country))}</span>
         <span class="nm">${esc(e.name)}<small>${e.kind === 'wg' ? 'WireGuard' : 'прокси'}</small></span>${ip}${who}
         <button title="Убрать из пула" aria-label="Убрать ${esc(e.name)} из пула">${hvIcon('close')}</button>`;
       row.querySelector('button').addEventListener('click', async () => {
         try { await invoke('pool_remove', { exit: e.id }); } catch (err) { toast(String(err), { error: true }); }
       });
+      row.dataset.k = e.id;
       list.append(row);
     }
+    hvRowsIn(list); // a new exit comes in
   }
 
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }

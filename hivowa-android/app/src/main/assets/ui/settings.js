@@ -70,15 +70,16 @@ window.hvBc = (view) => emitAi('broadcast', view);
 window.hvRpResult = window.hvAiResult;
 // the module page: «ai» when opened from its button in the account strip, '' for the settings
 let mode = '';
-const aiState = () => Object.assign({}, snap || { accounts: [] }, { panel_open: true, panel_ai: mode === 'ai', panel_repeat: mode === 'rp', panel_inbox: mode === 'in', panel_broadcast: mode === 'bc' });
-const TITLE = { ai: 'Автоответы', rp: 'Автоповтор', in: 'Входящие', bc: 'Рассылка', '': 'Настройки' };
+const aiState = () => Object.assign({}, snap || { accounts: [] }, { panel_open: true, panel_ai: mode === 'ai', panel_repeat: mode === 'rp', panel_inbox: mode === 'in' || mode === 'all', panel_all: mode === 'all', panel_broadcast: mode === 'bc' });
+const TITLE = { ai: 'Автоответы', rp: 'Автоповтор', in: 'Входящие', all: 'Все чаты', bc: 'Рассылка', '': 'Настройки' };
 function setMode(m) {
   // a module starts on «Настройки» every time it is opened (autoreply.js / repeat.js see closed → open)
   emitAi('state', Object.assign(aiState(), { panel_open: false }));
   mode = m;
   document.body.classList.toggle('only-ai', m === 'ai');
   document.body.classList.toggle('only-rp', m === 'rp');
-  document.body.classList.toggle('only-in', m === 'in');
+  document.body.classList.toggle('only-in', m === 'in' || m === 'all');
+  document.body.classList.toggle('in-all', m === 'all');
   document.body.classList.toggle('only-bc', m === 'bc');
   $('.head h1').textContent = TITLE[m];
   document.title = TITLE[m] + ' — Hivo WA';
@@ -256,6 +257,7 @@ function renderAccounts() {
     if (document.activeElement !== name) name.value = a.name;
     row.querySelector('.st').innerHTML = status(a);
     const u = row.querySelector('.unread');
+    if (a.unread && u.textContent && u.textContent !== String(a.unread > 99 ? '99+' : a.unread)) hvPlay(u, 'badge'); // the count changed
     u.hidden = !a.unread;
     u.textContent = a.unread > 99 ? '99+' : a.unread;
     u.setAttribute('aria-label', `Непрочитанных: ${a.unread}`);
@@ -271,7 +273,12 @@ function renderAccounts() {
   });
   palette.shown = paletteFor;
   // a removed account's row collapses away; a new one comes in (icons.js)
-  for (const row of have.values()) hvLeave(row, 'leaving', 260).then(() => row.remove());
+  for (const row of have.values()) {
+    if (row.classList.contains('leaving')) continue;
+    row.inert = true;
+    const rows = () => [...box.querySelectorAll('.acc:not(.leaving)')];
+    hvLeave(row, 'leaving', 260).then(() => { const up = hvFlip(rows); row.remove(); up(); }); // then the rows below move up
+  }
   hvRowsIn(box, (el) => (el.classList.contains('acc') ? el.dataset.id : null));
   $('#noMulti').hidden = snap.multi_profile;
   $('#add').hidden = !snap.multi_profile && snap.accounts.length > 0;
@@ -386,7 +393,7 @@ $('#permCam button').addEventListener('click', () => call('request_permission', 
 window.hvState = (s) => { snap = s; render(); emitAi('state', aiState()); };
 window.hvOpened = (section) => {
   paletteFor = null;
-  const isModule = ['ai', 'rp', 'in', 'bc'].includes(section);
+  const isModule = ['ai', 'rp', 'in', 'all', 'bc'].includes(section);
   setMode(isModule ? section : '');
   if (isModule) section = '';
   page.classList.remove('enter');

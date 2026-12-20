@@ -170,7 +170,7 @@ window.hvFlash = (el) => hvPlay(el, 'flash');
 // A Hivo dialog instead of the system confirm(): animated in and out, Esc / Enter, focus kept inside.
 window.hvDialog = ({ title, text = '', ok = 'OK', cancel = 'Отмена', danger = false }) => new Promise((resolve) => {
   const d = document.createElement('dialog');
-  d.className = 'hv-dialog';
+  d.className = 'hv-dialog hv-m-modal'; // motion.css: modal in / out, the backdrop fades (hivo.css)
   d.innerHTML = '<form method="dialog"><h3></h3><p></p><div class="hv-dialog-btns"><button class="btn ghost" value="no"></button><button class="btn" value="yes"></button></div></form>';
   d.querySelector('h3').textContent = title;
   d.querySelector('p').textContent = text;

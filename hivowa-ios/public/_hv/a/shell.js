@@ -78,9 +78,15 @@
       d.className = "hv-dlg";
       d.setAttribute("role", "alertdialog");
       d.setAttribute("aria-modal", "true");
-      d.innerHTML = '<div class="box"><p></p><div class="b">' + (opts.cancel === null ? "" : '<button class="mute" data-v="0"></button>') +
+      d.innerHTML = '<div class="box"><h3></h3><p></p><div class="b">' + (opts.cancel === null ? "" : '<button class="mute" data-v="0"></button>') +
         '<button data-v="1"' + (opts.danger ? ' class="danger"' : "") + "></button></div></div>";
-      d.querySelector("p").textContent = text;
+      // the family's dialog: the question as the title, the explanation below it in grey (as on Windows and in Hivo Space)
+      var q = /^([^?]{1,160}\?)\s+([\s\S]+)$/.exec(String(text));
+      d.querySelector("h3").textContent = q ? q[1] : "";
+      d.querySelector("h3").hidden = !q;
+      d.querySelector("p").textContent = q ? q[2] : text; // a notice without a question: plain text
+      d.querySelector(".box").classList.toggle("plain", !q);
+      d.setAttribute("aria-label", q ? q[1] : text);
       var no = d.querySelector('[data-v="0"]'), yes = d.querySelector('[data-v="1"]');
       if (no) no.textContent = opts.cancel || "Отмена";
       yes.textContent = opts.ok || "OK";
@@ -322,7 +328,7 @@
     Object.keys(EXT).forEach(function (k) { if (l.need[k] && EXT[k].patrol) EXT[k].patrol(next.id); });
   }, 15000);
 
-  // Счётчики непрочитанных: WhatsApp пишет их в заголовок страницы, «(3) WhatsApp».
+  // Счётчики непрочитанных: мессенджер пишет их в заголовок страницы, «(3) WhatsApp», «MAX (3)».
   setInterval(function () {
     var changed = false;
     S.accounts.forEach(function (a) {
@@ -330,7 +336,8 @@
       if (!w) return;
       var t = "";
       try { t = w.document.title || ""; } catch (e) { return; }
-      var m = /^\((\d+)\)/.exec(t);
+      if (/^\u2063/.test(t)) return; // a module step writes its answer into the title (app.js)
+      var m = /\((\d+)\+?\)/.exec(t);
       var n = m ? Number(m[1]) : 0;
       if (S.unread[a.id] !== n) { S.unread[a.id] = n; changed = true; }
     });
@@ -375,7 +382,9 @@
     var items = [];
     var ib = EXT.inbox && EXT.inbox.tile && EXT.inbox.tile();
     if (ib) items.push(["inbox", ib]);
-    // порядок семьи Hivo (как в полосе Windows-версии): Входящие, Рассылка, Автоответы, Автоповтор
+    var ch = EXT.chats && EXT.chats.tile && EXT.chats.tile();
+    if (ch) items.push(["chats", ch]);
+    // порядок семьи Hivo (как в полосе Windows-версии): Входящие, Все чаты, Рассылка, Автоответы, Автоповтор
     ["bcast", "ai"].forEach(function (k) { var x = EXT[k] && EXT[k].tile && EXT[k].tile(); if (x) items.push([k, x]); });
     items.push(["repeat", { icon: I.rep, label: "Автоповтор", on: S.repeat.enabled, badge: n ? String(n) : "" }]);
     items.push(["settings", { icon: I.gear, label: "Настройки", on: true }]);
@@ -551,7 +560,7 @@
           return x ? '<div class="row" data-open="' + k + '"><span class="ic">' + x.icon + "</span><div><b>" + x.title + "</b><small>" + x.sub + '</small></div><span class="muted">›</span></div>' : "";
         }).join("") + "</div>" +
         '<div class="sec">Память</div><div class="card"><div class="row"><div><b>Загружено одновременно</b><small>Больше — быстрее переключение, но iPhone может выгрузить страницу</small></div>' +
-        '<div class="stepper"><button data-step="-1">−</button><span>' + S.maxAwake + '</span><button data-step="1">+</button></div></div></div>' +
+        '<div class="stepper"><button data-step="-1" aria-label="Меньше">−</button><span>' + S.maxAwake + '</span><button data-step="1" aria-label="Больше">+</button></div></div></div>' +
         '<div class="sec">Резервная копия</div><div class="card"><div class="row"><div><b>Сохранить в файл</b><small>Аккаунты, настройки, шаблоны, сортировка, метки и заметки. Без входов в WhatsApp и без ключа ИИ.</small></div><button class="pill" data-act="backup">Сохранить</button></div>' +
         '<div class="row"><div><b>Восстановить из файла</b><small>Подходит и файл из Windows-версии. Новые аккаунты попросят войти заново.</small></div><button class="pill" data-act="restore">Открыть</button></div>' + (backupNote ? '<p class="note">' + backupNote + "</p>" : "") + "</div>" +
         '<div class="sec">Hivo WA</div><div class="card"><div class="row"><div><b>Выйти из Hivo WA</b><small>Понадобится пароль. Входы в WhatsApp сохранятся.</small></div><button class="btn danger" style="width:auto;margin:0;padding:6px" data-act="logout">Выйти</button></div></div></div>';
@@ -809,6 +818,18 @@
     inp.click();
   }
   /** Как restore_into в Windows-версии: свои аккаунты (тот же id) обновляются, новые добавляются, чужие остаются. */
+  /** Настройки повтора из файла: числа и выбор — только допустимые (они попадают в разметку листа). */
+  function cleanRepeat(r) {
+    var num = function (v, min, max, def) { v = Math.round(Number(v)); return isFinite(v) ? Math.max(min, Math.min(max, v)) : def; };
+    return {
+      enabled: !!r.enabled, enabledAt: num(r.enabledAt, 0, 9e15, 0),
+      delayHours: num(r.delayHours, 1, 500, DEF_REPEAT.delayHours),
+      mode: r.mode === "custom" ? "custom" : "same",
+      customText: typeof r.customText === "string" ? r.customText.slice(0, 4000) : DEF_REPEAT.customText,
+      nightHold: !!r.nightHold, nightFrom: num(r.nightFrom, 0, 23, DEF_REPEAT.nightFrom), nightTo: num(r.nightTo, 0, 23, DEF_REPEAT.nightTo),
+      dailyLimit: num(r.dailyLimit, 1, 500, DEF_REPEAT.dailyLimit),
+    };
+  }
   function restore(b) {
     if (!b || b.app !== "Hivo WA" || b.version !== 1 || !Array.isArray(b.accounts)) return "Это не файл резервной копии Hivo WA.";
     var added = 0, updated = 0;
@@ -831,13 +852,18 @@
     });
     var io = b.ios;
     if (io) {
-      if (io.repeat) S.repeat = Object.assign({}, S.repeat, io.repeat);
-      if (io.maxAwake) S.maxAwake = Math.max(1, Math.min(4, io.maxAwake));
-      (io.repeatOn || []).forEach(function (id) { var a = acc(id); if (a && !a.repeatOn) { a.repeatOn = true; a.repeatOnAt = Date.now(); } });
+      if (io.repeat && typeof io.repeat === "object") S.repeat = cleanRepeat(Object.assign({}, S.repeat, io.repeat));
+      if (Number(io.maxAwake)) S.maxAwake = Math.max(1, Math.min(4, Math.round(Number(io.maxAwake))));
+      (Array.isArray(io.repeatOn) ? io.repeatOn : []).forEach(function (id) { var a = acc(id); if (a && !a.repeatOn) { a.repeatOn = true; a.repeatOnAt = Date.now(); } });
       if (io.ai) {
         var cur = {};
         try { cur = JSON.parse(localStorage.getItem("hv.ai")) || {}; } catch (e) {}
-        if (io.ai.cfg) cur.cfg = io.ai.cfg;
+        if (io.ai.cfg && typeof io.ai.cfg === "object") {
+          cur.cfg = io.ai.cfg;
+          // числа из файла попадают в разметку листа «Автоответы»: только числа в своих пределах
+          cur.cfg.limit = Math.max(1, Math.min(1000, Math.round(Number(cur.cfg.limit)) || 100));
+          var ps = Number(cur.cfg.pause); cur.cfg.pause = isFinite(ps) ? Math.max(0, Math.min(600, ps)) : 2;
+        }
         if (io.ai.night) cur.night = io.ai.night;
         localStorage.setItem("hv.ai", JSON.stringify(cur));
       }
