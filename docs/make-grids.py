@@ -6,9 +6,7 @@ as a pill, so GitHub can't stretch columns by caption length.
 
     python3 docs/make-grids.py [grid-name ...]          (needs Pillow)
 
-Caption font: docs/fonts/Nunito-SemiBold.ttf (OFL). Desktop tiles: HV_SIZE=1440x900 node
-hivowa/tools/preview/shoot.mjs; phone tiles: hivowa-android/tools/preview/shoot.cjs and
-hivowa-ios/tools/shoot*.cjs, scaled to 540x1169.
+Caption font: docs/fonts/Nunito-SemiBold.ttf (OFL). All tiles: bash docs/make-screens.sh (renders every screen, then runs this script).
 """
 import os
 import sys
@@ -26,40 +24,41 @@ PILL_BG = (40, 42, 46, 255)
 PILL_FG = (240, 240, 242, 255)
 
 GRIDS = {
+    # одинаковые для всего семейства Hivo: полоса слева — Входящие, Все чаты, Рассылка, Автоответы
     'grid-desktop-main': ('desk', 2, [
-        ('desktop-inbox', '«Входящие»'),
-        ('desktop-repeat-chat', 'Авто-повтор в чате'),
-        ('desktop-ai', 'ИИ-ответы'),
-        ('desktop-broadcast', 'Рассылка по базе'),
+        ('desktop-inbox', 'Входящие'),
+        ('desktop-allchats', 'Все чаты'),
+        ('desktop-broadcast', 'Рассылка'),
+        ('desktop-ai', 'Автоответы'),
     ]),
     'grid-phone-main': ('phone', 4, [
         ('android-chat', 'Android: чат'),
-        ('android-modules', 'Android: модули'),
-        ('iphone-chats', 'iPhone: чаты'),
-        ('iphone-repeat', 'iPhone: авто-повтор'),
+        ('android-ai', 'Android: Автоответы'),
+        ('iphone-inbox', 'iPhone: Входящие'),
+        ('iphone-broadcast', 'iPhone: Рассылка'),
     ]),
     'grid-desktop-repeat': ('desk', 2, [
-        ('desktop-repeat', 'Настройки повтора'),
+        ('desktop-repeat', 'Автоповтор'),
         ('desktop-repeat-waiting', 'Ждут повтора'),
-        ('desktop-ai-chats', 'ИИ-ответы: чаты'),
+        ('desktop-repeat-chat', 'Повтор в чате'),
         ('desktop-night', 'Нерабочее время'),
     ]),
     'grid-desktop-clients': ('desk', 2, [
         ('desktop-status', 'Статус и метки чата'),
         ('desktop-templates', 'Шаблоны через «/»'),
-        ('desktop-sort', 'Сортировка чатов'),
+        ('desktop-ai-chats', 'Автоответы: чаты'),
         ('desktop-switch', 'Быстрый переход Ctrl+K'),
     ]),
     'grid-desktop-accounts': ('desk', 2, [
-        ('desktop-settings', 'Аккаунты'),
+        ('desktop-settings', 'Настройки'),
         ('desktop-add-account', 'Новый аккаунт с прокси'),
         ('desktop-proxy', 'Прокси и WireGuard'),
         ('desktop-calls', 'Звонки и микрофон'),
     ]),
     'grid-phone-android': ('phone', 4, [
-        ('android-repeat', 'Авто-повтор'),
+        ('android-repeat', 'Автоповтор'),
         ('android-repeat-chat', 'Повтор в чате'),
-        ('android-ai', 'ИИ-ответы'),
+        ('android-ai', 'Автоответы'),
         ('android-broadcast', 'Рассылка'),
         ('android-night', 'Нерабочее время'),
         ('android-proxy', 'Прокси'),
@@ -70,8 +69,8 @@ GRIDS = {
         ('iphone-chat', 'Чат'),
         ('iphone-account-menu', 'Меню аккаунта'),
         ('iphone-repeat-waiting', 'Ждут повтора'),
-        ('iphone-ai', 'ИИ-ответы'),
-        ('iphone-inbox', '«Входящие»'),
+        ('iphone-ai', 'Автоответы'),
+        ('iphone-inbox', 'Входящие'),
         ('iphone-labels', 'Метки'),
         ('iphone-broadcast', 'Рассылка'),
         ('iphone-settings-dark', 'Тёмная тема'),
