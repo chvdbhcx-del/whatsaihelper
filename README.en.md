@@ -39,13 +39,13 @@ The links always lead to the latest build.
 
 After that, Windows and Android update themselves. Older builds: [all releases](https://github.com/chvdbhcx-del/whatsaihelper/releases).
 
-<p align="center"><img src="docs/screens/desktop-main.png" width="100%" alt="Hivo WA on Windows: accounts on the left, WhatsApp chats, chat labels and statuses"></p>
+<p align="center"><img src="docs/screens/desktop-main.png" width="100%" alt="Hivo WA on Windows: the Hivo rail on the left, WhatsApp chats with labels and statuses"></p>
 
-<p align="center"><img src="docs/screens/grid-desktop-main.png" width="100%" alt="Windows: 'Inbox', auto-repeat in a chat, AI replies, broadcast to a number base"></p>
+<p align="center"><img src="docs/screens/grid-desktop-main.png" width="100%" alt="Windows: Inbox, All chats, Broadcast, Auto-replies"></p>
 
-<p align="center"><img src="docs/screens/grid-phone-main.png" width="100%" alt="Phone: Android chat and modules, iPhone chats and auto-repeat"></p>
+<p align="center"><img src="docs/screens/grid-phone-main.png" width="100%" alt="Phone: Android chat and Auto-replies, iPhone Inbox and Broadcast"></p>
 
-<sub>Screenshots are in demo mode, the accounts and chats are made up. Where WhatsApp appears, it is a demo copy of its web version with made-up chats; in the app, the real one opens there. PC: 1440×900 window. Phone: 390×844 screen.</sub>
+<sub>Screenshots are in demo mode, the accounts and chats are made up. Where WhatsApp appears, it is a demo copy of its web version with made-up chats; in the app, the real one opens there. PC: 1440×900 window. Phone: 390×844 screen. Updated 20.12.2026.</sub>
 
 ## Who it is for
 
@@ -60,6 +60,7 @@ Everything the WhatsApp web version does not have, in one list. Where a feature 
 ### Many accounts
 
 - **All accounts in one window.** An account strip: color, initials, a label and an unread counter. Switching is instant, with no reload and no signing in again. `Ctrl+K` jumps to an account by name (Windows).
+- **"All chats"**: chats of all open accounts in one list, newest first, with the same filters; tapping opens the chat in its own account.
 - **"Inbox"**: unread chats and chats with a status from all accounts in one list, with filters by status and label. Tapping opens the chat in its own account.
 - **Sleep mode**: only the most recently opened accounts are loaded, the rest sleep and take no memory, but remember their counters. Sleeping accounts wake up briefly in turn and pick up anything new. The open account and those marked "Don't sleep" never sleep.
 - **Accounts do not get in each other's way**: each has its own storage and its own sign-in, as if they were different browsers. A frozen account reloads itself, the others keep working.
@@ -72,7 +73,7 @@ Everything the WhatsApp web version does not have, in one list. Where a feature 
 - **Only where needed**: personal chats started after you turned it on, with one message from you and no replies. If the customer answers or you write again yourself — the repeat is cancelled.
 - **Gentle**: "Don't send at night", a daily limit on repeats, a repeat happens only once. A "Waiting to repeat" list with "Repeat now" and "Don't repeat" buttons, and a log. Off by default.
 
-<p align="center"><img src="docs/screens/grid-desktop-repeat.png" width="100%" alt="Auto-repeat: settings, the 'Waiting to repeat' list; AI replies: chats; auto-reply outside working hours"></p>
+<p align="center"><img src="docs/screens/grid-desktop-repeat.png" width="100%" alt="Auto-repeat: settings, 'Waiting to repeat', repeat in a chat; auto-reply outside working hours"></p>
 
 ### Working with clients
 
@@ -83,7 +84,7 @@ Everything the WhatsApp web version does not have, in one list. Where a feature 
 - **Chat list sorting** by your own rules: pinned, unread, by status, with labels.
 - **Reply templates**: type `/` in the input field, pick a template, and the name, date and time are filled in.
 
-<p align="center"><img src="docs/screens/grid-desktop-clients.png" width="100%" alt="Working with clients: chat status and labels, templates via '/', chat sorting, quick jump with Ctrl+K"></p>
+<p align="center"><img src="docs/screens/grid-desktop-clients.png" width="100%" alt="Working with clients: chat status and labels, templates via '/', Auto-reply chats, quick jump with Ctrl+K"></p>
 
 ### Proxy, calls and privacy
 
@@ -92,7 +93,7 @@ Everything the WhatsApp web version does not have, in one list. Where a feature 
 - **Closed access to device storage**: WhatsApp pages cannot see folders and files, only the files you pick yourself (Windows, Android).
 - **Signed updates**: the app checks them itself and installs only those signed with the Hivo WA key (Windows, Android).
 
-<p align="center"><img src="docs/screens/grid-desktop-accounts.png" width="100%" alt="Accounts, a new account with a proxy, proxy and WireGuard, calls and microphone"></p>
+<p align="center"><img src="docs/screens/grid-desktop-accounts.png" width="100%" alt="Settings, a new account with a proxy, proxy and WireGuard, calls and microphone"></p>
 
 ## Versions
 

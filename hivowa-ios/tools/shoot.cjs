@@ -40,7 +40,7 @@ const H = 3600000;
       await fr.evaluate(() => window.__hvRepeat.scan({ dry: true }));
       await p.waitForTimeout(300);
       await p.screenshot({ path: `${OUT}/1-accounts-${sfx}.png` });
-      await fr.click("text=Марина Л.");
+      await fr.click("text=Марина Л.", { force: true });
       await p.waitForTimeout(300);
       await p.screenshot({ path: `${OUT}/2-chat-${sfx}.png` });
       await fr.click(".hv-back");

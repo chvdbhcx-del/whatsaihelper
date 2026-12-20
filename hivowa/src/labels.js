@@ -416,7 +416,8 @@
     const want = side && rules.length && !nativeShown && !searching();
     if (!want) { if (sortBox) { sortBox.remove(); sortBox = null; } return false; }
     const p = pal(); const rc = side.getBoundingClientRect();
-    if (!rc.width || !rc.height) return false;
+    // the list column is hidden (iPhone: a chat is open) — drop the old list, or it stays over the chat
+    if (!rc.width || !rc.height) { if (sortBox) { sortBox.remove(); sortBox = null; } return false; }
     const list = sortChats(allChats(), rules).slice(0, 300);
     const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(rc.width), Math.round(rc.height), dark(), rules, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels]);
     if (sortBox && sortBox.dataset.sig === sig && sortBox.isConnected) return true;
