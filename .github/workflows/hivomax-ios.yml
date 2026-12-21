@@ -1,6 +1,7 @@
 # Hivo Max для iPhone: выкладка на Cloudflare из этого репозитория, потому что ключи Cloudflare
 # (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID) лежат здесь. Код берётся из maxpatcher/hivomax-ios.
 # Запуск вручную: Actions → «Hivo Max iPhone: выложить на Cloudflare». Пароль на вход не ставится.
+# Адрес: https://hivomax.<поддомен аккаунта>.workers.dev (имя Worker — hivomax, из hivomax-ios/wrangler.jsonc).
 name: "Hivo Max iPhone: выложить на Cloudflare"
 on:
   workflow_dispatch:
@@ -21,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test test/*.test.js
+      - run: node --test test/*.test.js && npm install
         working-directory: hivomax-ios
       - uses: cloudflare/wrangler-action@v3
         with:
