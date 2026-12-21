@@ -120,7 +120,7 @@ const ALL = {
   'ask-mic-light': { s: 'main-ask-mic', scheme: 'light' }, 'ask-mic-dark': { s: 'main-ask-mic', scheme: 'dark' },
   'ask-blocked': { s: 'main-ask-blocked', scheme: 'light' }, 'ask-system': { s: 'main-ask-system', scheme: 'light' }, 'ask-busy': { s: 'main-ask-busy', scheme: 'light' }, 'ask-busy-dark': { s: 'main-ask-busy', scheme: 'dark' }, 'ask-system-dark': { s: 'main-ask-system', scheme: 'dark' }, 'ask-small': { s: 'main-ask-mic', scheme: 'dark', w: 600, h: 440 },
 };
-// HV_SIZE=1440x900: every shot at that window size, scale 1 (README grids, docs/make-grids.py)
+// HV_SIZE=1440x900: every shot at that window size, scale 2 (README grids, docs/make-grids.py)
 const SIZE = process.env.HV_SIZE ? process.env.HV_SIZE.split('x').map(Number) : null;
 const pick = process.argv.slice(3).length ? process.argv.slice(3) : Object.keys(ALL);
 const srv = await serve(); const port = srv.address().port;
@@ -128,7 +128,7 @@ const srv = await serve(); const port = srv.address().port;
 const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
 for (const name of pick) {
   const c = ALL[name];
-  const ctx = await browser.newContext({ viewport: SIZE ? { width: SIZE[0], height: SIZE[1] } : { width: c.w || 1280, height: c.h || 820 }, colorScheme: c.scheme, deviceScaleFactor: SIZE ? 1 : c.dpr || 1, reducedMotion: 'reduce', locale: 'ru-RU' });
+  const ctx = await browser.newContext({ viewport: SIZE ? { width: SIZE[0], height: SIZE[1] } : { width: c.w || 1280, height: c.h || 820 }, colorScheme: c.scheme, deviceScaleFactor: SIZE ? 2 : c.dpr || 1, reducedMotion: 'reduce', locale: 'ru-RU' });
   const page = await ctx.newPage();
   page.on('dialog', (d) => d.accept()); const errs = []; page.on('pageerror', (e) => errs.push(String(e))); page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
   await page.goto(`http://127.0.0.1:${port}/?s=${c.s}`); await page.waitForTimeout(700);
