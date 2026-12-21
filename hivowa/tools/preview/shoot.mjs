@@ -3,6 +3,9 @@
 import { createRequire } from 'node:module'; const { chromium } = createRequire(import.meta.url)('playwright'); import { serve } from './serve.mjs'; import fs from 'node:fs';
 const out = process.argv[2] || 'shots'; fs.mkdirSync(out, { recursive: true });
 const ALL = {
+  // «Кнопки на полосе»
+  'railbtn-1-settings-light': { s: 'settings-railhide', scheme: 'light', el: '#railCard', dpr: 2 }, 'railbtn-2-settings-dark': { s: 'settings-railhide', scheme: 'dark', el: '#railCard', dpr: 2 },
+  'railbtn-3-main-light': { s: 'main-railhide', scheme: 'light', dpr: 2 }, 'railbtn-4-row-click': { s: 'settings-railhide', scheme: 'light', el: '#railCard', click: 'pane:label[for="s-rail_bcast"] b' },
   'vpnpool-1-light': { s: 'settings-pool', scheme: 'light', el: '#pool', h: 1280, dpr: 2 },
   'vpnpool-2-dark': { s: 'settings-pool', scheme: 'dark', el: '#pool', h: 1280, dpr: 2 },
   'tpl-3-chat-light': { s: 'main', scheme: 'light', slash: true, dpr: 2 }, 'tpl-4-chat-dark': { s: 'main', scheme: 'dark', slash: true, dpr: 2 },
