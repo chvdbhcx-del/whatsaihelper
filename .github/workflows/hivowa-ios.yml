@@ -20,6 +20,22 @@ jobs:
         with:
           node-version: 22
       - run: node --test test/*.test.js
+      # понятная ошибка вместо «Value for secret APP_PASSWORD not found», если секретов нет
+      - name: Секреты для выкладки на месте
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          P: ${{ secrets.HIVOWA_APP_PASSWORD }}
+        run: |
+          miss=""
+          [ -n "$T" ] || miss="$miss CLOUDFLARE_API_TOKEN"
+          [ -n "$A" ] || miss="$miss CLOUDFLARE_ACCOUNT_ID"
+          [ -n "$P" ] || miss="$miss HIVOWA_APP_PASSWORD"
+          if [ -n "$miss" ]; then
+            echo "::error::Не хватает секретов репозитория:$miss. Добавьте их в Settings → Secrets and variables → Actions и запустите выкладку снова."
+            exit 1
+          fi
       - if: github.event_name == 'workflow_dispatch'
         run: npm install
       - if: github.event_name == 'workflow_dispatch'
