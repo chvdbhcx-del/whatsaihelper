@@ -72,7 +72,20 @@ jobs:
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew --no-daemon --console=plain :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+          ./gradlew --no-daemon --console=plain :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease -Phivo.shots="$RUNNER_TEMP/shots"
+      # the pictures of the render tests (strip, capsule, menus) on the orphan branch shots/hivowa-android, to look at
+      # without downloading an artifact
+      - name: Pictures to a branch
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -d "$RUNNER_TEMP/shots" ] || exit 0
+          cd "$RUNNER_TEMP/shots"
+          git init -q -b shots && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "shots ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" shots:shots/hivowa-android
       - name: Collect
         run: |
           VERSION=$(grep -m1 '^val appVersion' app/build.gradle.kts | cut -d'"' -f2)

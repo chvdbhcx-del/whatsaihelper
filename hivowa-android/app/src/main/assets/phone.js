@@ -13,6 +13,7 @@ html.hv-narrow .hv-app { min-width: 0 !important; max-width: none !important; wi
 html.hv-narrow .hv-side-pane { flex: 1 1 100% !important; max-width: none !important; width: 100% !important; min-width: 0 !important; }
 html.hv-narrow .hv-main-pane { flex: 1 1 100% !important; max-width: none !important; width: 100% !important; min-width: 0 !important; }
 html.hv-narrow.hv-chat .hv-side-pane, html.hv-narrow:not(.hv-chat) .hv-main-pane { display: none !important; }
+html.hv-narrow:not(.hv-chat) #pane-side::after { content: ""; display: block; height: 86px; } /* room for the floating capsule (MainActivity.DOCK_SPACE) */
 html.hv-narrow .hv-extra-pane { position: fixed !important; inset: 0 !important; z-index: 50 !important; max-width: none !important; width: 100% !important; }
 `;
   const root = document.documentElement;
