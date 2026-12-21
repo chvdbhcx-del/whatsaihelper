@@ -106,7 +106,7 @@ class FeatureMenu(private val activity: Activity) {
             val font = ResourcesCompat.getFont(context, R.font.nunito_semibold)
             val c = LinearLayout(context)
             c.orientation = LinearLayout.VERTICAL
-            c.background = Glass(context, 26 * dp, if (night) 0.86f else 0.84f)
+            c.background = Glass(context, 26 * dp, if (night) 0.94f else 0.93f)
             c.elevation = 0f
             c.setPadding((6 * dp).toInt(), (6 * dp).toInt(), (6 * dp).toInt(), (6 * dp).toInt())
             c.isClickable = true

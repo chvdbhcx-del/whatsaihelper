@@ -76,7 +76,7 @@ class Glass(context: Context, private val radius: Float, private val fill: Float
 class Dock(context: Context, private val onTap: (String, Dock) -> Unit) : View(context) {
     private val dp = resources.displayMetrics.density
     private val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    private val glass = Glass(context, 32 * dp, if (night) 0.78f else 0.74f)
+    private val glass = Glass(context, 32 * dp, if (night) 0.88f else 0.86f)
     private val fg2 = context.getColor(R.color.fg2)
     private val accent = context.getColor(R.color.accent)
     private val pillColor = ColorUtils.setAlphaComponent(context.getColor(R.color.pill), if (night) 230 else 215)
