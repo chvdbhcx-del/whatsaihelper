@@ -167,6 +167,7 @@ var AI_MODELS = {
       return (await c.convertToBlob({ type: 'image/png' })).arrayBuffer();
     },
     bc_chat_filters: () => [['label:VIP', 12], ['label:опт', 5], ['status:wait', 3]],
+    bc_chats_list: () => '+79991234567;Анна Соколова\n+79991234568;Пётр Волков\n+79991234569;Ирина К.\n',
     bc_get: () => {
       const now = Math.floor(Date.now() / 1000);
       const sc = H().scen;

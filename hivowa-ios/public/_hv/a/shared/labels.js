@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/labels.js (origin/claude/project-thread-qclx9x, 0b743bb) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/labels.js (HEAD, a1cf57d) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Метки, статусы и заметки in a WhatsApp page (ported from Hivogram's chat folders/notes).
 // A strip under the open chat's header: the dialog's status (Новый / В работе / Ждёт клиента /
 // Готово), its labels and a private note. The chat list shows the status and labels next to each
@@ -71,7 +71,7 @@
   const rec = (c) => meta.chats[c.key] || { name: c.name, status: '', labels: [], note: '' };
   const put = (c, r) => {
     r.name = c.name; r.at = Date.now();
-    if (!r.status && !r.labels.length && !r.note) delete meta.chats[c.key]; else meta.chats[c.key] = r;
+    if (!r.status && !r.labels.length && !r.note && !r.remind) delete meta.chats[c.key]; else meta.chats[c.key] = r;
     save();
   };
   const labelColor = (n) => (meta.labels.find((l) => l.name === n) || {}).color || '#546e7a';
@@ -153,6 +153,46 @@
     row.append(ok); box.append(t, row);
     setTimeout(() => t.focus(), 0);
   });
+  // ---- Напоминание по чату (as in Hivogram and Hivo Space): Hivo WA shows it as a Windows notification
+  // at its time (remind.rs), the strip keeps it until it is removed
+  const two = (n) => String(n).padStart(2, '0');
+  const whenText = (at) => {
+    const d = new Date(at); const now = new Date();
+    const day = d.toDateString() === now.toDateString() ? 'сегодня' : d.toDateString() === new Date(now.getTime() + 864e5).toDateString() ? 'завтра' : `${d.getDate()}.${two(d.getMonth() + 1)}`;
+    return `${day} ${d.getHours()}:${two(d.getMinutes())}`;
+  };
+  // in the chat list: «17:00» today, «завтра 9:00», «23.12 9:00»
+  const remindShort = (at) => whenText(at).replace(/^сегодня /, '');
+  const noteLine = (n) => String(n || '').split('\n')[0].trim().slice(0, 80);
+  // the note's first words as a chip that gives way first when the row is short
+  const noteChip = (tiny, note, color, max) => {
+    const n = tiny('📝 ' + noteLine(note), color);
+    Object.assign(n.style, { flex: '0 1 auto', minWidth: '34px', maxWidth: max + 'px', overflow: 'hidden', textOverflow: 'ellipsis', fontStyle: 'italic' });
+    n.title = note;
+    return n;
+  };
+  const remindEdit = (a, c) => popup(a, (box, p) => {
+    const r = rec(c);
+    box.style.width = '300px';
+    box.append(el('div', `padding:4px 6px 6px;font-size:12px;color:${p.mut}`, 'Напомнить об этом чате'));
+    const set = (at) => { r.remind = { at, text: norm(t.value).slice(0, 300) }; put(c, r); closePop(); };
+    const at = (h, m, addDays) => { const d = new Date(); d.setDate(d.getDate() + addDays); d.setHours(h, m, 0, 0); return d.getTime(); };
+    [['Через 1 час', () => Date.now() + 36e5], ['Через 3 часа', () => Date.now() + 3 * 36e5], ['Завтра в 10:00', () => at(10, 0, 1)], ['Через неделю', () => at(10, 0, 7)]]
+      .forEach(([n, f]) => box.append(item(p, n, '', false, () => set(f()))));
+    const row = el('div', 'display:flex;gap:6px;padding:6px 4px 2px');
+    const dt = el('input', `flex:1;min-width:0;height:30px;border:1px solid ${p.line};border-radius:8px;padding:0 6px;background:transparent;color:${p.fg};font:inherit;outline:0`);
+    dt.type = 'datetime-local';
+    const base = new Date(r.remind ? r.remind.at : Date.now() + 36e5);
+    dt.value = `${base.getFullYear()}-${two(base.getMonth() + 1)}-${two(base.getDate())}T${two(base.getHours())}:${two(base.getMinutes())}`;
+    const ok = el('button', 'border:0;border-radius:8px;padding:0 12px;background:#00a884;color:#fff;font:inherit;font-weight:500;cursor:pointer', 'OK');
+    ok.addEventListener('mousedown', (e) => { e.preventDefault(); const v = new Date(dt.value).getTime(); if (v > Date.now()) set(v); });
+    row.append(dt, ok);
+    const t = el('input', `display:block;width:100%;box-sizing:border-box;height:30px;margin-top:6px;border:1px solid ${p.line};border-radius:8px;padding:0 9px;background:transparent;color:${p.fg};font:inherit;outline:0`);
+    t.placeholder = 'О чём напомнить (необязательно)'; t.maxLength = 300; t.value = (r.remind && r.remind.text) || '';
+    [dt, t].forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
+    box.append(row, t);
+    if (r.remind) box.append(item(p, 'Убрать напоминание', '', false, () => { delete r.remind; put(c, r); closePop(); }));
+  });
   const btn = (p, text) => {
     const b = el('button', `border:0;background:none;font:inherit;font-size:13px;font-weight:500;color:${p.mut};padding:4px 8px;border-radius:12px;cursor:pointer;white-space:nowrap`, text);
     b.onmouseenter = () => { b.style.background = p.hov; }; b.onmouseleave = () => { b.style.background = ''; };
@@ -182,6 +222,13 @@
     const lb = btn(p, '+ Метка');
     lb.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); labelMenu(lb, c); });
     row.append(lb);
+    if (r.remind) {
+      const late = r.remind.at <= Date.now();
+      const rc = chip('⏰ ' + whenText(r.remind.at) + (r.remind.text ? ' · ' + r.remind.text.slice(0, 40) : ''), late ? '#e53935' : '#1e88e5', late);
+      rc.title = 'Изменить напоминание';
+      rc.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); remindEdit(rc, c); });
+      row.append(rc);
+    } else { const rb = btn(p, '+ Напомнить'); rb.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); remindEdit(rb, c); }); row.append(rb); }
     if (!r.note) { const nb = btn(p, '+ Заметка'); nb.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); noteEdit(nb, c); }); row.append(nb); }
     bar.append(row);
     if (r.note) {
@@ -219,12 +266,12 @@
     const want = [];
     rows().forEach((row) => {
       const r = names[rowName(row)];
-      if (!r || (!r.status && !r.labels.length)) return;
+      if (!r || (!r.status && !r.labels.length && !r.note && !r.remind)) return;
       const b = row.getBoundingClientRect();
       if (!clip || b.bottom < clip.top || b.top > clip.bottom || !b.height) return;
       want.push({ r, b, row });
     });
-    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width), rowBg(w.row), hasBadge(w.row)]).concat(meta.labels.length));
+    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, w.r.note, w.r.remind && w.r.remind.at, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width), rowBg(w.row), hasBadge(w.row)]).concat(meta.labels.length));
     if (layer.dataset.sig === sig) return;
     layer.dataset.sig = sig; layer.textContent = '';
     want.forEach(({ r, b, row }) => {
@@ -235,6 +282,9 @@
       const tiny = (t, c, solid) => el('span', `height:17px;line-height:17px;padding:0 7px;border-radius:9px;font:600 11px system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;${solid ? `background:${c};color:#fff` : `background:color-mix(in srgb, ${c} 16%, ${bg});color:${c}`}`, t);
       if (st) box.append(tiny(st.name, st.color, true));
       r.labels.slice(0, 3).forEach((n) => box.append(tiny(n, labelColor(n))));
+      // the note's first words and the reminder's time, read without opening the chat
+      if (r.remind) box.append(tiny('⏰ ' + remindShort(r.remind.at), r.remind.at <= Date.now() ? '#e53935' : '#1e88e5', r.remind.at <= Date.now()));
+      if (r.note) box.append(noteChip(tiny, r.note, pal().mut, 150));
       layer.append(box);
     });
   };
@@ -256,6 +306,7 @@
   const row = (key, name, unread, last, t, m) => ({
     key, name: name.slice(0, 80), unread, last: norm(last).slice(0, 90), t,
     status: (m && m.status) || '', labels: ((m && m.labels) || []).map((n) => ({ name: n, color: labelColor(n) })), note: !!(m && m.note),
+    nt: m && m.note ? noteLine(m.note) : '', rem: (m && m.remind && m.remind.at) || 0,
     w: !!unread || !!(m && (OPEN.has(m.status) || m.labels.length)),
   });
   // «Входящие» get the chats that wait (w), «Все чаты» every chat: up to 60 of each kind
@@ -408,7 +459,7 @@
       const top = el('div', 'display:flex;align-items:center;gap:8px');
       top.append(el('span', 'flex:1;min-width:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', c.name));
       top.append(el('span', `flex:none;font-size:12px;color:${c.unread ? (dark() ? '#00a884' : '#1fa855') : p.mut}`, c.time || ago(c.t)));
-      const bot = el('div', 'display:flex;align-items:center;gap:6px');
+      const bot = el('div', 'display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden');
       const pv = el('span', `flex:1;min-width:0;font-size:14px;color:${p.mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`);
       if (c.mine) pv.append(readTicks());
       pv.append(document.createTextNode(c.last || ''));
@@ -417,9 +468,14 @@
       const tiny = (t, col, solid) => el('span', `flex:none;height:17px;line-height:17px;padding:0 7px;border-radius:9px;font:600 11px system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;${solid ? `background:${col};color:#fff` : `background:color-mix(in srgb, ${col} 16%, ${p.bg});color:${col}`}`, t);
       if (st) bot.append(tiny(st.name, st.color, true));
       (m.labels || []).slice(0, 2).forEach((n) => bot.append(tiny(n, labelColor(n))));
+      if (m.remind) bot.append(tiny('⏰ ' + remindShort(m.remind.at), m.remind.at <= Date.now() ? '#e53935' : '#1e88e5', m.remind.at <= Date.now()));
+
       if (c.pin) bot.append(el('span', `flex:none;color:${p.mut};font-size:13px`, '📌'));
       if (c.unread) bot.append(el('span', `flex:none;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:${dark() ? '#00a884' : '#25d366'};color:${dark() ? '#111b21' : '#fff'};font-weight:600;font-size:12px;line-height:20px;text-align:center`, String(c.unread)));
-      mid.append(top, bot); row.append(av, mid); sl.append(row);
+      mid.append(top, bot);
+      // the note's first words on a line of their own, read without opening the chat
+      if (m.note) { const nl = el('div', `font-size:13px;font-style:italic;color:${p.mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`, '📝 ' + noteLine(m.note)); nl.title = m.note; mid.append(nl); row.style.height = '88px'; }
+      row.append(av, mid); sl.append(row);
     });
     sortBox.append(bar, sl);
     sl.scrollTop = scroll;
