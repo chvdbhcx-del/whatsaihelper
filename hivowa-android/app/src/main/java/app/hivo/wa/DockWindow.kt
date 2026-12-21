@@ -96,17 +96,25 @@ class DockWindow(private val activity: Activity, val dock: Dock) {
         if (dialog.isShowing) try { dialog.dismiss() } catch (_: Exception) {}
     }
 
-    /** Copies what lies under the capsule a few times a second while it is shown. */
+    /** Copies what lies under the capsule again after the screen was drawn, at most every 60 ms (as Space). */
+    private var dirty = true
+    private val drew = android.view.ViewTreeObserver.OnDrawListener { dirty = true }
     private val refresh = object : Runnable {
         override fun run() {
-            copy()
-            main.postDelayed(this, 160)
+            if (dirty) { dirty = false; copy() }
+            main.postDelayed(this, 60)
         }
     }
 
     fun live(on: Boolean) {
         main.removeCallbacks(refresh)
-        if (on) main.post(refresh)
+        val vto = activity.window.decorView.viewTreeObserver
+        if (vto.isAlive) vto.removeOnDrawListener(drew)
+        if (on) {
+            if (vto.isAlive) vto.addOnDrawListener(drew)
+            dirty = true
+            main.post(refresh)
+        }
     }
 
     private fun copy() {

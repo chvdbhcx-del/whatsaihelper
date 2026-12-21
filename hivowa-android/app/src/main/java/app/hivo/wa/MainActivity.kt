@@ -649,7 +649,7 @@ class MainActivity : Activity(), AccountBar.Listener {
         const val DOCK_H = 64
         const val DOCK_GAP = 14
         /** The fade under the capsule: from clear to the page colour at the system bar. */
-        const val FADE_H = 96
+        const val FADE_H = DOCK_GAP + 30
 
         fun fadeDrawable(c: android.content.Context): android.graphics.drawable.Drawable {
             val bg = c.getColor(R.color.bg)

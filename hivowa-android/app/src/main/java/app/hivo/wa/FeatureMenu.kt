@@ -113,26 +113,29 @@ class FeatureMenu(private val activity: Activity) {
 
     companion object {
         /** The share of the page colour over the blur: the same glass in every Hivo app (Hivogram, Space, WA, Max). */
-        const val TINT = 0.62f
+        const val TINT = 0.62f // 0x9E
+        const val GLASS_SCALE = 10
+        const val GLASS_BLUR = 4
+        const val GLASS_SATURATION = 1.8f
 
         /**
-         * Frosted glass from a picture of what lies under it: shrunk 12 times, three passes of a box blur, more colour
-         * (saturate 1.6), rounded 26dp; then the tint of the page colour, the sheen and the rim ([Glass] at 62%).
+         * Frosted glass from a picture of what lies under it: shrunk 10 times, three passes of a box blur of 4, more colour
+         * (saturate 1.8), rounded 26dp; then the tint of the page colour, the sheen and the rim ([Glass] at 62%).
          */
         fun frosted(context: Context, under: android.graphics.Bitmap, radiusDp: Float = 26f): android.graphics.drawable.Drawable {
             val dp = context.resources.displayMetrics.density
-            val sw = maxOf(1, under.width / 12)
-            val sh = maxOf(1, under.height / 12)
+            val sw = maxOf(1, under.width / GLASS_SCALE)
+            val sh = maxOf(1, under.height / GLASS_SCALE)
             val small = android.graphics.Bitmap.createScaledBitmap(under, sw, sh, true).copy(android.graphics.Bitmap.Config.ARGB_8888, true)
             val px = IntArray(sw * sh)
             small.getPixels(px, 0, sw, 0, 0, sw, sh)
-            repeat(3) { boxBlur(px, sw, sh, 3) }
+            repeat(3) { boxBlur(px, sw, sh, GLASS_BLUR) }
             small.setPixels(px, 0, sw, 0, 0, sw, sh)
             val radius = radiusDp * dp
             val glass = Glass(context, radius, TINT)
             return object : android.graphics.drawable.Drawable() {
                 private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
-                    colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(1.6f) })
+                    colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(GLASS_SATURATION) })
                 }
                 private val m = android.graphics.Matrix()
                 private val r = android.graphics.RectF()
