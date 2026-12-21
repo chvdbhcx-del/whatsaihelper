@@ -82,10 +82,10 @@ iPhone, с теми же модулями, что в Windows-версии (`hivo
 
 1. В Cloudflare: **My Profile → API Tokens → Create Token → шаблон «Edit Cloudflare Workers»**.
    Скопируйте токен. Account ID — на главной странице Workers & Pages справа.
-2. В GitHub: **Settings → Secrets and variables → Actions → New repository secret**, три секрета:
+2. В GitHub: **Settings → Secrets and variables → Actions → New repository secret**, секреты:
    - `CLOUDFLARE_API_TOKEN` — токен из шага 1;
    - `CLOUDFLARE_ACCOUNT_ID` — Account ID;
-   - `HIVOWA_APP_PASSWORD` — пароль, которым будете входить в Hivo WA.
+   - `HIVOWA_APP_PASSWORD` — необязательно: пароль на вход в Hivo WA. Без него сайт открывается сразу.
 3. **Actions → «Hivo WA iPhone: выложить на Cloudflare» → Run workflow**.
 4. Адрес будет вида `https://hivowa.<ваш-поддомен>.workers.dev` (виден в Cloudflare и в журнале запуска).
 
