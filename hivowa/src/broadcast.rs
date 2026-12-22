@@ -512,7 +512,8 @@ fn chat_phone(key: &str, record: &serde_json::Value) -> Option<String> {
 /// The statuses of a new install (labels.js `FIRST_STATUSES`).
 fn first_statuses() -> serde_json::Value {
     serde_json::json!([
-        {"id": "new", "name": "Новый", "color": "#1e88e5"},
+        {"id": "urgent", "name": "Срочно", "color": "#e53935"},
+        {"id": "new", "name": "Открыт", "color": "#1e88e5"},
         {"id": "work", "name": "В работе", "color": "#f57c00"},
         {"id": "wait", "name": "Ждёт клиента", "color": "#8e24aa"},
         {"id": "done", "name": "Готово", "color": "#00a884"},
@@ -2158,7 +2159,7 @@ mod tests {
             ]
         );
         assert_eq!((r.no_number, r.labels["VIP"].as_str()), (2, "#e53935"));
-        assert_eq!(r.statuses.as_array().map(Vec::len), Some(4));
+        assert_eq!(r.statuses.as_array().map(Vec::len), Some(5));
         // the user's own statuses: a deleted one is no status, its chat without labels is not offered
         let own = serde_json::json!([{"id": "wait", "name": "Знакомство", "color": "#8e24aa"}]);
         let r = chat_people(&meta, Some(own), &done);

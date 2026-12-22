@@ -1,6 +1,6 @@
-// Скопировано из hivowa/src/labels.js (HEAD, 28169bf) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/labels.js (HEAD, 7907400) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Метки, статусы и заметки in a WhatsApp page (ported from Hivogram's chat folders/notes).
-// A strip under the open chat's header: the dialog's status (Новый / В работе / Ждёт клиента /
+// A strip under the open chat's header: the dialog's status (Срочно / Открыт / В работе / Ждёт клиента /
 // Готово, or the user's own), its labels and a private note. The chat list shows the status and labels next to each
 // chat. Everything stays in this account's own page storage: WhatsApp and the client never see it.
 // Injected into every account page at start (main.rs). The WhatsApp page is React's, so nothing
@@ -11,7 +11,8 @@
   const KEY = 'hv-meta-v1';
   // the statuses a new install has; the user can rename, recolour, reorder, add and delete them (statusEdit)
   const FIRST_STATUSES = [
-    { id: 'new', name: 'Новый', color: '#1e88e5' },
+    { id: 'urgent', name: 'Срочно', color: '#e53935' },
+    { id: 'new', name: 'Открыт', color: '#1e88e5' },
     { id: 'work', name: 'В работе', color: '#f57c00' },
     { id: 'wait', name: 'Ждёт клиента', color: '#8e24aa' },
     { id: 'done', name: 'Готово', color: '#00a884' },

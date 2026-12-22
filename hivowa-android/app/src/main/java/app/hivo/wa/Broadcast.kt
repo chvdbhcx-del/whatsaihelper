@@ -285,7 +285,7 @@ object Broadcast {
     }
 
     /** The statuses of a new install (labels.js FIRST_STATUSES). */
-    private const val FIRST_STATUSES = """[{"id":"new","name":"Новый","color":"#1e88e5"},{"id":"work","name":"В работе","color":"#f57c00"},{"id":"wait","name":"Ждёт клиента","color":"#8e24aa"},{"id":"done","name":"Готово","color":"#00a884"}]"""
+    private const val FIRST_STATUSES = """[{"id":"urgent","name":"Срочно","color":"#e53935"},{"id":"new","name":"Открыт","color":"#1e88e5"},{"id":"work","name":"В работе","color":"#f57c00"},{"id":"wait","name":"Ждёт клиента","color":"#8e24aa"},{"id":"done","name":"Готово","color":"#00a884"}]"""
     private val DIGITS = Regex("[0-9]{8,15}")
 
     /** The number of a chat: its WhatsApp id (<digits>@c.us), or `tel`, which labels.js adds to the «@lid» ones. */
