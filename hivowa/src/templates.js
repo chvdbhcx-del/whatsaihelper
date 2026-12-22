@@ -35,6 +35,7 @@
     } catch (e) { /* below */ }
     if (!norm(f.innerText)) document.execCommand('insertText', false, t);
   };
+  window.__hvPut = put; // labels.js: a draft of the AI
   const choose = (i) => { const it = items[i]; const f = field; close(); if (it && f) put(f, fill(it.text)); };
   const paint = () => {
     if (!box) return;

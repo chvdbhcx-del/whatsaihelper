@@ -29,6 +29,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ai;
+mod aihelp;
 mod autoreply;
 mod broadcast;
 mod groups;
@@ -2107,6 +2108,7 @@ fn page_report<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> bool {
     beat_title(app, id, title)
         || broadcast::on_title(app, title)
         || autoreply::on_title(app, title)
+        || autoreply::on_help(app, id, title)
         || repeat::on_title(app, title)
         || inbox::on_title(app, id, title)
         || hotkey_title(app, title)
@@ -5716,6 +5718,7 @@ mod tests {
             BEAT_TAG,
             broadcast::TITLE_TAG,
             autoreply::TITLE_TAG,
+            aihelp::TITLE_TAG,
             repeat::TITLE_TAG,
             inbox::TITLE_TAG,
             "\u{2063}HVK:",
@@ -5731,6 +5734,7 @@ mod tests {
         assert!(include_str!("broadcast.js").contains("HVB:"));
         assert!(include_str!("autoreply.js").contains("HVA:"));
         assert!(include_str!("repeat.js").contains("HVR:"));
+        assert!(include_str!("labels.js").contains("HVQ:"));
     }
 
     #[test]
