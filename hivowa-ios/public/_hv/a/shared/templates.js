@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/templates.js (HEAD, 1be8eb5) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/templates.js (HEAD, 6e44a29) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Шаблоны in a WhatsApp page: «/» at the start of the message field opens the list of the
 // user's templates above the field (filtered by what follows the «/»); ↑/↓ choose, Enter or Tab or
 // a click puts the template in, Esc closes. {имя} becomes the chat's first name, {дата} and
@@ -36,6 +36,7 @@
     } catch (e) { /* below */ }
     if (!norm(f.innerText)) document.execCommand('insertText', false, t);
   };
+  window.__hvPut = put; // labels.js: a draft of the AI
   const choose = (i) => { const it = items[i]; const f = field; close(); if (it && f) put(f, fill(it.text)); };
   const paint = () => {
     if (!box) return;
