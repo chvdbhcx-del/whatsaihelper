@@ -19,6 +19,8 @@ jobs:
           - {n: max-same-old, repo: maxpatcher, from: hivomax-v0.3.5-build.50, to: hivomax-v0.3.5-build.51, args: '/P /R', app: Hivo Max}
           - {n: max-up-old, repo: maxpatcher, from: hivomax-v0.3.17-build.63, to: hivomax-v0.3.18-build.64, args: '/P /R', app: Hivo Max}
           - {n: space-up, repo: gemspaceallinone, from: v0.1.283, to: v0.1.285, args: '/P /UPDATE /R /ARGS', app: Hivo Space}
+          - {n: weba-same-old, repo: hivogram-builds, from: hivogram-v0.3.3-build.132, to: hivogram-v0.3.3-build.133, args: '/P /R', app: Hivogram}
+          - {n: weba-same-fix, repo: hivogram-builds, from: hivogram-v0.3.3-build.132, to: hivogram-v0.3.3-build.133, args: '/P /R /UPDATE', app: Hivogram}
     name: ${{ matrix.n }}
     steps:
       - shell: pwsh
@@ -70,15 +72,16 @@ jobs:
           }
           Start-Process $old '/S' -Wait
           $exe = (Get-ChildItem $dir -Filter *.exe | Where-Object Name -ne 'uninstall.exe').FullName
+          New-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Force | Out-Null
           Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' $env:APP "`"$exe`""
           $a = Start-Process $exe -PassThru
-          Start-Sleep 15
+          Start-Sleep 10
           State 'old installed and running'
           $before = (Get-FileHash $exe).Hash
           Stop-Process -Id $a.Id -Force -ErrorAction SilentlyContinue
           Write-Host "RUN $new $env:SETUP_ARGS"
           $p = Start-Process $new $env:SETUP_ARGS -PassThru
-          foreach ($s in 5, 15, 40, 60) { Start-Sleep $s; State "+$s s, installer exited=$($p.HasExited)" }
+          foreach ($s in 5, 10, 30) { Start-Sleep $s; State "+$s s, installer exited=$($p.HasExited)" }
           $ok = $p.HasExited -and (Test-Path $exe) -and (Get-FileHash $exe).Hash -ne $before
           Write-Host "RESULT updated by itself: $ok"
           if (-not $ok) {
