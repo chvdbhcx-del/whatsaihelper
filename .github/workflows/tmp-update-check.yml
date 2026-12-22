@@ -17,8 +17,6 @@ jobs:
           - {n: wa-same-old, repo: whatsaihelper, from: hivowa-v0.1.0-build.121, to: hivowa-v0.1.0-build.125, args: '/P /R', app: Hivo WA}
           - {n: wa-same-fix, repo: whatsaihelper, from: hivowa-v0.1.0-build.121, to: hivowa-v0.1.0-build.125, args: '/P /R /UPDATE', app: Hivo WA}
           - {n: max-same-old, repo: maxpatcher, from: hivomax-v0.3.5-build.50, to: hivomax-v0.3.5-build.51, args: '/P /R', app: Hivo Max}
-          - {n: max-up-old, repo: maxpatcher, from: hivomax-v0.3.17-build.63, to: hivomax-v0.3.18-build.64, args: '/P /R', app: Hivo Max}
-          - {n: space-up, repo: gemspaceallinone, from: v0.1.283, to: v0.1.285, args: '/P /UPDATE /R /ARGS', app: Hivo Space}
           - {n: weba-same-old, repo: hivogram-builds, from: hivogram-v0.3.3-build.132, to: hivogram-v0.3.3-build.133, args: '/P /R', app: Hivogram}
           - {n: weba-same-fix, repo: hivogram-builds, from: hivogram-v0.3.3-build.132, to: hivogram-v0.3.3-build.133, args: '/P /R /UPDATE', app: Hivogram}
     name: ${{ matrix.n }}
@@ -67,10 +65,12 @@ jobs:
             Write-Host "  autostart: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').$env:APP)"
             Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$dir*" -or $_.ExecutablePath -like "$pwd*" -or $_.Name -like 'Un*' -or $_.CommandLine -like '*_?=*' } | ForEach-Object {
               Write-Host "  process $($_.ProcessId) $($_.Name): $($_.CommandLine)"
-              [W]::All($_.ProcessId) | ForEach-Object { Write-Host $_ }
+              if ($_.Name -match 'setup|uninst|^Un') { [W]::All($_.ProcessId) | ForEach-Object { Write-Host $_ } }
             }
           }
-          Start-Process $old '/S' -Wait
+          Start-Process $old '/P' -Wait
+          Write-Host "language: $((Get-ItemProperty "HKCU:\Software\Hivo\$env:APP" -ErrorAction SilentlyContinue).'Installer Language')"
+          Get-ChildItem HKCU:\Software -Recurse -Depth 2 -ErrorAction SilentlyContinue | Where-Object { $_.GetValueNames() -contains 'Installer Language' } | ForEach-Object { Write-Host "  $($_.Name) $($_.GetValue('Installer Language'))" }
           $exe = (Get-ChildItem $dir -Filter *.exe | Where-Object Name -ne 'uninstall.exe').FullName
           New-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Force | Out-Null
           Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' $env:APP "`"$exe`""
