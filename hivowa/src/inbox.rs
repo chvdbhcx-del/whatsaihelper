@@ -191,13 +191,15 @@ pub fn on_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> bool {
     true
 }
 
-/// The rail's number: unread chats in the list.
+/// The rail's number: unread chats in the list (of the group the rail shows).
 pub fn unread_chats<R: Runtime>(app: &AppHandle<R>) -> u32 {
+    let groups = app.state::<State>().store.lock_ok().groups.clone();
     engine(app)
         .rows
         .lock_ok()
-        .values()
-        .flat_map(|(_, r)| r.iter())
+        .iter()
+        .filter(|(id, _)| groups.shows(id))
+        .flat_map(|(_, (_, r))| r.iter())
         .filter(|r| r.unread > 0)
         .count() as u32
 }
@@ -240,13 +242,15 @@ pub struct View {
 
 pub fn view<R: Runtime>(app: &AppHandle<R>) -> View {
     let state = app.state::<State>();
-    let accounts: Vec<(String, String, String)> = state
-        .store
-        .lock_ok()
-        .accounts
-        .iter()
-        .map(|a| (a.id.clone(), a.name.clone(), a.color.clone()))
-        .collect();
+    let accounts: Vec<(String, String, String)> = {
+        let store = state.store.lock_ok();
+        store
+            .accounts
+            .iter()
+            .filter(|a| store.groups.shows(&a.id))
+            .map(|a| (a.id.clone(), a.name.clone(), a.color.clone()))
+            .collect()
+    };
     let loaded = |id: &str| {
         state.live.lock_ok().get(id).is_some_and(|l| !l.asleep)
             && app.get_webview(&label_of(id)).is_some()
