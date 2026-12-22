@@ -116,6 +116,9 @@ class Hub(val app: HivoApp) {
         private set
     private var lastCheck = 0L
 
+    /** «Блокировка»: the password over the app. */
+    val lock = Lock(app)
+
     private val guardTemplate by lazy { app.assets.open("guard.js").bufferedReader().use { it.readText() } }
 
     /** Smooth transitions for what WhatsApp shows without one (shared with desktop: hivowa/ui/motion.js); top frame only. */
@@ -435,6 +438,11 @@ class Hub(val app: HivoApp) {
         if (Build.VERSION.SDK_INT >= 33 && !hasPermission(android.Manifest.permission.POST_NOTIFICATIONS)) return
         val nm = app.getSystemService(NotificationManager::class.java)
         val chat = d.chat.ifEmpty { "Чат" }
+        val public = Notification.Builder(app, CH_REMINDERS).setSmallIcon(R.drawable.ic_stat).setColor(a.color.toColorInt())
+            .setContentTitle("Hivo WA").setContentText("Напоминание").setAutoCancel(true).setContentIntent(openIntent(a.id)).build()
+        val id = 3000 + (d.key.hashCode() and 0xffff)
+        // locked: neither the chat's name nor the note, on any screen
+        if (lock.locked) return nm.notify(id, public)
         val note = Notification.Builder(app, CH_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat)
             .setColor(a.color.toColorInt())
@@ -445,12 +453,9 @@ class Hub(val app: HivoApp) {
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentIntent(openIntent(a.id))
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(
-                Notification.Builder(app, CH_REMINDERS).setSmallIcon(R.drawable.ic_stat).setColor(a.color.toColorInt())
-                    .setContentTitle("Hivo WA").setContentText("Напоминание").build(),
-            )
+            .setPublicVersion(public)
             .build()
-        nm.notify(3000 + (d.key.hashCode() and 0xffff), note)
+        nm.notify(id, note)
     }
 
     private fun saveMeta() {
@@ -1085,6 +1090,7 @@ class Hub(val app: HivoApp) {
             .put("accounts", accounts)
             .put("active", store.active ?: JSONObject.NULL)
             .put("settings", store.settings.toJson())
+            .put("lock", JSONObject().put("on", lock.on).put("auto", lock.auto))
             .put("version", version)
             .put("build", BuildConfig.HIVOWA_BUILD)
             .put("multi_profile", multiProfile)
