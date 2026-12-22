@@ -101,7 +101,8 @@ const feature = async (p, act) => {
       await p.click("[data-open=sort]");
       await shot(p, `24-sort-${sfx}`);
       await p.click("#tabs [data-act=settings]");
-      await p.click("[data-open=night]");
+      await p.click("[data-open=ai]");
+      await p.click("[data-ai-mode=plain]");
       await shot(p, `16-night-${sfx}`);
       await p.click("#tabs [data-act=settings]");
       await p.click("[data-open=tpl]");
