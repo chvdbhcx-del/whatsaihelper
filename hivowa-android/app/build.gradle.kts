@@ -6,7 +6,7 @@ plugins {
 // The version lives here; the build number is HIVOWA_BUILD (the CI run, 0 for a hand build).
 // The in-app updater compares both with the hivowa-v<version>-build.<n> releases (one for both apps: the
 // version must equal hivowa/Cargo.toml, hivowa.yml checks it).
-val appVersion = "0.1.0"
+val appVersion = "0.1.1"
 val buildNumber = (System.getenv("HIVOWA_BUILD") ?: "0").toInt()
 require(buildNumber in 0..999) { "HIVOWA_BUILD must be 0..999" }
 val (vMajor, vMinor, vPatch) = appVersion.split(".").map { it.toInt() }
