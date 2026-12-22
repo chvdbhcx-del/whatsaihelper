@@ -32,6 +32,14 @@ const bcView = (phase = 'running') => ({
   current: null,
 });
 
+const S = (id, name, color) => ({ id, name, color });
+const P = (i, name, status, labels = [], account = 'a1', sent = false) => ({ phone: '+7999777' + (4500 + i), name, status, labels, account, sent });
+const people = {
+  statuses: [S('new', 'Новый', '#1e88e5'), S('meet', 'Знакомство', '#8e24aa'), S('work', 'В работе', '#f57c00'), S('no', 'Отказ', '#e53935'), S('done', 'Готово', '#00a884')],
+  labels: { VIP: '#e53935', опт: '#1e88e5' }, no_number: 0,
+  people: [P(1, 'Алексей Корнеев', 'meet'), P(2, 'Анна Соколова', 'meet', ['VIP', 'опт'], 'a2'), P(3, 'Виктор', 'no', [], 'a2'), P(4, 'Елена Мельник', 'work', ['опт']), P(5, 'Ирина Константинопольская', 'meet', ['VIP'], 'a3'), P(6, 'Марина Л.', 'no'), P(7, 'Олег Р.', 'meet', [], 'a1', true), P(8, 'Пётр Волков', 'done')],
+};
+
 const nightView = () => Object.assign(ai.view(), {
   night: { enabled: true, from: '19:00', to: '09:00', zone: 'kyiv', away_min: 10, text: 'Здравствуйте! Спасибо за сообщение. Сейчас нерабочее время — менеджер ответит вам после {до}.', accounts: ['a1', 'a2'], texts: {} },
   night_now: true, away_for: 25,
@@ -43,6 +51,8 @@ function scenarios(demo) {
   return [
     { name: 'bc-1-running-light', scheme: 'light', state: st, bc: bcView(), section: 'bc' },
     { name: 'bc-2-running-dark', scheme: 'dark', state: st, bc: bcView(), section: 'bc' },
+    { name: 'bc-6-people-light', scheme: 'light', state: st, bc: bcView('trial_done'), people, section: 'bc', run: "document.querySelector('[data-f=\"s:meet\"]').click(); document.querySelector('#bcPplAll').click(); document.querySelector('#bcCard1').scrollIntoView({block:'start'})", wait: 900 },
+    { name: 'bc-7-people-dark', scheme: 'dark', state: st, bc: bcView('trial_done'), people, section: 'bc', run: "document.querySelector('#bcCard1').scrollIntoView({block:'start'})", wait: 900 },
     { name: 'bc-3-text-light', scheme: 'light', state: st, bc: bcView('trial_done'), section: 'bc', run: "document.querySelector('#bcText').closest('.card').scrollIntoView({block:'start'})", wait: 900 },
     { name: 'bc-4-accounts-light', scheme: 'light', state: st, bc: bcView(), section: 'bc', run: "document.querySelector('#bcAccounts').closest('.card').scrollIntoView({block:'start'})", wait: 900 },
     { name: 'bc-5-progress-light', scheme: 'light', state: st, bc: bcView(), section: 'bc', run: "document.querySelector('#bcTable').closest('.card').scrollIntoView({block:'start'})", wait: 900 },

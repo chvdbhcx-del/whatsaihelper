@@ -90,9 +90,9 @@ const scenarios = bcOnly ? bcd.scenarios(demo) : rpOnly ? rp.scenarios(demo) : a
       const type = name.endsWith('.css') ? 'text/css' : name.endsWith('.js') ? 'text/javascript' : 'text/html';
       r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(f) });
     });
-    await page.addInitScript(({ state, view, models, test, rpv, bcv, pxv }) => {
+    await page.addInitScript(({ state, view, models, test, rpv, bcv, ppl, pxv }) => {
       // the app's answers to the «ИИ-ответы» and «Повтор» modules (SettingsPanel.kt → AiEngine / RepeatEngine), made up
-      const answer = (cmd) => ({ ai_get: view, ai_set: view, ai_models: models, ai_test: test, ai_detect: { provider: 'openrouter', sure: true }, rp_get: rpv, rp_set: rpv, bc_get: bcv, px_get: pxv, tpl_get: [], night_set: view, groups_set: true, sort_get: { enabled: true, rules: [{ id: 'pinned', on: true }, { id: 'unread', on: true }, { id: 'status', on: true }, { id: 'labels', on: false }, { id: 'done', on: true }] } })[cmd];
+      const answer = (cmd) => ({ ai_get: view, ai_set: view, ai_models: models, ai_test: test, ai_detect: { provider: 'openrouter', sure: true }, rp_get: rpv, rp_set: rpv, bc_get: bcv, bc_chat_people: ppl, px_get: pxv, tpl_get: [], night_set: view, groups_set: true, sort_get: { enabled: true, rules: [{ id: 'pinned', on: true }, { id: 'unread', on: true }, { id: 'status', on: true }, { id: 'labels', on: false }, { id: 'done', on: true }] } })[cmd];
       window.HivoNative = {
         state: () => JSON.stringify(state),
         call: (c, a) => {
@@ -105,7 +105,7 @@ const scenarios = bcOnly ? bcd.scenarios(demo) : rpOnly ? rp.scenarios(demo) : a
         },
       };
       if (bcv) setTimeout(() => window.hvBc && window.hvBc(bcv), 50);
-    }, { state: s.state, view: s.ai || null, models: s.models || null, test: s.test || '', rpv: s.rp || null, bcv: s.bc || null, pxv: s.px || { supported: true, on: false, label: '', login: false, applied: true } });
+    }, { state: s.state, view: s.ai || null, models: s.models || null, test: s.test || '', rpv: s.rp || null, bcv: s.bc || null, ppl: s.people || null, pxv: s.px || { supported: true, on: false, label: '', login: false, applied: true } });
     await page.goto(`https://appassets.local/${s.main ? 'main' : s.chat ? 'chat' : 'settings'}.html`);
     await page.waitForTimeout(300);
     if (s.section) await page.evaluate((x) => hvOpened(x), s.section);

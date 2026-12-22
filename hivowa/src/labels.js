@@ -49,7 +49,20 @@
       setTimeout(() => { if (document.title.startsWith('\u2063HVM:')) document.title = t; }, 30);
     }, 1200);
   };
-  const save = () => { countsAt = 0; try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } report(); draw(); };
+  // WhatsApp keys some chats «…@lid», which is not a phone number: the number comes from WhatsApp's own table
+  // and is kept with the chat's marks (`tel`), the broadcast picks people by it. True when one was added.
+  const addTels = () => {
+    let added = false;
+    for (const [key, r] of Object.entries(meta.chats)) {
+      if (r.tel || !key.endsWith('@lid')) continue;
+      try {
+        const pn = window.require('WAWebApiContact').getPhoneNumber(window.require('WAWebWidFactory').createWid(key));
+        if (pn && /^\d{8,15}$/.test(pn.user)) { r.tel = pn.user; added = true; }
+      } catch (e) { return added; } // WhatsApp is still loading
+    }
+    return added;
+  };
+  const save = () => { countsAt = 0; addTels(); try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } report(); draw(); };
   if (!hadOwn && kept && kept.chats) { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } }
   else if (Object.keys(meta.chats).length && JSON.stringify(kept) !== JSON.stringify(meta)) report();
   // «Восстановить из файла»: the file's labels and notes replace these
@@ -1031,5 +1044,6 @@
   addEventListener('resize', draw); document.addEventListener('scroll', draw, true);
   addEventListener('storage', (e) => { if (e.key === KEY) { meta = load(); draw(); } });
   setInterval(draw, 1500);
+  setInterval(() => { if (addTels()) save(); }, 10000);
   draw();
 })();
