@@ -20,8 +20,8 @@
       const [name, hint] = NAMES[r.id] || [r.id, ''];
       const el = document.createElement('div'); el.className = 'sort-row'; el.setAttribute('role', 'listitem');
       el.innerHTML = `<span class="sort-n">${i + 1}</span><label class="row sw sort-sw"><span><b>${name}</b><small>${hint}</small></span><input type="checkbox"${r.on ? ' checked' : ''}${cfg.enabled ? '' : ' disabled'}><i></i></label>
-        <button class="ai-pp" data-d="-1" title="Выше" aria-label="Поднять правило «${name}»"${i && cfg.enabled ? '' : ' disabled'}>▲</button>
-        <button class="ai-pp" data-d="1" title="Ниже" aria-label="Опустить правило «${name}»"${i < cfg.rules.length - 1 && cfg.enabled ? '' : ' disabled'}>▼</button>`;
+        <button class="ai-pp" data-d="-1" title="Выше" aria-label="Поднять правило «${name}»"${i && cfg.enabled ? '' : ' disabled'}>${hvIcon('up')}</button>
+        <button class="ai-pp" data-d="1" title="Ниже" aria-label="Опустить правило «${name}»"${i < cfg.rules.length - 1 && cfg.enabled ? '' : ' disabled'}>${hvIcon('down')}</button>`;
       el.querySelector('input').addEventListener('change', (e) => { const next = structuredClone(cfg); next.rules[i].on = e.target.checked; save(next); });
       el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => {
         const j = i + Number(b.dataset.d); const next = structuredClone(cfg);

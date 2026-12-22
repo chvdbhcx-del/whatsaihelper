@@ -60,6 +60,13 @@ function seed(H) {
   }));
 }
 
+// «Функции» в нижней капсуле → пункт меню
+const feature = async (p, act) => {
+  await p.click("#tabs [data-act=features]");
+  await p.click(`#fmenu [data-k=${act}]`);
+  await p.waitForTimeout(350);
+};
+
 (async () => {
   const srv = spawn(process.execPath, [path.join(__dirname, "serve.cjs"), String(PORT)], { stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 500));
@@ -81,7 +88,7 @@ function seed(H) {
       await p.waitForTimeout(5000);
       if (!dark) checks.push(["ai sent", JSON.stringify(await fr.evaluate(() => window.__sent))]);
       await shot(p, `10-tabs-${sfx}`);
-      await p.click("#tabs [data-act=ai]");
+      await feature(p, "ai");
       await shot(p, `11-ai-settings-${sfx}`);
       await p.evaluate(() => document.querySelector(".sh-body").scrollTo(0, 620));
       await shot(p, `12-ai-answer-${sfx}`);
@@ -99,13 +106,13 @@ function seed(H) {
       await p.click("#tabs [data-act=settings]");
       await p.click("[data-open=tpl]");
       await shot(p, `17-templates-${sfx}`);
-      await p.click("#tabs [data-act=bcast]");
+      await feature(p, "bcast");
       await shot(p, `18-broadcast-${sfx}`);
       await p.click("[data-bc-tab=list]");
       await shot(p, `19-broadcast-list-${sfx}`);
       await p.click("[data-bc-tab=setup]");
       await shot(p, `20-broadcast-text-${sfx}`);
-      await p.click("#tabs [data-act=inbox]");
+      await feature(p, "inbox");
       await p.waitForTimeout(400);
       await shot(p, `21-inbox-${sfx}`);
       // из «Входящих» в чат: полоса статуса и меток, нижняя панель спрятана
