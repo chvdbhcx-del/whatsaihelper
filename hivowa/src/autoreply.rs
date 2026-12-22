@@ -485,28 +485,44 @@ pub fn badges<R: Runtime>(app: &AppHandle<R>) -> HashMap<String, Badge> {
     let e = engine(app);
     let book = e.book.lock_ok();
     let status = e.status.lock_ok();
-    if !book.config.enabled {
-        return HashMap::new();
-    }
-    book.config
-        .accounts
-        .iter()
-        .map(|id| {
+    let mut all: HashMap<String, Badge> = HashMap::new();
+    // «Автоответ в нерабочее время» works without the AI: the account is marked too
+    if book.night.enabled {
+        for id in &book.night.accounts {
             let paused = book.paused.get(id);
+            all.insert(
+                id.clone(),
+                Badge {
+                    paused: paused.is_some(),
+                    note: match paused {
+                        Some(why) => format!("на паузе: {why}"),
+                        None => format!("в нерабочее время, {}–{}", book.night.from, book.night.to),
+                    },
+                },
+            );
+        }
+    }
+    if book.config.enabled {
+        for id in &book.config.accounts {
+            let paused = book.paused.get(id);
+            if paused.is_none() && !has_key(&book) && all.contains_key(id) {
+                continue; // the AI has no key, the night text still answers
+            }
             let note = match paused {
                 Some(why) => format!("на паузе: {why}"),
                 None if !has_key(&book) => "нет ключа API".into(),
                 None => status.get(id).cloned().unwrap_or_else(|| "включён".into()),
             };
-            (
+            all.insert(
                 id.clone(),
                 Badge {
                     paused: paused.is_some() || !has_key(&book),
                     note,
                 },
-            )
-        })
-        .collect()
+            );
+        }
+    }
+    all
 }
 
 /// Sets each account's «kept awake for the bot» flag and wakes / lets sleep accordingly.

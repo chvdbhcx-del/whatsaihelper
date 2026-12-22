@@ -25,8 +25,10 @@
   let s = window.__hvr;
   if (!s || s.nonce !== job.nonce) s = window.__hvr = { nonce: job.nonce, t: Date.now(), phase: 'start', done: null, oldTitle: s && s.oldTitle };
   const report = (r) => {
+    const text = TAG + job.nonce + ':' + JSON.stringify(r);
+    if (window.__hvSay && window.__hvSay(text)) return; // too long for a title (guard.rs)
     if (!document.title.startsWith(TAG)) s.oldTitle = document.title;
-    document.title = TAG + job.nonce + ':' + JSON.stringify(r);
+    document.title = text;
   };
   if (s.done) { report(s.done); return; }
   const age = Date.now() - s.t;
@@ -86,7 +88,7 @@
   };
   const nameOf = (chat) => norm(chat.formattedTitle || chat.name || (chat.contact && (chat.contact.name || chat.contact.formattedName || chat.contact.pushname)) || '')
     || ('+' + String((chat.id && chat.id.user) || '')).replace(/^\+$/, '');
-  const MEDIA = { image: '🖼 Фото', video: '🎬 Видео', document: '📄 Файл', ptt: '🎤 Голосовое', audio: '🎵 Аудио', sticker: 'Стикер', location: '📍 Место', vcard: '👤 Контакт' };
+  const MEDIA = { image: 'Фото', video: 'Видео', document: 'Файл', ptt: 'Голосовое', audio: 'Аудио', sticker: 'Стикер', location: 'Место', vcard: 'Контакт' };
   function info(chat) {
     const ms = models(chat.msgs).filter((m) => m && m.id && !SYSTEM.has(m.type) && !m.isNotification);
     const out = ms.filter((m) => m.id.fromMe);
@@ -132,11 +134,11 @@
     if (!want || !footer) { if (el) el.remove(); return; }
     if (!el) {
       el = document.createElement('div'); el.id = 'hv-rp';
-      el.setAttribute('style', 'display:flex;align-items:center;gap:10px;padding:7px 16px;font:13px/1.35 Segoe UI,system-ui,sans-serif;'
+      el.setAttribute('style', 'display:flex;align-items:center;gap:10px;padding:7px 16px;font:13px/1.35 Nunito,system-ui,-apple-system,"Segoe UI",sans-serif;'
         + 'background:var(--panel-header-background, #f0f2f5);color:var(--secondary, #667781);border-top:1px solid var(--border-stronger, rgba(134,150,160,.25));');
       el.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" style="flex:none;fill:none;stroke:#00a884;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>'
         + '<span style="flex:1;min-width:0"></span>'
-        + '<button data-a="now" style="flex:none;border:0;background:none;font:inherit;font-weight:500;color:#00a884;padding:5px 10px;border-radius:16px;cursor:pointer">Повторить сейчас</button>'
+        + '<button data-a="now" style="flex:none;border:0;background:none;font:inherit;font-weight:600;color:color-mix(in srgb, #00a884 65%, currentColor);padding:5px 10px;border-radius:16px;cursor:pointer">Повторить сейчас</button>'
         + '<button data-a="cancel" style="flex:none;border:0;background:none;font:inherit;font-weight:500;color:inherit;padding:5px 10px;border-radius:16px;cursor:pointer">Не повторять</button>';
       el.addEventListener('click', (e) => {
         const b = e.target.closest('button'); if (!b || !e.isTrusted) return;

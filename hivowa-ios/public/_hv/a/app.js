@@ -17,7 +17,7 @@
   var KEY = "hv.repeat.v2";
   var CATCH_UP = 3 * 86400000;
   var REAL = { chat: 1, image: 1, video: 1, ptt: 1, audio: 1, document: 1, sticker: 1, vcard: 1, location: 1, multi_vcard: 1 };
-  var LABEL = { image: "📷 Фото", video: "🎥 Видео", ptt: "🎤 Голосовое сообщение", audio: "🎵 Аудио", document: "📄 Документ", sticker: "Стикер", vcard: "👤 Контакт", location: "📍 Геопозиция" };
+  var LABEL = { image: "Фото", video: "Видео", ptt: "Голосовое сообщение", audio: "Аудио", document: "Документ", sticker: "Стикер", vcard: "Контакт", location: "Геопозиция" };
   var ACC = window.__hvAccount || "default";
 
   function host() {
@@ -225,15 +225,20 @@
   }
 
   async function fire(w, manual) {
+    if (st.done[w.chatId]) return;
+    // Ещё до отправки: второго повтора этому чату не будет, даже если WhatsApp вернёт ошибку
+    // (сообщение могло уйти) или приложение закроют на середине.
+    st.done[w.chatId] = { ts: Date.now(), result: "error" };
+    if (st.daily.date !== today()) st.daily = { date: today(), count: 0 };
+    st.daily.count++;
+    save();
     try {
       var id = await resend(w.chat, w.msg);
       if (id) st.mine[id] = 1;
       st.done[w.chatId] = { ts: Date.now(), result: "sent" };
-      if (st.daily.date !== today()) st.daily = { date: today(), count: 0 };
-      st.daily.count++;
       log({ chatId: w.chatId, name: w.name, result: "sent", preview: w.preview, manual: !!manual });
     } catch (e) {
-      log({ chatId: w.chatId, name: w.name, result: "error", reason: String((e && e.message) || e), preview: w.preview });
+      log({ chatId: w.chatId, name: w.name, result: "error", reason: "проверьте чат вручную, ещё раз не отправится (" + String((e && e.message) || e).slice(0, 200) + ")", preview: w.preview });
     }
     waiting = waiting.filter(function (x) {
       return !st.done[x.chatId];
@@ -468,7 +473,8 @@
     var Q = req("WAWebQueryExistsJob");
     if (Q && (Q.queryWidExists || Q.queryExists)) {
       var ex = null;
-      try { ex = Q.queryWidExists ? await Q.queryWidExists(wid) : await Q.queryExists(wid); } catch (e) { ex = null; }
+      try { ex = Q.queryWidExists ? await Q.queryWidExists(wid) : await Q.queryExists(wid); }
+      catch (e) { return { r: "failed", note: "не удалось проверить номер: " + String((e && e.message) || e).slice(0, 150) }; } // нет связи, а не «нет в WhatsApp»
       if (ex === null || ex === undefined || ex === false || (ex && ex.wid === undefined && ex.exists === false)) return { r: "not_found", note: "номера нет в WhatsApp" };
       if (ex && ex.wid) wid = ex.wid;
     }

@@ -7,6 +7,9 @@
     <color name="fg2">#B3E9EDEF</color>
     <color name="sep">#2E8696A0</color>
     <color name="accent">#00A884</color>
+    <!-- under white text and digits (4.5:1 or more), and the accent as a text colour -->
+    <color name="accent_fill">#008069</color>
+    <color name="accent_text">#00A884</color>
     <color name="badge_muted">#5F6368</color>
     <color name="honey">#F2A73B</color>
 </resources>

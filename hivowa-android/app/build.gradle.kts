@@ -85,6 +85,8 @@ kotlin {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
+    // the three buttons of the capsule (Dock) as separate ones for TalkBack
+    implementation("androidx.customview:customview:1.1.0")
     implementation("androidx.webkit:webkit:1.18.0")
     // Ed25519 + BLAKE2b for the minisign signature of updates (R8 keeps only what is used)
     implementation("org.bouncycastle:bcprov-jdk18on:1.82")
@@ -104,7 +106,7 @@ val hivoUi = tasks.register<Copy>("hivoUi") {
         into("ui")
     }
     from(rootProject.file("../hivowa/src")) {
-        include("autoreply.js", "broadcast.js", "repeat.js", "templates.js", "labels.js", "personal.js")
+        include("font.js", "autoreply.js", "broadcast.js", "repeat.js", "templates.js", "labels.js", "personal.js")
         into("inject")
     }
 }

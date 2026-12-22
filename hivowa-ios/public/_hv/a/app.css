@@ -1,4 +1,6 @@
 /* Hivo WA для iPhone: внутри WhatsApp Web — одна колонка на телефоне и плашка «Авто-повтор» в чате. */
+/* Nunito для своих элементов Hivo внутри страницы (метки, шаблоны) */
+@font-face{font-family:"Nunito";src:url("/_hv/a/fonts/Nunito.woff2") format("woff2");font-weight:200 1000;font-display:swap}
 :root{--hv-acc:#00a884;--hv-acc2:#008069;--hv-warn:#b26b00;--hv-bg:#f0f2f5;--hv-card:#fff;--hv-t1:#111b21;--hv-t2:#667781;--hv-line:#e9edef}
 @media (prefers-color-scheme:dark){:root{--hv-acc2:#21c063;--hv-warn:#f0b232;--hv-bg:#0b141a;--hv-card:#111b21;--hv-t1:#e9edef;--hv-t2:#8696a0;--hv-line:#222d34}}
 html.dark,body.dark{--hv-acc2:#21c063;--hv-warn:#f0b232;--hv-bg:#0b141a;--hv-card:#111b21;--hv-t1:#e9edef;--hv-t2:#8696a0;--hv-line:#222d34}
@@ -19,7 +21,7 @@ body.hv-mobile .hv-back{display:flex;align-items:center;justify-content:center;f
 body.hv-mobile [contenteditable="true"],body.hv-mobile input,body.hv-mobile textarea,body.hv-mobile select{font-size:16px!important}
 
 .hv-acts{display:flex;gap:18px;margin-top:7px}
-.hv-acts button{border:0;background:none;padding:0;color:var(--hv-acc2);font-weight:600;font-size:14.5px;cursor:pointer}.hv-acts button.mute{color:var(--hv-t2)}
+.hv-acts button{border:0;background:none;padding:0;color:var(--hv-acc2);font-weight:600;font-size:15px;cursor:pointer}.hv-acts button.mute{color:var(--hv-t2)}
 
 /* ---------- плашка в чате ---------- */
 .hv-chatbar{margin:6px 10px;background:var(--hv-card);color:var(--hv-t1);border:1px solid var(--hv-line);border-radius:12px;padding:10px 14px;font:14px/1.35 -apple-system,system-ui,sans-serif;position:relative;z-index:2}

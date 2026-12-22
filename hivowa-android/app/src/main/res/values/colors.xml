@@ -8,7 +8,10 @@
     <color name="fg2">#AD111B21</color>
     <color name="sep">#478696A0</color>
     <color name="accent">#00A884</color>
-    <color name="badge_muted">#8696A0</color>
+    <!-- under white text and digits (4.5:1 or more), and the accent as a text colour -->
+    <color name="accent_fill">#008069</color>
+    <color name="accent_text">#008069</color>
+    <color name="badge_muted">#667781</color>
     <!-- Hivo family honey (brand-honey in Hivogram design tokens) -->
     <color name="honey">#E0861A</color>
 </resources>

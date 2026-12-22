@@ -144,8 +144,19 @@ const ASK_HEIGHT: f64 = 184.0;
 const MAX_ORIGINS: &[&str] = &["https://web.whatsapp.com"];
 /// Entry / exit animations for the WhatsApp page (shared with the Android app).
 /// «/» templates in the message field (src/templates.js), the list put in at start.
+/// Nunito for our own elements in the page (src/font.js), made from the bytes: no request.
+static FONT_SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    use base64::Engine;
+    include_str!("font.js").replace(
+        "__FONT__",
+        &base64::engine::general_purpose::STANDARD
+            .encode(include_bytes!("../ui/fonts/Nunito.woff2")),
+    )
+});
 const TEMPLATES_SCRIPT: &str = include_str!("templates.js");
 /// Метки, статусы и заметки: kept in each account page's own storage.
+/// Smooth transitions for what WhatsApp shows without one (ui/motion.js); top frame only.
+const MOTION_SCRIPT: &str = include_str!("../ui/motion.js");
 const LABELS_SCRIPT: &str = include_str!("labels.js");
 /// «Только личные сообщения» of one account.
 const PERSONAL_SCRIPT: &str = include_str!("personal.js");
@@ -534,7 +545,7 @@ fn restore_into(store: &mut Store, b: Backup) -> Result<(usize, usize), String> 
             updated += 1;
         } else {
             if store.accounts.len() >= MAX_ACCOUNTS {
-                break;
+                continue; // no room for a new one; the ones that are here still get their data
             }
             let id = if id_bytes(&a.id).is_some() {
                 a.id.clone()
@@ -563,7 +574,7 @@ fn restore_into(store: &mut Store, b: Backup) -> Result<(usize, usize), String> 
         }
     }
     if let Some(s) = b.settings {
-        store.settings = s;
+        store.settings = s.clamp();
     }
     if !b.templates.is_empty() {
         store.templates = b.templates.into_iter().take(TEMPLATES_MAX).collect();
@@ -897,6 +908,8 @@ struct Snapshot {
     pool: pool::View,
     version: String,
     build: u64,
+    /// The app's files are not being saved: why (empty = all is well).
+    save_problem: String,
 }
 
 const COLORS: &[&str] = &[
@@ -1087,6 +1100,28 @@ fn place_profile<R: Runtime>(_app: &AppHandle<R>, _id: &str) -> bool {
     true
 }
 
+/// Why the app's files are not being saved now (a full or write-protected disk, a file that could not
+/// be read at start); empty = all is well. The settings page and the rail tell the user.
+static SAVE_PROBLEM: Mutex<String> = Mutex::new(String::new());
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+pub(crate) fn save_problem(text: String) {
+    *SAVE_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()) = text;
+}
+
+/// A module's file could not be read at start and is left as it is in this run.
+pub(crate) fn note_unreadable(path: &std::path::Path) {
+    save_problem(format!(
+        "Файл {} повреждён. Hivo WA его не перезаписывает, поэтому изменения после перезапуска пропадут.",
+        file_name(path)
+    ));
+}
+
 /// Reads a JSON file of the app (accounts.json, autoreply.json, repeat.json, broadcast.json) or its
 /// `.json.bak` (the copy before the last save). `Ok(None)`: neither exists, a fresh start.
 /// `Err(())`: there is a file but neither it nor the copy can be read (a broken disk, a file from a
@@ -1119,6 +1154,7 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned>(
             Ok(v) => Ok(v),
             Err(e) => {
                 log_line(&format!("{} cannot be read ({e})", bak.display()));
+                note_unreadable(path);
                 let _ = std::fs::copy(&bak, path.with_extension("json.bad"));
                 Err(())
             }
@@ -1134,6 +1170,7 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned>(
                     Ok(Some(v))
                 }
                 _ => {
+                    note_unreadable(path);
                     log_line(&format!(
                         "{} cannot be read ({e}) and has no usable copy: kept as .json.bad, \
                          nothing is saved over it in this run",
@@ -1148,17 +1185,30 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned>(
 
 /// Writes a JSON file of the app: to a temp file first, the previous one stays as `.json.bak`.
 pub(crate) fn save_json(path: &std::path::Path, data: &[u8]) {
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, data).is_err() {
+    if let Err(e) = write_json(path, data) {
+        log_line(&format!("{} is not saved: {e}", path.display()));
+        save_problem(format!(
+            "Не удалось сохранить {}: {e}. Проверьте место на диске.",
+            file_name(path)
+        ));
         return;
     }
+    let mut p = SAVE_PROBLEM.lock().unwrap_or_else(|e| e.into_inner());
+    if p.starts_with("Не удалось сохранить") {
+        p.clear();
+    }
+}
+
+fn write_json(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, data)?;
     if path.exists() {
         let _ = std::fs::copy(path, path.with_extension("json.bak"));
     }
-    let _ = std::fs::rename(&tmp, path);
+    std::fs::rename(&tmp, path)
 }
 
 fn load_store<R: Runtime>(app: &AppHandle<R>) -> Store {
@@ -1494,6 +1544,14 @@ fn media_decide<R: Runtime>(
     }
 }
 
+/// A `chrome.webview.postMessage` that WhatsApp's own page sent.
+#[cfg(windows)]
+fn from_page(source: &str) -> bool {
+    Url::parse(source)
+        .ok()
+        .is_some_and(|u| u.scheme() == "https" && host_allowed(&u))
+}
+
 /// The page could not get a device although the account allows it (guard.rs waits a few seconds
 /// first, so a fallback that WhatsApp's call code tries next, such as another microphone, is not
 /// reported). Only when Windows' own privacy switch is off does the hint say Windows refused;
@@ -1501,10 +1559,7 @@ fn media_decide<R: Runtime>(
 /// and the hint says that. `media-ok` (the page got the device after all) takes the hint away.
 #[cfg(windows)]
 fn media_error<R: Runtime>(app: &AppHandle<R>, id: &str, source: &str, text: &str) {
-    let trusted = Url::parse(source)
-        .ok()
-        .is_some_and(|u| u.scheme() == "https" && host_allowed(&u));
-    if !trusted {
+    if !from_page(source) {
         return;
     }
     let mut parts = text.split(':').skip(1);
@@ -1781,6 +1836,9 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         .initialization_script_for_all_frames(guard::init_script(settings.files, &media))
         // «/» templates in the message field (src/templates.js); top frame only.
+        // Smooth transitions for what WhatsApp shows without one (ui/motion.js); top frame only.
+        .initialization_script(MOTION_SCRIPT)
+        .initialization_script(FONT_SCRIPT.as_str())
         .initialization_script(templates_script(app))
         .initialization_script(labels_script(app, id))
         .initialization_script(PERSONAL_SCRIPT.replace(
@@ -1844,14 +1902,7 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
         .on_document_title_changed({
             let id = id.to_string();
             move |webview: Webview<R>, title: String| {
-                if !beat_title(webview.app_handle(), &id, &title)
-                    && !broadcast::on_title(webview.app_handle(), &title)
-                    && !autoreply::on_title(webview.app_handle(), &title)
-                    && !repeat::on_title(webview.app_handle(), &title)
-                    && !inbox::on_title(webview.app_handle(), &id, &title)
-                    && !hotkey_title(webview.app_handle(), &title)
-                    && !meta_title(webview.app_handle(), &id, &title)
-                {
+                if !page_report(webview.app_handle(), &id, &title) {
                     on_title(webview.app_handle(), &id, &title)
                 }
             }
@@ -1904,6 +1955,19 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
     }
 }
 
+/// What our own scripts in an account page say through its title (or, when it is long, through
+/// `__hvSay`, guard.rs). True = it was ours, not a title. Every module has a tag of its own; the
+/// first one that knows the tag takes the report.
+fn page_report<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> bool {
+    beat_title(app, id, title)
+        || broadcast::on_title(app, title)
+        || autoreply::on_title(app, title)
+        || repeat::on_title(app, title)
+        || inbox::on_title(app, id, title)
+        || hotkey_title(app, title)
+        || meta_title(app, id, title)
+}
+
 /// Our microphone / camera handler and the «sound is playing» flag for an account page.
 #[cfg(windows)]
 fn hook_media<R: Runtime>(app: &AppHandle<R>, webview: &Webview<R>, id: &str) {
@@ -1937,7 +2001,13 @@ fn hook_media<R: Runtime>(app: &AppHandle<R>, webview: &Webview<R>, id: &str) {
                     });
                 }
             },
-            move |source, text| media_error(&a2, &id2, &source, &text),
+            move |source, text| match text.strip_prefix("hivowa:say:") {
+                Some(report) if from_page(&source) => {
+                    page_report(&a2, &id2, report);
+                }
+                Some(_) => {}
+                None => media_error(&a2, &id2, &source, &text),
+            },
         );
     });
 }
@@ -2466,14 +2536,14 @@ fn memory_guard<R: Runtime>(app: &AppHandle<R>, memory: Option<u32>, now: Instan
 // An awake account page can die without WebView2 saying so (ProcessFailed covers crashed page
 // processes only): it stays white, on about:blank, on a network error page after a proxy hiccup,
 // or WhatsApp never finishes loading. Every `BEAT_EVERY` the page is asked for a sign of life
-// through the title channel (`BEAT_JS` → "\u{2063}HVB:<ui><online>"); one that does not answer for
+// through the title channel (`BEAT_JS` → "\u{2063}HVP:<ui><online>"); one that does not answer for
 // `BEAT_SILENT`, or answers but shows no WhatsApp for `STUCK_AFTER`, is loaded again, with a longer
 // grace after each reload; more than `WATCH_MAX` reloads within `WATCH_WINDOW` put the account to
 // sleep (the open one is just left alone). Model: Hivogram's frameWatchdog.ts.
 
-const BEAT_TAG: &str = "\u{2063}HVB:";
+const BEAT_TAG: &str = "\u{2063}HVP:";
 /// The page answers with 1/0 «WhatsApp shows something» (https, a real DOM) and 1/0 «online».
-const BEAT_JS: &str = r#"(() => { try { const t = document.title; if (t.startsWith('\u2063')) return; const b = document.body; const n = b ? b.getElementsByTagName('*').length : 0; const ui = location.protocol === 'https:' && n >= 8 ? 1 : 0; document.title = '\u2063HVB:' + ui + (navigator.onLine ? 1 : 0); setTimeout(() => { if (document.title.startsWith('\u2063HVB:')) document.title = t; }, 30); } catch (_) {} })();"#;
+const BEAT_JS: &str = r#"(() => { try { const t = document.title; if (t.startsWith('\u2063')) return; const b = document.body; const n = b ? b.getElementsByTagName('*').length : 0; const ui = location.protocol === 'https:' && n >= 8 ? 1 : 0; document.title = '\u2063HVP:' + ui + (navigator.onLine ? 1 : 0); setTimeout(() => { if (document.title.startsWith('\u2063HVP:')) document.title = t; }, 30); } catch (_) {} })();"#;
 const BEAT_EVERY: Duration = Duration::from_secs(15);
 /// No answer for this long (4 asks) after the grace: the page hangs or is gone.
 const BEAT_SILENT: Duration = Duration::from_secs(60);
@@ -2485,7 +2555,7 @@ const STUCK_AFTER: Duration = Duration::from_secs(120);
 const WATCH_WINDOW: Duration = Duration::from_secs(600);
 const WATCH_MAX: usize = 3;
 
-/// "\u{2063}HVB:…" from an account page: its sign of life.
+/// "\u{2063}HVP:…" from an account page: its sign of life.
 fn beat_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> bool {
     let Some(rest) = title.strip_prefix(BEAT_TAG) else {
         return false;
@@ -2879,6 +2949,10 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
         panel_repeat,
         panel_inbox,
         panel_all,
+        save_problem: SAVE_PROBLEM
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone(),
         inbox_unread,
         repeat: rp,
         broadcasting,
@@ -5282,6 +5356,43 @@ mod tests {
         assert!(!awake.contains(&"d".to_string()) && awake.contains(&"a".to_string()));
         l.get_mut("d").unwrap().wake_until = Some(now + Duration::from_secs(30));
         assert!(awake_set(&store, &l, now).contains(&"d".to_string()));
+    }
+
+    /// The watchdog once took the broadcast's tag («HVB:»), and every result of a sending was lost.
+    #[test]
+    fn every_module_has_a_tag_of_its_own() {
+        let tags = [
+            BEAT_TAG,
+            broadcast::TITLE_TAG,
+            autoreply::TITLE_TAG,
+            repeat::TITLE_TAG,
+            inbox::TITLE_TAG,
+            "\u{2063}HVK:",
+            "\u{2063}HVM:",
+        ];
+        for (i, a) in tags.iter().enumerate() {
+            for b in &tags[i + 1..] {
+                assert!(!a.starts_with(b) && !b.starts_with(a), "{a} / {b}");
+            }
+        }
+        // and the page scripts write with those very tags
+        assert!(BEAT_JS.contains("HVP:") && !BEAT_JS.contains("HVB:"));
+        assert!(include_str!("broadcast.js").contains("HVB:"));
+        assert!(include_str!("autoreply.js").contains("HVA:"));
+        assert!(include_str!("repeat.js").contains("HVR:"));
+    }
+
+    #[test]
+    fn a_failed_write_is_told_and_a_good_one_clears_it() {
+        let dir = std::env::temp_dir().join(format!("hivo-save-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // the folder's place is taken by a file: nothing can be written there
+        std::fs::write(dir.join("busy"), b"x").unwrap();
+        save_json(&dir.join("busy").join("state.json"), b"{}");
+        assert!(SAVE_PROBLEM.lock().unwrap().contains("state.json"));
+        save_json(&dir.join("state.json"), b"{}");
+        assert!(SAVE_PROBLEM.lock().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
