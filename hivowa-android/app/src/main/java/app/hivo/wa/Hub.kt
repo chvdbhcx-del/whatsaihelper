@@ -500,11 +500,8 @@ class Hub(val app: HivoApp) {
     private fun newestStatuses(): Pair<JSONArray, Long>? =
         meta.values.mapNotNull { m -> m.optJSONArray("statuses")?.let { it to m.optLong("statusesAt") } }.maxByOrNull { it.second }
 
-    /** «Из своих чатов» of the broadcast: the labels and statuses that have numbered chats. */
-    fun chatFilters(): JSONArray = Broadcast.chatFilters(meta.values, newestStatuses()?.first)
-
-    /** The people of the chats with this label or status, one «+номер;имя» line each. */
-    fun chatsOf(filter: String): String = Broadcast.fromChats(meta.values, filter)
+    /** «По статусу» of the broadcast: the people of the own chats with a status or a label. */
+    fun chatPeople(done: Set<String>): JSONObject = Broadcast.chatPeople(meta, newestStatuses()?.first, done)
 
     /** What a page gets at its start: its own copy, with the newest statuses of all accounts. */
     private fun metaForPage(id: String): JSONObject? {

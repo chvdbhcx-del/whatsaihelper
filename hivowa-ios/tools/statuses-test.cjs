@@ -1,4 +1,4 @@
-// Свои статусы и «Из своих чатов» на iPhone, на макете (tools/serve.cjs): набор один на все аккаунты,
+// Свои статусы и рассылка «По статусу» на iPhone, на макете (tools/serve.cjs): набор один на все аккаунты,
 // «Входящие» берут его названия, рассылка берёт людей из чатов с меткой или статусом.
 // Запуск: NODE_PATH=$(npm root -g) node tools/statuses-test.cjs  (SHOT_DIR=… для снимков)
 const { chromium } = require("playwright");
@@ -16,7 +16,8 @@ function seed() {
   }));
   localStorage.setItem("hv:a1:hv-meta-v1", JSON.stringify({
     labels: [{ name: "Опт", color: "#1e88e5" }],
-    chats: { "79120000002@c.us": { name: "Алексей К.", status: "work", labels: ["Опт"], note: "" }, "79120000005@c.us": { name: "Марина Л.", status: "wait", labels: [], note: "" } },
+    chats: { "79120000002@c.us": { name: "Алексей К.", status: "work", labels: ["Опт"], note: "" }, "79120000005@c.us": { name: "Марина Л.", status: "wait", labels: [], note: "" },
+      "111222333444555@lid": { name: "Вера", status: "work", labels: [], note: "", tel: "79120000099" }, "999222333444555@lid": { name: "Без номера", status: "work", labels: [], note: "" } },
   }));
 }
 (async () => {
@@ -43,15 +44,28 @@ function seed() {
     const lines = await p.evaluate(() => { window.__hvShell.openSheet("bcast"); return window.__hvShell.ext.bcast.render(); });
     check("рассылка открывается", /Отправка/.test(lines));
     await p.locator('[data-bc-tab="list"]').click();
-    const opts = await p.locator("[data-bc-chats] option").allTextContents();
-    check("«Из своих чатов»: статусы с новыми названиями и метки", opts.join("|") === "Из своих чатов…|Статус «Считаем» (1)|Статус «Думает» (1)|Метка «Опт» (1)", opts);
-    if (opts.length > 1) {
-      await p.locator("[data-bc-chats]").selectOption("status:work");
-      check("люди попадают в поле", (await p.locator("#bcImport").inputValue()) === "+79120000002, Алексей К.", await p.locator("#bcImport").inputValue());
-      if (process.env.SHOT_DIR) await p.screenshot({ path: path.join(process.env.SHOT_DIR, "bcast-chats.png") });
-      await p.locator('[data-bc="import"]').click();
-      check("и в очередь", /Добавлено: 1/.test(await p.locator(".sh-body").innerText()));
-    }
+    const chips = await p.locator("#bcPeople .chip").allTextContents();
+    check("фишки: все свои статусы и метки", chips.join("|") === "Все 3|Лид 0|Считаем 2|Думает 1|Готово 0|# Опт 1", chips);
+    check("чат без номера назван", /Без номера телефона: 1/.test(await p.locator("#bcPeople").innerText()));
+    await p.locator("#bcImport").fill("+79120000077, Своё поле");
+    await p.locator('[data-f="s:work"]').click();
+    check("под статусом только его люди, @lid с номером тоже", (await p.locator(".bc-person b").allTextContents()).join() === "Алексей К.,Вера", await p.locator(".bc-person b").allTextContents());
+    await p.locator("#bcPplQ").click();
+    await p.keyboard.type("вер");
+    check("поиск по имени, поле держит фокус", (await p.locator(".bc-person b").allTextContents()).join() === "Вера" && (await p.evaluate(() => document.activeElement.id)) === "bcPplQ");
+    await p.locator("#bcPplQ").fill("0002");
+    check("поиск по номеру", (await p.locator(".bc-person b").allTextContents()).join() === "Алексей К.");
+    await p.locator("#bcPplQ").fill("");
+    await p.locator(".bc-person input").first().check();
+    check("счёт отмеченных", /\(1\)/.test(await p.locator('[data-bc="addpicked"]').innerText()));
+    await p.locator('[data-bc="pickall"]').click();
+    check("поле номеров не стёрлось", (await p.locator("#bcImport").inputValue()) === "+79120000077, Своё поле");
+    if (process.env.SHOT_DIR) await p.screenshot({ path: path.join(process.env.SHOT_DIR, "bcast-people.png") });
+    await p.locator('[data-bc="addpicked"]').click();
+    check("люди в очереди", (await p.evaluate(() => window.__hvBc.state().list.map((x) => x.phone + x.name + x.status).join())) === "79120000002Алексей К.pending,79120000099Вераpending", await p.evaluate(() => window.__hvBc.state().list));
+    check("второй раз их не отметить", (await p.locator(".bc-person.off input:disabled").count()) === 2);
+    await p.evaluate(() => { const B = window.__hvBc.state(); B.list = []; B.done["79120000002"] = 1; window.__hvShell.renderSheet(); });
+    check("кому уже писали, тех не отметить", /уже писали/.test(await p.locator(".bc-person.off").innerText()));
     check("нет ошибок на странице", !errs.length, errs);
   } finally { await b.close(); srv.kill(); }
   process.exit(failed ? 1 : 0);

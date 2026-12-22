@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/templates.js (HEAD, 6e44a29) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/templates.js (HEAD, a99678a) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Шаблоны in a WhatsApp page: «/» at the start of the message field opens the list of the
 // user's templates above the field (filtered by what follows the «/»); ↑/↓ choose, Enter or Tab or
 // a click puts the template in, Esc closes. {имя} becomes the chat's first name, {дата} and

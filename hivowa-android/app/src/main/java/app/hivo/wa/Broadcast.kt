@@ -285,47 +285,36 @@ object Broadcast {
     }
 
     /** The statuses of a new install (labels.js FIRST_STATUSES). */
-    private val FIRST_STATUSES = mapOf("new" to "Новый", "work" to "В работе", "wait" to "Ждёт клиента", "done" to "Готово")
-    private val NUMBER = Regex("^([0-9]{8,15})@c\\.us$")
+    private const val FIRST_STATUSES = """[{"id":"new","name":"Новый","color":"#1e88e5"},{"id":"work","name":"В работе","color":"#f57c00"},{"id":"wait","name":"Ждёт клиента","color":"#8e24aa"},{"id":"done","name":"Готово","color":"#00a884"}]"""
+    private val DIGITS = Regex("[0-9]{8,15}")
 
-    /** The numbered chats of all accounts (labels.js records): the number and the record. */
-    private fun numbered(meta: Collection<JSONObject>): List<Pair<String, JSONObject>> = meta.flatMap { m ->
-        val chats = m.optJSONObject("chats") ?: return@flatMap emptyList()
-        chats.keys().asSequence().mapNotNull { key ->
-            val digits = NUMBER.find(key)?.groupValues?.get(1) ?: return@mapNotNull null
-            chats.optJSONObject(key)?.let { digits to it }
-        }.toList()
-    }
+    /** The number of a chat: its WhatsApp id (<digits>@c.us), or `tel`, which labels.js adds to the «@lid» ones. */
+    private fun chatPhone(key: String, r: JSONObject): String? =
+        (if (key.endsWith("@c.us")) key.removeSuffix("@c.us") else r.optString("tel")).takeIf { DIGITS.matches(it) }?.let { "+$it" }
 
-    private fun labelsOf(r: JSONObject): List<String> = r.optJSONArray("labels")?.let { l -> List(l.length()) { l.optString(it) } } ?: emptyList()
-
-    /** What «Из своих чатов» offers, as broadcast::chat_filters on Windows: [filter, count, name]. */
-    fun chatFilters(meta: Collection<JSONObject>, statuses: JSONArray?): JSONArray {
-        val names = statuses?.let { l -> (0 until l.length()).mapNotNull { l.optJSONObject(it) }.associate { it.optString("id") to it.optString("name") } } ?: FIRST_STATUSES
-        val count = java.util.TreeMap<String, Int>()
-        for ((_, r) in numbered(meta)) {
-            val st = r.optString("status")
-            if (st in names) count.merge("status:$st", 1, Int::plus)
-            labelsOf(r).forEach { count.merge("label:$it", 1, Int::plus) }
-        }
-        val out = JSONArray()
-        count.forEach { (f, n) ->
-            val v = f.substringAfter(':')
-            out.put(JSONArray().put(f).put(n).put(if (f.startsWith("status:")) names[v] else v))
-        }
-        return out
-    }
-
-    /** broadcast::from_chats on Windows: «label:<name>» or «status:<id>» to «+номер;имя» lines. */
-    fun fromChats(meta: Collection<JSONObject>, filter: String): String {
-        val want = filter.substringAfter(':')
-        return numbered(meta).filter { (_, r) ->
-            when (filter.substringBefore(':')) {
-                "label" -> want in labelsOf(r)
-                "status" -> want.isNotEmpty() && r.optString("status") == want
-                else -> false
+    /** «По статусу», as broadcast::chat_people on Windows: the people of the own chats with a status or a label. */
+    fun chatPeople(meta: Map<String, JSONObject>, own: JSONArray?, done: Set<String>): JSONObject {
+        val statuses = own ?: JSONArray(FIRST_STATUSES)
+        val known = (0 until statuses.length()).mapNotNull { statuses.optJSONObject(it)?.optString("id") }.toSet()
+        val colors = JSONObject()
+        val people = ArrayList<JSONObject>()
+        var noNumber = 0
+        for ((account, m) in meta) {
+            m.optJSONArray("labels")?.let { l -> for (i in 0 until l.length()) l.optJSONObject(i)?.let { colors.put(it.optString("name"), it.optString("color")) } }
+            val chats = m.optJSONObject("chats") ?: continue
+            for (key in chats.keys()) {
+                val r = chats.optJSONObject(key) ?: continue
+                val status = r.optString("status").takeIf { it in known } ?: ""
+                val labels = r.optJSONArray("labels") ?: JSONArray()
+                if (key.endsWith("@g.us") || (status.isEmpty() && labels.length() == 0)) continue
+                val phone = chatPhone(key, r)
+                if (phone == null) { noNumber++; continue }
+                people += JSONObject().put("phone", phone).put("name", r.optString("name").replace(Regex("[;,\\t\\n]"), " ").take(60))
+                    .put("account", account).put("status", status).put("labels", labels).put("sent", phone in done)
             }
-        }.joinToString("") { (digits, r) -> "+$digits;" + r.optString("name").replace(Regex("[;,\\t\\n]"), " ").take(60) + "\n" }
+        }
+        people.sortBy { it.optString("name").lowercase() }
+        return JSONObject().put("statuses", statuses).put("labels", colors).put("people", JSONArray(people)).put("no_number", noNumber)
     }
 
     /** One person per line: a number and, optionally, a name, split by ; , or tab. Headers and empty lines skipped. */

@@ -179,8 +179,14 @@ var AI_MODELS = {
       g.fillStyle = 'rgba(255,255,255,0.9)'; g.font = '120px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(pal[2], 240, 180);
       return (await c.convertToBlob({ type: 'image/png' })).arrayBuffer();
     },
-    bc_chat_filters: () => [['label:VIP', 12, 'VIP'], ['label:опт', 5, 'опт'], ['status:wait', 3, 'Ждёт клиента']],
-    bc_chats_list: () => '+79991234567;Анна Соколова\n+79991234568;Пётр Волков\n+79991234569;Ирина К.\n',
+    // «По статусу»: the user's own statuses; scenario «bcnostatus» = nobody has one yet
+    bc_chat_people: () => {
+      const P = (i, name, status, labels = [], account = 'a1', sent = false) => ({ phone: '+7999123' + (4500 + i), name, status, labels, account, sent });
+      return { statuses: [{ id: 'new', name: 'Новый', color: '#1e88e5' }, { id: 'meet', name: 'Знакомство', color: '#8e24aa' }, { id: 'work', name: 'В работе', color: '#f57c00' }, { id: 'no', name: 'Отказ', color: '#e53935' }, { id: 'done', name: 'Готово', color: '#00a884' }],
+        labels: { VIP: '#e53935', опт: '#1e88e5' }, no_number: /bcnostatus/.test(H().scen) ? 0 : 2,
+        people: /bcnostatus/.test(H().scen) ? [] : [P(1, 'Алексей Корнеев', 'meet'), P(2, 'Анна Соколова', 'meet', ['VIP', 'опт'], 'a2'), P(3, 'Виктор', 'no', [], 'a2'), P(4, 'Елена Мельник', 'work', ['опт']), P(5, 'Ирина Константинопольская-Задунайская', 'meet', ['VIP'], 'a4'), P(6, 'Марина Л.', 'no'), P(7, 'Олег Р.', 'meet', [], 'a1', true), P(8, 'Пётр Волков', 'done'), P(9, '', 'meet', [], 'a3')] };
+    },
+    bc_import: ({ text }) => { H().bcImported = text; return { added: text.split('\n').filter(Boolean).length, duplicates: 0, already_sent: 0, invalid: [], too_many: 0 }; },
     bc_get: () => {
       const now = Math.floor(Date.now() / 1000);
       const sc = H().scen;

@@ -14,18 +14,24 @@ class BroadcastTest {
     private val B = Broadcast
 
     @Test
-    fun ownChatsByLabelAndStatus() {
-        val meta = listOf(JSONObject("""{"chats":{
+    fun peopleFromOwnChats() {
+        val meta = mapOf("a" to JSONObject("""{"labels":[{"name":"VIP","color":"#e53935"}],"chats":{
             "79001234567@c.us":{"name":"Ирина; С.","status":"wait","labels":["VIP"]},
             "79007654321@c.us":{"name":"Олег","status":"done","labels":[]},
+            "111222333444555@lid":{"name":"Анна","status":"wait","labels":[],"tel":"79005556677"},
+            "999222333444555@lid":{"name":"Без номера","status":"wait","labels":[]},
+            "79000000000@c.us":{"name":"Только заметка","status":"","labels":[],"note":"x"},
             "123@g.us":{"name":"Группа","status":"wait","labels":["VIP"]},
-            "n:Без номера":{"name":"Без номера","status":"wait","labels":[]}}}"""))
-        assertEquals("+79001234567;Ирина  С.\n", B.fromChats(meta, "label:VIP"))
-        assertEquals("+79007654321;Олег\n", B.fromChats(meta, "status:done"))
-        assertEquals("", B.fromChats(meta, "x"))
-        assertEquals("""[["label:VIP",1,"VIP"],["status:done",1,"Готово"],["status:wait",1,"Ждёт клиента"]]""", B.chatFilters(meta, null).toString())
-        val own = JSONArray("""[{"id":"wait","name":"Думает","color":"#8e24aa"}]""")
-        assertEquals("""[["label:VIP",1,"VIP"],["status:wait",1,"Думает"]]""", B.chatFilters(meta, own).toString())
+            "n:Имя":{"name":"Имя","status":"wait","labels":[]}}}"""))
+        fun short(r: JSONObject) = r.getJSONArray("people").let { l -> List(l.length()) { l.getJSONObject(it) }.map { listOf(it.getString("phone"), it.getString("name"), it.getString("status"), it.getBoolean("sent")) } }
+        val r = B.chatPeople(meta, null, setOf("+79007654321"))
+        assertEquals(listOf(listOf("+79005556677", "Анна", "wait", false), listOf("+79001234567", "Ирина  С.", "wait", false), listOf("+79007654321", "Олег", "done", true)), short(r))
+        assertEquals(2, r.getInt("no_number"))
+        assertEquals("#e53935", r.getJSONObject("labels").getString("VIP"))
+        assertEquals(4, r.getJSONArray("statuses").length())
+        // the user's own statuses: a deleted one is no status, its chat without labels is not offered
+        val own = JSONArray("""[{"id":"wait","name":"Знакомство","color":"#8e24aa"}]""")
+        assertEquals(2, short(B.chatPeople(meta, own, emptySet())).size)
     }
 
     @Test
