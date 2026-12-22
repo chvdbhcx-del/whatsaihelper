@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/personal.js (HEAD, 1d34e2b) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/personal.js (HEAD, 25a7482) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // «Только личные сообщения» for one account (its menu in the rail): the account's counter and its
 // Windows notifications count only private chats, not groups, communities or channels. WhatsApp's
 // own page is not changed: its title «(N) WhatsApp» (which Hivo WA reads for the counter) gets the
@@ -51,8 +51,14 @@
       const c = all.find((x) => (x.formattedTitle || x.name || '') === t);
       return !!(c && !personal(c));
     };
+    // «Тихие часы»: [from, to] in minutes since midnight by the computer's clock, or nothing (main.rs)
+    const quiet = () => {
+      const q = window.__hvQuiet; if (!Array.isArray(q)) return false;
+      const d = new Date(), m = d.getHours() * 60 + d.getMinutes(), [a, b] = q;
+      return a === b || (a < b ? m >= a && m < b : m >= a || m < b);
+    };
     const Wrapped = function (title, opts) {
-      if (window.__hvPersonalOn && isGroupTitle(title)) {
+      if (quiet() || (window.__hvPersonalOn && isGroupTitle(title))) {
         // a silent stand-in: the page gets an object to work with, no notification is shown
         const fake = new EventTarget(); fake.close = () => {}; fake.title = title; fake.body = (opts && opts.body) || '';
         return fake;
