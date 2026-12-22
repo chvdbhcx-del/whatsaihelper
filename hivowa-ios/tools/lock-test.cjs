@@ -23,7 +23,9 @@ function seed() {
     const shot = async (n) => { if (process.env.SHOT_DIR) { await p.waitForTimeout(500); await p.screenshot({ path: path.join(process.env.SHOT_DIR, "lock-" + n + "-" + dark + ".png") }); } };
     const locked = () => p.evaluate(() => !!document.getElementById("lock"));
     const note = (s) => p.textContent(s + " .lk-note");
-    const settings = async () => { await p.click('#tabs [data-act="settings"]'); await p.click('#sheet [data-open="lock"]'); };
+    // на макете может быть открыт чат, тогда нижняя панель спрятана: нажимаем её из страницы
+    const tap = (q) => p.evaluate((x) => document.querySelector(x).click(), q);
+    const settings = async () => { await tap('#tabs [data-act="settings"]'); await p.click('#sheet [data-open="lock"]'); };
     await p.clock.install();
     await p.addInitScript(seed);
     await p.goto(`http://localhost:${PORT}/`);
@@ -44,9 +46,9 @@ function seed() {
     await p.selectOption("[data-lkauto]", "5");
     await shot("settings");
     await p.click('#sheet [data-act="close"]'); await p.waitForTimeout(400);
-    await p.click('#tabs [data-act="features"]');
+    await tap('#tabs [data-act="features"]');
     await shot("menu");
-    await p.click('#fmenu [data-k="lock"]');
+    await tap('#fmenu [data-k="lock"]');
     check("кнопка в «Функциях» закрывает", await locked());
     check("под замком ничего не видно", await p.evaluate(() => ["strip", "tabs", "pages"].every((i) => getComputedStyle(document.getElementById(i)).visibility === "hidden") && [...document.querySelectorAll("#pages iframe")].every((f) => getComputedStyle(f).visibility === "hidden")));
     await shot("screen");
@@ -61,7 +63,7 @@ function seed() {
     await p.clock.runFor(31000);
     check("через 30 с можно снова", !(await p.isDisabled("#lock .btn")), await note("#lock"));
     await enter("верный");
-    check("верный открывает", !(await locked()) && (await p.isVisible("#tabs")));
+    check("верный открывает", !(await locked()) && (await p.evaluate(() => getComputedStyle(document.getElementById("strip")).visibility === "visible")));
     const hide = (h) => p.evaluate((x) => { Object.defineProperty(document, "hidden", { value: x, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, h);
     await hide(true); await p.clock.runFor(4 * 60000); await hide(false);
     check("4 минуты в фоне — открыто", !(await locked()));
