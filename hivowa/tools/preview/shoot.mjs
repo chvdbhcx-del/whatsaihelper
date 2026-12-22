@@ -94,8 +94,9 @@ const ALL = {
   'pool-4-small': { s: 'bcpage-bcdraft-bccompany', scheme: 'light', el: '.bc-atts', w: 600, h: 440 },
   'att-7-empty-light': { s: 'bcpage-bcdraft', scheme: 'light', el: '#bcCard2', h: 900 },
   'rail-bc-click': { s: 'main', scheme: 'light', click: 'rail:#bcast' },
-  // «Из своих чатов»: the people of a status, ticked one by one or all at once; «шаблон» over the text
-  'bc-pick-chats': { s: 'bcpage-bcdraft', scheme: 'light', el: '#bcCard1', select: ['pane:#bcChats', 'status:wait'], then: 'pane:dialog .hv-pick-row' },
+  // «По статусу»: the people of a status, ticked one by one or all at once; «шаблон» over the text
+  'bc-people-light': { s: 'bcpage-bcdraft', scheme: 'light', click: 'pane:.bc-fchip >> nth=2', click2: 'pane:#bcPplAll', dpr: 2 }, 'bc-people-dark': { s: 'bcpage-bcdraft', scheme: 'dark', click: 'pane:.bc-person input', dpr: 2 },
+  'bc-people-small': { s: 'bcpage-bcdraft', scheme: 'light', el: '#bcCard1', w: 600, h: 700, dpr: 2 }, 'bc-people-none': { s: 'bcpage-bcempty-bcnostatus', scheme: 'light', click: 'pane:[data-src=people]', dpr: 2 },
   'bc-templates': { s: 'bcpage-bcdraft', scheme: 'dark', el: '#bcCard2', click: 'pane:#bcTpl' },
   'calls-light': { s: 'settings-calls', scheme: 'light', calls: true }, 'calls-dark': { s: 'settings-calls', scheme: 'dark', calls: true },
   'calls-small': { s: 'settings-calls', scheme: 'light', w: 600, h: 440, calls: true },

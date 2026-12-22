@@ -170,8 +170,7 @@ class BroadcastEngine(private val hub: Hub) {
             val v: Any? = when (cmd) {
                 "bc_get" -> view()
                 "bc_import" -> import(a.optString("text")).toJson()
-                "bc_chat_filters" -> hub.chatFilters()
-                "bc_chats_list" -> hub.chatsOf(a.optString("filter"))
+                "bc_chat_people" -> hub.chatPeople(synchronized(lock) { book.donePhones.toSet() })
                 "bc_configure" -> configure(a.optString("text"), strings(a.optJSONArray("accounts")), Broadcast.Limits.fromJson(a.optJSONObject("limits")))
                 "bc_attach_add" -> attachAdd(a.optString("name"), a.optString("type"), Base64.getDecoder().decode(a.optString("b64")), emptyList()).toJson()
                 "bc_attach_remove" -> attachRemove(a.optString("id")).let { null }

@@ -280,50 +280,87 @@
   }
   setInterval(tick, 5000);
 
-  // ---------- «Из своих чатов» (как broadcast::from_chats в Windows) ----------
-  var FIRST_STATUSES = [{ id: "new", name: "Новый" }, { id: "work", name: "В работе" }, { id: "wait", name: "Ждёт клиента" }, { id: "done", name: "Готово" }];
-  /** Личные чаты с номером: { phone, name, status, labels } из записей shared/labels.js всех аккаунтов. */
-  function ownChats() {
-    var out = [];
+  // ---------- «По статусу» (как broadcast::chat_people в Windows) ----------
+  var FIRST_STATUSES = [{ id: "new", name: "Новый", color: "#1e88e5" }, { id: "work", name: "В работе", color: "#f57c00" }, { id: "wait", name: "Ждёт клиента", color: "#8e24aa" }, { id: "done", name: "Готово", color: "#00a884" }];
+  var P = { f: "all", picked: {} }, ROWS = 200;
+  /** Люди из своих чатов со статусом или меткой: записи shared/labels.js всех аккаунтов. */
+  function chatPeople() {
+    var own = null, r = { statuses: FIRST_STATUSES, labels: {}, people: [], lost: 0 };
+    try { own = JSON.parse(localStorage.getItem("hv:statuses")); } catch (e) {}
+    if (own && own.statuses) r.statuses = own.statuses;
+    var queued = {};
+    B.list.forEach(function (x) { queued[x.phone] = x.status; });
     S.accounts.forEach(function (a) {
       var m = null;
       try { m = JSON.parse(localStorage.getItem("hv:" + a.id + ":hv-meta-v1")); } catch (e) {}
-      Object.keys((m && m.chats) || {}).forEach(function (k) {
-        var n = /^(\d{8,15})@c\.us$/.exec(k), r = m.chats[k];
-        if (n) out.push({ phone: n[1], name: String(r.name || "").replace(/[;,\t\n]/g, " ").slice(0, 60), status: r.status || "", labels: r.labels || [] });
+      if (!m) return;
+      (m.labels || []).forEach(function (l) { r.labels[l.name] = l.color; });
+      Object.keys(m.chats || {}).forEach(function (k) {
+        var c = m.chats[k], labels = c.labels || [];
+        var st = r.statuses.find(function (x) { return x.id === c.status; });
+        if (/@g\.us$/.test(k) || (!st && !labels.length)) return;
+        var phone = /@c\.us$/.test(k) ? k.slice(0, -5) : String(c.tel || ""); // у чатов «@lid» номер добавляет labels.js
+        if (!/^\d{8,15}$/.test(phone)) { r.lost++; return; }
+        r.people.push({
+          phone: phone, name: String(c.name || "").replace(/[;,\t\n]/g, " ").slice(0, 60), acc: a, st: st, labels: labels,
+          why: queued[phone] === "pending" ? "уже в очереди" : queued[phone] ? STATUS[queued[phone]][0] : B.done[phone] ? "уже писали" : "",
+        });
       });
     });
-    return out;
+    r.people.sort(function (x, y) { return x.name.localeCompare(y.name, "ru"); });
+    return r;
   }
-  function chatFilters() {
-    var own = null, chats = ownChats(), out = [];
-    try { own = JSON.parse(localStorage.getItem("hv:statuses")); } catch (e) {}
-    ((own && own.statuses) || FIRST_STATUSES).forEach(function (s) {
-      var n = chats.filter(function (c) { return c.status === s.id; }).length;
-      if (n) out.push(["status:" + s.id, "Статус «" + s.name + "»", n]);
-    });
+  function inFilter(p, f) { return f === "all" || (f.slice(0, 2) === "s:" ? !!p.st && p.st.id === f.slice(2) : p.labels.indexOf(f.slice(2)) >= 0); }
+  /** Номера, которые можно отметить под выбранной фишкой. */
+  function freePhones(d) {
+    var seen = {};
+    return d.people.filter(function (p) { return !p.why && inFilter(p, P.f) && !seen[p.phone] && (seen[p.phone] = 1); }).map(function (p) { return p.phone; });
+  }
+  function peopleCard() {
+    var d = chatPeople();
+    var h = '<div class="sec">По статусу</div><div class="card pad">';
+    var lost = d.lost ? '<p class="note">Без номера телефона: ' + d.lost + ". Откройте " + (d.lost === 1 ? "этот чат" : "эти чаты") + " в аккаунте, и номер появится здесь.</p>" : "";
+    if (!d.people.length) return h + '<p class="note">Пока ни у одного чата нет статуса. Откройте чат, нажмите «Статус» под именем и выберите нужный. Свои, например «Знакомство» или «Отказ», добавляются там же: «Изменить статусы…».</p>' + lost + "</div>";
+    var free = {};
+    d.people.forEach(function (p) { if (!p.why) free[p.phone] = 1; });
+    Object.keys(P.picked).forEach(function (k) { if (!free[k]) delete P.picked[k]; });
     var labels = {};
-    chats.forEach(function (c) { c.labels.forEach(function (l) { labels[l] = (labels[l] || 0) + 1; }); });
-    Object.keys(labels).sort().forEach(function (l) { out.push(["label:" + l, "Метка «" + l + "»", labels[l]]); });
-    return out;
+    d.people.forEach(function (p) { p.labels.forEach(function (l) { labels[l] = 1; }); });
+    var chips = [["all", "Все", ""]].concat(d.statuses.map(function (x) { return ["s:" + x.id, x.name, x.color]; }), Object.keys(labels).sort().map(function (l) { return ["l:" + l, "# " + l, ""]; }));
+    if (!chips.some(function (c) { return c[0] === P.f; })) P.f = "all";
+    h += '<div class="bc-goes bc-sts" role="group" aria-label="Статусы и метки">' + chips.map(function (c) {
+      return '<button class="chip' + (c[0] === P.f ? " on" : "") + '" data-bc="filter" data-f="' + esc(c[0]) + '" aria-pressed="' + (c[0] === P.f) + '">' + (c[2] ? '<i style="--c:' + esc(c[2]) + '"></i>' : "") + esc(c[1]) + " <span>" + d.people.filter(function (p) { return inFilter(p, c[0]); }).length + "</span></button>";
+    }).join("") + "</div>";
+    var list = d.people.filter(function (p) { return inFilter(p, P.f); }), all = freePhones(d);
+    var n = Object.keys(P.picked).length, off = all.length && all.every(function (k) { return P.picked[k]; });
+    h += '<div class="bc-sel"><span>' + (n ? "Выбрано " + n : "Отметьте, кому написать") + "</span>" + (all.length ? '<button class="lnk" data-bc="pickall">' + (off ? "Снять отметки" : "Отметить всех (" + all.length + ")") + "</button>" : "") + "</div>";
+    h += '<div class="bc-people">' + (list.slice(0, ROWS).map(function (p) {
+      return '<label class="bc-person' + (p.why ? " off" : "") + '"><input type="checkbox" data-bc-p="' + p.phone + '"' + (P.picked[p.phone] ? " checked" : "") + (p.why || live() ? " disabled" : "") + "><span><b>" + esc(p.name || "+" + p.phone) + "</b><small>" +
+        [p.why, p.name ? "+" + p.phone : "", p.acc.name].filter(Boolean).map(esc).join(" · ") + "</small></span>" +
+        (p.st ? '<em class="tag solid" style="--c:' + esc(p.st.color) + '">' + esc(p.st.name) + "</em>" : '<em class="tag" style="--c:' + esc(d.labels[p.labels[0]] || "#546e7a") + '">' + esc(p.labels[0]) + "</em>") + "</label>";
+    }).join("") || '<p class="note">С этим статусом чатов пока нет.</p>') + (list.length > ROWS ? '<p class="note">И ещё ' + (list.length - ROWS) + ". «Отметить всех» отметит и их.</p>" : "") + "</div>" + lost;
+    return h + '<div class="btns"><button class="pill" data-bc="addpicked"' + (n && !live() ? "" : " disabled") + ">Добавить в очередь" + (n ? " (" + n + ")" : "") + "</button></div></div>";
   }
-  function chatLines(f) {
-    var i = f.indexOf(":"), kind = f.slice(0, i), v = f.slice(i + 1);
-    return ownChats().filter(function (c) { return kind === "status" ? c.status === v : c.labels.indexOf(v) >= 0; })
-      .map(function (c) { return "+" + c.phone + (c.name ? ", " + c.name : ""); });
+  function said(r) {
+    return "Добавлено: " + r.added + (r.dup ? " · повторы: " + r.dup : "") + (r.sent ? " · уже писали: " + r.sent : "") + (r.many ? " · не влезло: " + r.many : "") + (r.bad.length ? " · не номер: " + esc(r.bad.slice(0, 3).join(", ")) + (r.bad.length > 3 ? "…" : "") : "");
+  }
+  /** Перерисовка списка людей на месте: поле номеров и прокрутка остаются. */
+  function redrawPeople(top) {
+    var box = document.getElementById("bcPeople");
+    if (!box) return;
+    var was = box.querySelector(".bc-people"), at = was && !top ? was.scrollTop : 0;
+    box.innerHTML = peopleCard();
+    var now = box.querySelector(".bc-people");
+    if (now) now.scrollTop = at;
   }
 
   // ---------- отрисовка ----------
   var tab = "main", importNote = "";
   function refresh() { if (H.sheet() === "bcast") H.refreshSheet(); H.renderTabs(); }
   function human(ms) { var s = Math.max(0, Math.round(ms / 1000)); if (s < 60) return s + " с"; if (s < 3600) return Math.ceil(s / 60) + " мин"; var m = Math.floor((s % 3600) / 60); return Math.floor(s / 3600) + " ч" + (m ? " " + m + " мин" : ""); }
-  function chatSelect() {
-    var f = chatFilters();
-    return f.length ? '<select class="full" data-bc-chats aria-label="Из своих чатов"><option value="">Из своих чатов…</option>' + f.map(function (x) { return '<option value="' + esc(x[0]) + '">' + esc(x[1]) + " (" + x[2] + ")</option>"; }).join("") + "</select>" : "";
-  }
   function renderSheet() {
     var c = counts(), now = Date.now();
-    var h = H.head("Рассылка") + '<div class="seg">' + [["main", "Отправка"], ["list", "Номера · " + B.list.length], ["setup", "Текст"]].map(function (t) {
+    var h = H.head("Рассылка") + '<div class="seg">' + [["main", "Отправка"], ["list", "Кому · " + B.list.length], ["setup", "Текст"]].map(function (t) {
       return '<button data-bc-tab="' + t[0] + '" class="' + (tab === t[0] ? "on" : "") + '">' + t[1] + "</button>";
     }).join("") + '</div><div class="sh-body">';
     if (tab === "main") {
@@ -350,9 +387,9 @@
       if (recent.length) h += '<div class="sec">Последние</div><div class="card">' + recent.map(item).join("") + "</div>";
       h += '<div class="sec">На iPhone</div><div class="card"><p class="note">Отправка идёт, пока Hivo WA открыт. Пишите только тем, кто сам к вам обращался и согласился получать сообщения: на жалобы WhatsApp ограничивает номер.</p></div>';
     } else if (tab === "list") {
-      h += '<div class="card pad"><div class="lbl">Добавить номера</div><textarea id="bcImport" rows="5" placeholder="По одному в строке: номер, имя&#10;+7 900 123-45-67, Анна&#10;77011234567 Ерлан"></textarea>' +
-        chatSelect() +
-        '<div class="btns"><button class="pill" data-bc="import">Добавить</button>' + (B.list.length && !live() ? '<button class="pill mute" data-bc="clear">Очистить очередь</button>' : "") + "</div>" + (importNote ? '<p class="note">' + importNote + "</p>" : "") +
+      if (importNote) h += '<div class="card pad"><p class="note" role="status">' + importNote + "</p></div>";
+      h += '<div id="bcPeople">' + peopleCard() + '</div><div class="sec">По номерам</div><div class="card pad"><textarea id="bcImport" rows="5" placeholder="По одному в строке: номер, имя&#10;+7 900 123-45-67, Анна&#10;77011234567 Ерлан"></textarea>' +
+        '<div class="btns"><button class="pill" data-bc="import">Добавить</button>' + (B.list.length && !live() ? '<button class="pill mute" data-bc="clear">Очистить очередь</button>' : "") + "</div>" +
         '<p class="note">Номера, которым уже писали в прошлых рассылках, не добавятся.</p></div>';
       h += B.list.length ? '<div class="card">' + B.list.slice(0, 300).map(item).join("") + "</div>" + (B.list.length > 300 ? '<p class="hint">И ещё ' + (B.list.length - 300) + "…</p>" : "") : '<p class="empty">Список пуст.</p>';
     } else {
@@ -410,9 +447,19 @@
         save(); H.renderSheet(); H.renderTabs();
       });
       return true;
+    } else if (a === "filter") { P.f = t.dataset.f; redrawPeople(true); return true; }
+    else if (a === "pickall") {
+      var free = freePhones(chatPeople()), off = free.every(function (k) { return P.picked[k]; });
+      free.forEach(function (k) { if (off) delete P.picked[k]; else P.picked[k] = 1; });
+      redrawPeople();
+      return true;
+    } else if (a === "addpicked") {
+      importNote = said(importText(chatPeople().people.filter(function (p) { return P.picked[p.phone]; }).filter(function (p, i, l) { return l.findIndex(function (x) { return x.phone === p.phone; }) === i; })
+        .map(function (p) { return "+" + p.phone + ", " + p.name; }).join("\n")));
+      P.picked = {};
     } else if (a === "import") {
       var r = importText(document.getElementById("bcImport").value);
-      importNote = "Добавлено: " + r.added + (r.dup ? " · повторы: " + r.dup : "") + (r.sent ? " · уже писали: " + r.sent : "") + (r.many ? " · не влезло: " + r.many : "") + (r.bad.length ? " · не номер: " + esc(r.bad.slice(0, 3).join(", ")) + (r.bad.length > 3 ? "…" : "") : "");
+      importNote = said(r);
     }
     save(); H.renderSheet(); H.renderTabs();
     return true;
@@ -423,11 +470,9 @@
       var id = t.dataset.bcAcc;
       B.accounts = B.accounts.filter(function (x) { return x !== id; });
       if (t.checked) B.accounts.push(id);
-    } else if (t.hasAttribute("data-bc-chats")) {
-      // люди попадают в поле: лишних можно убрать до «Добавить»
-      var box = document.getElementById("bcImport");
-      if (t.value) box.value = (box.value.trim() ? box.value.trim() + "\n" : "") + chatLines(t.value).join("\n");
-      t.value = "";
+    } else if (t.dataset.bcP) {
+      if (t.checked) P.picked[t.dataset.bcP] = 1; else delete P.picked[t.dataset.bcP];
+      redrawPeople();
       return;
     } else if (t.hasAttribute("data-bc-text")) { B.text = t.value.slice(0, 4000 * 10); save(); H.renderSheet(); return; }
     else if (t.dataset.bcLim) {

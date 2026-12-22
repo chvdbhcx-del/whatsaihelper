@@ -4841,50 +4841,19 @@ fn bc_import<R: Runtime>(
     broadcast::import(&app, &text)
 }
 
-/// «Из своих чатов»: the labels and statuses that have numbered chats, with their count and name.
+/// «По статусу»: the people of the accounts' own chats with a status or a label, for the user to tick whom to
+/// add (then `bc_import`).
 #[tauri::command(async)]
-fn bc_chat_filters<R: Runtime>(
+fn bc_chat_people<R: Runtime>(
     webview: Webview<R>,
     app: AppHandle<R>,
-) -> Result<Vec<(String, usize, String)>, String> {
+) -> Result<broadcast::ChatPeople, String> {
     from_ui(&webview)?;
+    let done = broadcast::done_phones(&app);
     let state = app.state::<State>();
     let store = state.store.lock_ok();
     let own = newest_statuses(&store.meta).map(|(list, _)| list);
-    Ok(broadcast::chat_filters(&store.meta, own.as_ref()))
-}
-
-/// «Из своих чатов»: the people of the chats with this label or status, one «+номер;имя» line each, for the
-/// user to tick whom to add (then `bc_import`).
-#[tauri::command(async)]
-fn bc_chats_list<R: Runtime>(
-    webview: Webview<R>,
-    app: AppHandle<R>,
-    filter: String,
-) -> Result<String, String> {
-    from_ui(&webview)?;
-    let state = app.state::<State>();
-    let store = state.store.lock_ok();
-    Ok(broadcast::from_chats(&store.meta, &filter))
-}
-
-/// «Из своих чатов»: adds the people of the chats with this label or status to the list.
-#[tauri::command(async)]
-fn bc_from_chats<R: Runtime>(
-    webview: Webview<R>,
-    app: AppHandle<R>,
-    filter: String,
-) -> Result<broadcast::Imported, String> {
-    from_ui(&webview)?;
-    let text = {
-        let state = app.state::<State>();
-        let store = state.store.lock_ok();
-        broadcast::from_chats(&store.meta, &filter)
-    };
-    if text.is_empty() {
-        return Err("В чатах с такой меткой или статусом нет номеров".into());
-    }
-    broadcast::import(&app, &text)
+    Ok(broadcast::chat_people(&store.meta, own, &done))
 }
 
 #[tauri::command(async)]
@@ -5324,9 +5293,7 @@ pub fn main() {
             privacy_open,
             bc_get,
             bc_import,
-            bc_chat_filters,
-            bc_from_chats,
-            bc_chats_list,
+            bc_chat_people,
             bc_configure,
             bc_clear,
             bc_start,
