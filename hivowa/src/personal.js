@@ -62,6 +62,8 @@
         const fake = new EventTarget(); fake.close = () => {}; fake.title = title; fake.body = (opts && opts.body) || '';
         return fake;
       }
+      // «Блокировка»: while the app is locked nobody reads who wrote what from the corner of the screen
+      if (window.__hvLocked) return new N('Hivo WA', { body: 'Новое сообщение', tag: 'hivo-locked', silent: !!(opts && opts.silent) });
       return new N(title, opts);
     };
     Object.defineProperty(Wrapped, 'permission', { get: () => N.permission });
