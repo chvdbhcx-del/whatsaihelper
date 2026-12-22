@@ -4612,8 +4612,10 @@ async fn update_install<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> R
     let path = tauri::async_runtime::spawn_blocking(move || update::download(&found))
         .await
         .map_err(|e| e.to_string())??;
+    // /UPDATE: without it the installer uninstalls an app of the same version number first, which
+    // drops the autostart entry and the pinned shortcuts, or stops at the uninstaller's language question.
     std::process::Command::new(&path)
-        .args(["/P", "/R"])
+        .args(["/P", "/R", "/UPDATE"])
         .spawn()
         .map_err(|e| format!("не удалось запустить установщик: {e}"))?;
     app.exit(0);
@@ -5127,6 +5129,10 @@ pub fn main() {
                 None => None,
             };
             *handle.state::<State>().root.lock_ok() = Root { port, calls_direct };
+            // Updates before 0.1.1 could drop the autostart entry while the setting stayed on.
+            if store.settings.autostart && !demo() {
+                std::thread::spawn(|| set_autostart(true));
+            }
             *handle.state::<State>().store.lock_ok() = store;
             broadcast::load(&handle);
             broadcast::spawn(&handle);
