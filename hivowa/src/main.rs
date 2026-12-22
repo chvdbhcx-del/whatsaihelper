@@ -412,7 +412,10 @@ fn labels_script<R: Runtime>(app: &AppHandle<R>, id: &str) -> String {
     let (sort, meta) = {
         let state = app.state::<State>();
         let store = state.store.lock_ok();
-        (store.sort.clone().normalized(), store.meta.get(id).cloned())
+        (
+            store.sort.clone().normalized(),
+            meta_for_page(&store.meta, id),
+        )
     };
     LABELS_SCRIPT
         .replace(
@@ -428,21 +431,77 @@ fn labels_script<R: Runtime>(app: &AppHandle<R>, id: &str) -> String {
 /// Largest copy of one account's labels and notes kept (a page title carries it).
 const META_MAX: usize = 512 * 1024;
 
+/// The user's own statuses (labels.js `statusEdit`): one set for all accounts, so the newest list wins.
+fn newest_statuses(meta: &BTreeMap<String, serde_json::Value>) -> Option<(serde_json::Value, u64)> {
+    meta.values()
+        .filter_map(|m| {
+            let list = m.get("statuses").filter(|l| l.is_array())?;
+            Some((list, m.get("statusesAt")?.as_u64()?))
+        })
+        .max_by_key(|(_, at)| *at)
+        .map(|(list, at)| (list.clone(), at))
+}
+
+/// What a page gets at its start: its own copy, with the newest statuses of all accounts.
+fn meta_for_page(
+    meta: &BTreeMap<String, serde_json::Value>,
+    id: &str,
+) -> Option<serde_json::Value> {
+    let own = meta.get(id).cloned();
+    let Some((list, at)) = newest_statuses(meta) else {
+        return own;
+    };
+    let mut m = own.unwrap_or_else(|| serde_json::json!({"chats": {}, "labels": []}));
+    m["statuses"] = list;
+    m["statusesAt"] = at.into();
+    Some(m)
+}
+
 /// labels.js reports the account's labels, statuses and notes after every change.
 fn meta_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> bool {
     let Some(json) = title.strip_prefix("\u{2063}HVM:") else {
         return false;
     };
-    if json.len() <= META_MAX {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
-            if v.get("chats").is_some_and(|c| c.is_object()) {
-                let state = app.state::<State>();
-                let mut store = state.store.lock_ok();
-                if store.accounts.iter().any(|a| a.id == id) && store.meta.get(id) != Some(&v) {
-                    store.meta.insert(id.to_string(), v);
-                    save_store(app, &store);
-                }
+    if json.len() > META_MAX {
+        return true;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return true;
+    };
+    if !v.get("chats").is_some_and(|c| c.is_object()) {
+        return true;
+    }
+    // the other accounts, when this one has changed the statuses
+    let mut others = Vec::new();
+    let newest = {
+        let state = app.state::<State>();
+        let mut store = state.store.lock_ok();
+        if !store.accounts.iter().any(|a| a.id == id) || store.meta.get(id) == Some(&v) {
+            return true;
+        }
+        let before = newest_statuses(&store.meta).map_or(0, |(_, at)| at);
+        store.meta.insert(id.to_string(), v);
+        let newest = newest_statuses(&store.meta).filter(|(_, at)| *at > before);
+        if let Some((list, at)) = &newest {
+            others = store
+                .accounts
+                .iter()
+                .map(|a| a.id.clone())
+                .filter(|x| x != id)
+                .collect();
+            for m in store.meta.values_mut().filter(|m| m.is_object()) {
+                m["statuses"] = list.clone();
+                m["statusesAt"] = (*at).into();
             }
+        }
+        save_store(app, &store);
+        newest
+    };
+    if let Some((list, at)) = newest {
+        for w in others.iter().filter_map(|x| app.get_webview(&label_of(x))) {
+            let _ = w.eval(format!(
+                "window.__hvStatusesSet && window.__hvStatusesSet({list}, {at})"
+            ));
         }
     }
     true
@@ -4527,16 +4586,17 @@ fn bc_import<R: Runtime>(
     broadcast::import(&app, &text)
 }
 
-/// «Из своих чатов»: the labels and statuses that have numbered chats, with their count.
+/// «Из своих чатов»: the labels and statuses that have numbered chats, with their count and name.
 #[tauri::command(async)]
 fn bc_chat_filters<R: Runtime>(
     webview: Webview<R>,
     app: AppHandle<R>,
-) -> Result<Vec<(String, usize)>, String> {
+) -> Result<Vec<(String, usize, String)>, String> {
     from_ui(&webview)?;
     let state = app.state::<State>();
     let store = state.store.lock_ok();
-    Ok(broadcast::chat_filters(&store.meta))
+    let own = newest_statuses(&store.meta).map(|(list, _)| list);
+    Ok(broadcast::chat_filters(&store.meta, own.as_ref()))
 }
 
 /// «Из своих чатов»: the people of the chats with this label or status, one «+номер;имя» line each, for the
@@ -5407,6 +5467,25 @@ mod tests {
         store.accounts[0].media.mic = Access::Ask;
         assert!(!migrate_media(&mut store));
         assert_eq!(store.accounts[0].media.mic, Access::Ask);
+    }
+
+    #[test]
+    fn a_page_gets_the_newest_statuses_of_all_accounts() {
+        let mut meta = BTreeMap::new();
+        meta.insert(
+            "a".to_string(),
+            serde_json::json!({"chats":{"n:Ира":{"status":"new"}},"labels":[]}),
+        );
+        assert_eq!(meta_for_page(&meta, "b"), None, "nobody changed them");
+        meta.insert("b".to_string(), serde_json::json!({"chats":{},"labels":[],"statuses":[{"id":"new","name":"Лид"}],"statusesAt":5}));
+        meta.insert("c".to_string(), serde_json::json!({"chats":{},"labels":[],"statuses":[{"id":"new","name":"Старый"}],"statusesAt":3}));
+        let a = meta_for_page(&meta, "a").unwrap();
+        assert_eq!(a["statuses"][0]["name"], "Лид");
+        assert_eq!(a["chats"]["n:Ира"]["status"], "new", "its own marks stay");
+        assert_eq!(
+            meta_for_page(&meta, "new account").unwrap()["statusesAt"],
+            5
+        );
     }
 
     #[test]

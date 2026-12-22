@@ -1,0 +1,58 @@
+// Свои статусы и «Из своих чатов» на iPhone, на макете (tools/serve.cjs): набор один на все аккаунты,
+// «Входящие» берут его названия, рассылка берёт людей из чатов с меткой или статусом.
+// Запуск: NODE_PATH=$(npm root -g) node tools/statuses-test.cjs  (SHOT_DIR=… для снимков)
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+const PORT = 8794;
+let failed = 0;
+const check = (n, ok, got) => { console.log((ok ? "ok   " : "FAIL ") + n + (ok ? "" : " — " + JSON.stringify(got))); if (!ok) failed++; };
+
+function seed() {
+  if (location.pathname !== "/" || window.top !== window || localStorage.getItem("hv.shell")) return;
+  localStorage.setItem("hv.shell", JSON.stringify({
+    accounts: [{ id: "a1", name: "Работа", color: "#e0533d" }, { id: "a2", name: "Магазин", color: "#2f9e6e" }], active: "a1", maxAwake: 3,
+    repeat: { enabled: false, enabledAt: 1, delayHours: 24, mode: "same", customText: "", nightHold: false, nightFrom: 21, nightTo: 9, dailyLimit: 30 }, waiting: {}, unread: {}, journal: [],
+  }));
+  localStorage.setItem("hv:a1:hv-meta-v1", JSON.stringify({
+    labels: [{ name: "Опт", color: "#1e88e5" }],
+    chats: { "79120000002@c.us": { name: "Алексей К.", status: "work", labels: ["Опт"], note: "" }, "79120000005@c.us": { name: "Марина Л.", status: "wait", labels: [], note: "" } },
+  }));
+}
+(async () => {
+  const srv = spawn(process.execPath, [path.join(__dirname, "serve.cjs"), String(PORT)], { stdio: "ignore" });
+  await new Promise((r) => setTimeout(r, 700));
+  const b = await chromium.launch();
+  try {
+    const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.env.SHOT_DIR ? 2 : 1, locale: "ru-RU" })).newPage();
+    const errs = []; p.on("pageerror", (e) => errs.push(String(e)));
+    await p.addInitScript(seed);
+    await p.goto(`http://localhost:${PORT}/`);
+    const pageOf = async (id) => { for (let i = 0; i < 40; i++) { for (const f of p.frames()) if (await f.evaluate((x) => window.__hvAccount === x && !!window.__hvMeta, id).catch(() => false)) return f; await p.waitForTimeout(200); } };
+    const f = await pageOf("a1");
+    check("страница аккаунта загружена", !!f);
+    const next = [{ id: "new", name: "Лид", color: "#1e88e5" }, { id: "work", name: "Считаем", color: "#f57c00" }, { id: "wait", name: "Думает", color: "#8e24aa" }, { id: "done", name: "Готово", color: "#00a884" }];
+    // то же, что «Сохранить» в «Изменить статусы»
+    await p.evaluate((l) => window.__hvHost.statuses(l, Date.now()), next);
+    await p.waitForTimeout(500);
+    const names = (fr) => fr.evaluate(() => (window.__hvMeta().statuses || []).map((s) => s.name).join());
+    check("открытый аккаунт взял набор", (await names(f)) === "Лид,Считаем,Думает,Готово", await names(f));
+    await p.evaluate(() => { const s = document.querySelector('[data-acc="a2"], [data-id="a2"], #strip button:nth-of-type(2)'); if (s) s.click(); });
+    const g = await pageOf("a2");
+    check("второй аккаунт берёт его при запуске", !!g && (await names(g)) === "Лид,Считаем,Думает,Готово", g && await names(g));
+    const lines = await p.evaluate(() => { window.__hvShell.openSheet("bcast"); return window.__hvShell.ext.bcast.render(); });
+    check("рассылка открывается", /Отправка/.test(lines));
+    await p.locator('[data-bc-tab="list"]').click();
+    const opts = await p.locator("[data-bc-chats] option").allTextContents();
+    check("«Из своих чатов»: статусы с новыми названиями и метки", opts.join("|") === "Из своих чатов…|Статус «Считаем» (1)|Статус «Думает» (1)|Метка «Опт» (1)", opts);
+    if (opts.length > 1) {
+      await p.locator("[data-bc-chats]").selectOption("status:work");
+      check("люди попадают в поле", (await p.locator("#bcImport").inputValue()) === "+79120000002, Алексей К.", await p.locator("#bcImport").inputValue());
+      if (process.env.SHOT_DIR) await p.screenshot({ path: path.join(process.env.SHOT_DIR, "bcast-chats.png") });
+      await p.locator('[data-bc="import"]').click();
+      check("и в очередь", /Добавлено: 1/.test(await p.locator(".sh-body").innerText()));
+    }
+    check("нет ошибок на странице", !errs.length, errs);
+  } finally { await b.close(); srv.kill(); }
+  process.exit(failed ? 1 : 0);
+})();

@@ -284,6 +284,50 @@ object Broadcast {
             .put("invalid", JSONArray(invalid)).put("too_many", tooMany)
     }
 
+    /** The statuses of a new install (labels.js FIRST_STATUSES). */
+    private val FIRST_STATUSES = mapOf("new" to "Новый", "work" to "В работе", "wait" to "Ждёт клиента", "done" to "Готово")
+    private val NUMBER = Regex("^([0-9]{8,15})@c\\.us$")
+
+    /** The numbered chats of all accounts (labels.js records): the number and the record. */
+    private fun numbered(meta: Collection<JSONObject>): List<Pair<String, JSONObject>> = meta.flatMap { m ->
+        val chats = m.optJSONObject("chats") ?: return@flatMap emptyList()
+        chats.keys().asSequence().mapNotNull { key ->
+            val digits = NUMBER.find(key)?.groupValues?.get(1) ?: return@mapNotNull null
+            chats.optJSONObject(key)?.let { digits to it }
+        }.toList()
+    }
+
+    private fun labelsOf(r: JSONObject): List<String> = r.optJSONArray("labels")?.let { l -> List(l.length()) { l.optString(it) } } ?: emptyList()
+
+    /** What «Из своих чатов» offers, as broadcast::chat_filters on Windows: [filter, count, name]. */
+    fun chatFilters(meta: Collection<JSONObject>, statuses: JSONArray?): JSONArray {
+        val names = statuses?.let { l -> (0 until l.length()).mapNotNull { l.optJSONObject(it) }.associate { it.optString("id") to it.optString("name") } } ?: FIRST_STATUSES
+        val count = java.util.TreeMap<String, Int>()
+        for ((_, r) in numbered(meta)) {
+            val st = r.optString("status")
+            if (st in names) count.merge("status:$st", 1, Int::plus)
+            labelsOf(r).forEach { count.merge("label:$it", 1, Int::plus) }
+        }
+        val out = JSONArray()
+        count.forEach { (f, n) ->
+            val v = f.substringAfter(':')
+            out.put(JSONArray().put(f).put(n).put(if (f.startsWith("status:")) names[v] else v))
+        }
+        return out
+    }
+
+    /** broadcast::from_chats on Windows: «label:<name>» or «status:<id>» to «+номер;имя» lines. */
+    fun fromChats(meta: Collection<JSONObject>, filter: String): String {
+        val want = filter.substringAfter(':')
+        return numbered(meta).filter { (_, r) ->
+            when (filter.substringBefore(':')) {
+                "label" -> want in labelsOf(r)
+                "status" -> want.isNotEmpty() && r.optString("status") == want
+                else -> false
+            }
+        }.joinToString("") { (digits, r) -> "+$digits;" + r.optString("name").replace(Regex("[;,\\t\\n]"), " ").take(60) + "\n" }
+    }
+
     /** One person per line: a number and, optionally, a name, split by ; , or tab. Headers and empty lines skipped. */
     fun parseList(text: String, existing: List<Recipient>, done: Set<String>): Pair<List<Recipient>, Imported> {
         val seen = existing.map { it.phone }.toHashSet()
