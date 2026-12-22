@@ -4303,6 +4303,19 @@ fn inbox_go<R: Runtime>(
     inbox::go(&app, &account, &key)
 }
 
+/// «Прочитано», «Прочитать все» and «Отложить на 1 ч» of the list's rows.
+#[tauri::command(async)]
+fn inbox_act<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    account: String,
+    chats: Vec<inbox::Chat>,
+    act: String,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    inbox::act(&app, &account, &chats, &act)
+}
+
 // ---------- Автоповтор ----------
 
 #[tauri::command(async)]
@@ -5092,6 +5105,7 @@ pub fn main() {
             sort_set,
             inbox_get,
             inbox_go,
+            inbox_act,
             rp_get,
             rp_set,
             rp_account,

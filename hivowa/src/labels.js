@@ -418,6 +418,8 @@
     const c = head && current();
     if (!c) { if (bar) bar.remove(); return; }
     const p = pal(); const r = rec(c);
+    // a chat put off that is back and now open on screen: done (a minute later, so that its notification came first)
+    if (backNow(r) && r.remind.at < Date.now() - 6e4 && document.hasFocus()) { delete r.remind; put(c, r); return; }
     // a very narrow chat: one line of chips to scroll, they must not push the messages out
     const slim = head.clientWidth < 320;
     const sig = JSON.stringify([c.key, r, meta.labels, meta.statusesAt, dark(), slim]);
@@ -554,7 +556,8 @@
     key, name: name.slice(0, 80), unread, last: norm(last).slice(0, 90), t,
     ...statusRow(m && m.status), labels: ((m && m.labels) || []).map((n) => ({ name: n, color: labelColor(n) })), note: !!(m && m.note),
     nt: m && m.note ? noteLine(m.note) : '', rem: (m && m.remind && m.remind.at) || 0,
-    w: !!unread || !!(m && (isOpen(m.status) || m.labels.length)),
+    // put off for an hour: only in «Все чаты» until then
+    z: later(m), w: !later(m) && (!!unread || backNow(m) || !!(m && (isOpen(m.status) || m.labels.length))),
   });
   // «Входящие» get the chats that wait (w), «Все чаты» every chat: up to 60 of each kind
   const cap = (out) => { out.sort((a, b) => b.t - a.t); return out.filter((r) => r.w).slice(0, 60).concat(out.filter((r) => !r.w).slice(0, 60)); };
@@ -593,6 +596,46 @@
     const r = same[0];
     const t = r.querySelector('[role="gridcell"], .nm') || r;
     for (const type of ['mousedown', 'mouseup', 'click']) t.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    return true;
+  };
+
+  const keptKey = (key, name) => (!meta.chats[key] && name && meta.chats['n:' + name] && !twins().has(name) ? 'n:' + name : key);
+  // WhatsApp's own «read», the same a user's opening of the chat sends (their privacy settings apply)
+  const markRead = async (key, name) => {
+    const st = store();
+    if (!st) { const r = rows().filter((x) => rowName(x) === name); const n = r.length === 1 && r[0].querySelector('.cnt'); if (n) n.remove(); return; } // the preview page
+    const chat = st.Chat.get && st.Chat.get(key);
+    if (!chat) return;
+    if (!(chat.unreadCount > 0)) { if (st.Cmd && st.Cmd.markChatUnread) await st.Cmd.markChatUnread(chat, false); return; } // only marked as unread
+    const U = window.require('WAWebUpdateUnreadChatAction');
+    let S = null; try { S = window.require('WAWebStreamModel').Stream; } catch (e) { S = null; }
+    // a page in the background does not send «read» until WhatsApp counts it as present
+    const hidden = document.hidden || !document.hasFocus();
+    if (hidden && S && S.markAvailable) S.markAvailable();
+    try { await U.sendSeen({ chat, threadId: undefined }); } catch (e) { await U.sendSeen(chat); } // an older WhatsApp took the chat itself
+    if (hidden && S && S.markUnavailable) S.markUnavailable();
+  };
+
+  // ---- «Прочитано» and «Отложить на 1 ч» in the app's lists (ui/inbox.js), as in Hivogram: a chat put off leaves
+  // «Входящие» until its reminder is due (`remind.z`), then it comes back with the notification of a reminder
+  const later = (m) => !!(m && m.remind && m.remind.z && m.remind.at > Date.now());
+  const backNow = (m) => !!(m && m.remind && m.remind.z && m.remind.at <= Date.now());
+  let reading = Promise.resolve();
+  window.__hvChatsAct = (list, act) => {
+    let changed = false;
+    (Array.isArray(list) ? list : []).slice(0, 200).forEach(({ key, name }) => {
+      if (!key) return;
+      const c = { key: keptKey(key, name || ''), name: name || '' };
+      const r = rec(c);
+      if (act === 'later') { r.remind = { at: Date.now() + 36e5, text: (r.remind && r.remind.text) || '', z: 1 }; r.name = r.name || c.name; r.at = Date.now(); meta.chats[c.key] = r; changed = true; }
+      if ((act === 'back' && r.remind && r.remind.z) || (act === 'read' && backNow(r))) {
+        delete r.remind; changed = true;
+        if (!r.status && !r.labels.length && !r.note) delete meta.chats[c.key];
+      }
+      // one after another, with a pause: hundreds of chats at once would choke the page
+      if (act === 'read') reading = reading.then(() => markRead(key, name || '')).catch(() => {}).then(() => new Promise((ok) => setTimeout(ok, 120)));
+    });
+    if (changed) save();
     return true;
   };
 
