@@ -28,7 +28,7 @@ class BroadcastTest {
         assertEquals(listOf(listOf("+79005556677", "Анна", "wait", false), listOf("+79001234567", "Ирина  С.", "wait", false), listOf("+79007654321", "Олег", "done", true)), short(r))
         assertEquals(2, r.getInt("no_number"))
         assertEquals("#e53935", r.getJSONObject("labels").getString("VIP"))
-        assertEquals(4, r.getJSONArray("statuses").length())
+        assertEquals(5, r.getJSONArray("statuses").length())
         // the user's own statuses: a deleted one is no status, its chat without labels is not offered
         val own = JSONArray("""[{"id":"wait","name":"Знакомство","color":"#8e24aa"}]""")
         assertEquals(2, short(B.chatPeople(meta, own, emptySet())).size)
