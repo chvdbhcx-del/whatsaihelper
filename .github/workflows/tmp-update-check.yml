@@ -14,11 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {n: wa-same-old, repo: whatsaihelper, from: hivowa-v0.1.0-build.121, to: hivowa-v0.1.0-build.125, args: '/P /R', app: Hivo WA}
-          - {n: wa-same-fix, repo: whatsaihelper, from: hivowa-v0.1.0-build.121, to: hivowa-v0.1.0-build.125, args: '/P /R /UPDATE', app: Hivo WA}
-          - {n: max-same-old, repo: maxpatcher, from: hivomax-v0.3.5-build.50, to: hivomax-v0.3.5-build.51, args: '/P /R', app: Hivo Max}
-          - {n: weba-same-old, repo: hivogram-builds, from: hivogram-v0.3.3-build.132, to: hivogram-v0.3.3-build.133, args: '/P /R', app: Hivogram}
-          - {n: weba-same-fix, repo: hivogram-builds, from: hivogram-v0.3.3-build.132, to: hivogram-v0.3.3-build.133, args: '/P /R /UPDATE', app: Hivogram}
+          - {n: old-client, repo: whatsaihelper, from: hivowa-v0.1.0-build.125, to: hivowa-v0.1.1-build.127, args: '/P /R', app: Hivo WA}
+          - {n: old-client-silent, repo: whatsaihelper, from: hivowa-v0.1.0-build.125, to: hivowa-v0.1.1-build.127, args: '/P /R', app: Hivo WA, first: '/S'}
+          - {n: new-client-same, repo: whatsaihelper, from: hivowa-v0.1.1-build.127, to: hivowa-v0.1.1-build.127, args: '/P /R /UPDATE', app: Hivo WA}
+          - {n: autostart-back, repo: whatsaihelper, from: hivowa-v0.1.0-build.125, to: hivowa-v0.1.1-build.127, args: '/P /R', app: Hivo WA, lost: '1'}
     name: ${{ matrix.n }}
     steps:
       - shell: pwsh
@@ -29,6 +28,8 @@ jobs:
           TO: ${{ matrix.to }}
           SETUP_ARGS: ${{ matrix.args }}
           APP: ${{ matrix.app }}
+          FIRST: ${{ matrix.first }}
+          LOST: ${{ matrix.lost }}
         run: |
           foreach ($d in 'from','to') {
             $tag = if ($d -eq 'from') { $env:FROM } else { $env:TO }
@@ -68,12 +69,18 @@ jobs:
               if ($_.Name -match 'setup|uninst|^Un') { [W]::All($_.ProcessId) | ForEach-Object { Write-Host $_ } }
             }
           }
-          Start-Process $old '/P' -Wait
+          Start-Process $old $(if ($env:FIRST) { $env:FIRST } else { '/P' }) -Wait
           Write-Host "language: $((Get-ItemProperty "HKCU:\Software\Hivo\$env:APP" -ErrorAction SilentlyContinue).'Installer Language')"
           Get-ChildItem HKCU:\Software -Recurse -Depth 2 -ErrorAction SilentlyContinue | Where-Object { $_.GetValueNames() -contains 'Installer Language' } | ForEach-Object { Write-Host "  $($_.Name) $($_.GetValue('Installer Language'))" }
           $exe = (Get-ChildItem $dir -Filter *.exe | Where-Object Name -ne 'uninstall.exe').FullName
           New-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Force | Out-Null
           Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' $env:APP "`"$exe`""
+          if ($env:LOST) {
+            # the setting is on, but an earlier update has dropped the entry
+            Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' $env:APP
+            New-Item -ItemType Directory -Force "$env:APPDATA\app.hivowa.desktop" | Out-Null
+            '{"active":"0123456789abcdef0123456789abcdef","accounts":[{"id":"0123456789abcdef0123456789abcdef","name":"T","color":"#7b61ff"}],"settings":{"autostart":true}}' | Out-File "$env:APPDATA\app.hivowa.desktop\accounts.json" -Encoding utf8NoBOM
+          }
           $a = Start-Process $exe -PassThru
           Start-Sleep 10
           State 'old installed and running'
@@ -82,7 +89,11 @@ jobs:
           Write-Host "RUN $new $env:SETUP_ARGS"
           $p = Start-Process $new $env:SETUP_ARGS -PassThru
           foreach ($s in 5, 10, 30) { Start-Sleep $s; State "+$s s, installer exited=$($p.HasExited)" }
-          $ok = $p.HasExited -and (Test-Path $exe) -and (Get-FileHash $exe).Hash -ne $before
+          $auto = [bool](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').$env:APP
+          $kept = -not $env:LOST -or (Get-Content "$env:APPDATA\app.hivowa.desktop\accounts.json" -Raw) -match '0123456789abcdef'
+          $runs = [bool](Get-Process | Where-Object Path -eq $exe)
+          Write-Host "autostart=$auto account kept=$kept runs=$runs"
+          $ok = $auto -and $kept -and $runs -and $p.HasExited -and ($env:FROM -eq $env:TO -or (Get-FileHash $exe).Hash -ne $before)
           Write-Host "RESULT updated by itself: $ok"
           if (-not $ok) {
             # what a client can do: close it, run the downloaded installer
