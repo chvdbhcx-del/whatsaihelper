@@ -31,6 +31,7 @@
 mod ai;
 mod autoreply;
 mod broadcast;
+mod groups;
 mod guard;
 mod inbox;
 mod lock;
@@ -43,6 +44,7 @@ mod repeat;
 mod update;
 mod wg;
 
+use groups::Groups;
 use guard::FilesMode;
 use media::{Access, Ask, Device, Media};
 use net::Net;
@@ -59,7 +61,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder},
+    menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder, SubmenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::{
         DownloadEvent, NewWindowResponse, PermissionKind, PermissionResponse, WebviewBuilder,
@@ -324,6 +326,9 @@ struct Store {
     /// Сортировка чатов: our order of WhatsApp's chat list (labels.js draws it).
     #[serde(default)]
     sort: SortConfig,
+    /// «Группы аккаунтов» (groups.rs).
+    #[serde(default)]
+    groups: Groups,
     /// Метки, статусы и заметки of each account, as its page last reported them (labels.js keeps the
     /// working copy in the page): for the backup file, and to give a fresh profile its data back.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -538,6 +543,8 @@ struct Backup {
     sort: Option<SortConfig>,
     #[serde(default)]
     meta: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    groups: Groups,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -579,6 +586,7 @@ fn backup_of(store: &Store) -> Backup {
         templates: store.templates.clone(),
         sort: Some(store.sort.clone()),
         meta: store.meta.clone(),
+        groups: store.groups.clone(),
     }
 }
 
@@ -653,6 +661,10 @@ fn restore_into(store: &mut Store, b: Backup) -> Result<(usize, usize), String> 
     }
     if let Some(s) = b.sort {
         store.sort = s.normalized();
+    }
+    if !b.groups.list.is_empty() {
+        store.groups = b.groups.renamed(&ids);
+        store.clean_groups();
     }
     for (id, m) in b.meta {
         let id = ids.get(&id).cloned().unwrap_or(id);
@@ -960,6 +972,7 @@ struct AccountView {
 struct Snapshot {
     accounts: Vec<AccountView>,
     active: Option<String>,
+    groups: Groups,
     update: Option<update::Update>,
     settings: Settings,
     panel_open: bool,
@@ -1573,20 +1586,43 @@ fn local_page<R: Runtime>(app: &AppHandle<R>, label: &str, page: &str) -> Webvie
     b
 }
 
-/// «Тихие часы» for the page: personal.js keeps back its notifications between these minutes of the day.
-fn quiet_script(s: &Settings) -> String {
-    match night::hours(&s.quiet_from, &s.quiet_to).filter(|_| s.quiet) {
+impl Store {
+    fn clean_groups(&mut self) {
+        let known = self.accounts.iter().map(|a| a.id.clone()).collect();
+        self.groups = std::mem::take(&mut self.groups).cleaned(&known);
+    }
+}
+
+/// «Тихие часы» of one account, in minutes of the day: its group's, else the common ones.
+fn silence<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<(u32, u32)> {
+    let state = app.state::<State>();
+    let store = state.store.lock_ok();
+    let s = &store.settings;
+    let common = night::hours(&s.quiet_from, &s.quiet_to).filter(|_| s.quiet);
+    groups::silence(store.groups.of(id), common)
+}
+
+/// The same for the page: personal.js keeps back its notifications between these minutes of the day.
+fn quiet_script<R: Runtime>(app: &AppHandle<R>, id: &str) -> String {
+    match silence(app, id) {
         Some((from, to)) => format!("window.__hvQuiet = [{from}, {to}];"),
         None => "window.__hvQuiet = null;".into(),
     }
 }
 
+/// Every loaded page learns its quiet hours again (the settings or the groups have changed).
+fn push_quiet<R: Runtime>(app: &AppHandle<R>) {
+    for (label, w) in app.webviews() {
+        if let Some(id) = label.strip_prefix(ACCOUNT_PREFIX) {
+            let _ = w.eval(quiet_script(app, id));
+        }
+    }
+}
+
 /// It is «Тихие часы» now: a sleeping account's new messages raise no notification either.
-fn quiet_now<R: Runtime>(app: &AppHandle<R>) -> bool {
-    let s = settings(app);
-    s.quiet
-        && night::hours(&s.quiet_from, &s.quiet_to)
-            .is_some_and(|(from, to)| night::window_key(from, to, night::clock_min()).is_some())
+fn quiet_now<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    silence(app, id)
+        .is_some_and(|(from, to)| night::window_key(from, to, night::clock_min()).is_some())
 }
 
 fn permission<R: Runtime>(webview: &Webview<R>, kind: PermissionKind) -> PermissionResponse {
@@ -1938,7 +1974,7 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
         .initialization_script(FONT_SCRIPT.as_str())
         .initialization_script(templates_script(app))
         .initialization_script(labels_script(app, id))
-        .initialization_script(quiet_script(&settings))
+        .initialization_script(quiet_script(app, id))
         .initialization_script(lock::script(lock::is_locked(app)))
         .initialization_script(PERSONAL_SCRIPT.replace(
             "__PERSONAL__",
@@ -1967,7 +2003,11 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
         // A reloaded page runs the scripts it was made with: what has changed since is said again.
         .on_page_load(|webview, _| {
             let app = webview.app_handle();
-            let _ = webview.eval(quiet_script(&crate::settings(app)));
+            let id = webview
+                .label()
+                .strip_prefix(ACCOUNT_PREFIX)
+                .unwrap_or_default();
+            let _ = webview.eval(quiet_script(app, id));
             let _ = webview.eval(lock::script(lock::is_locked(app)));
         })
         .on_navigation(|url| {
@@ -2244,7 +2284,7 @@ fn on_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) {
     };
     // A background check found new messages: one summary toast per account
     // (a loaded WhatsApp page shows its own notifications).
-    if checking && n > previous.unwrap_or(0) && settings(app).notifications && !quiet_now(app) {
+    if checking && n > previous.unwrap_or(0) && settings(app).notifications && !quiet_now(app, id) {
         let name = state
             .store
             .lock_ok()
@@ -3103,6 +3143,7 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
             })
             .collect(),
         active: store.active.clone(),
+        groups: store.groups.clone(),
         update: pending,
         settings: store.settings.clone(),
         panel_open,
@@ -3207,6 +3248,7 @@ fn select<R: Runtime>(app: &AppHandle<R>, id: &str) {
             }
         }
         store.active = Some(id.to_string());
+        store.groups.reveal(id);
         save_store(app, &store);
     }
     *state.panel_open.lock_ok() = false;
@@ -3256,6 +3298,9 @@ fn account_add<R: Runtime>(
             legacy_wg: None,
             pool,
         });
+        // a new account joins the group on the rail: it would not be seen there otherwise
+        let shown = store.groups.current.clone();
+        store.groups.put(&id, &shown);
         if pool {
             // its exit before the first sign-in: WhatsApp sees that IP from the start
             pool_take(&app, &mut store, &id, "");
@@ -3987,6 +4032,7 @@ async fn account_remove<R: Runtime>(
         let mut store = state.store.lock_ok();
         store.accounts.retain(|a| a.id != id);
         store.pool.leave(&id);
+        store.clean_groups();
         // its labels / notes and the reminders already shown (keys "<account>|<chat>|<at>")
         store.meta.remove(&id);
         let prefix = format!("{id}|");
@@ -4080,6 +4126,66 @@ fn rail_button_menu<R: Runtime>(
     Ok(())
 }
 
+/// «Группы аккаунтов» as the settings card has them now (names, accounts, notifications, order).
+#[tauri::command(async)]
+fn groups_set<R: Runtime>(
+    webview: Webview<R>,
+    app: AppHandle<R>,
+    list: Vec<groups::Group>,
+) -> Result<(), String> {
+    from_ui(&webview)?;
+    {
+        let state = app.state::<State>();
+        let mut store = state.store.lock_ok();
+        store.groups.list = list;
+        store.clean_groups();
+        save_store(&app, &store);
+    }
+    push_quiet(&app);
+    notify_changed(&app);
+    Ok(())
+}
+
+/// The menu of the rail's «Группы» tile: which accounts the rail and the common lists show.
+#[tauri::command(async)]
+fn groups_menu<R: Runtime>(webview: Webview<R>, app: AppHandle<R>) -> Result<(), String> {
+    from_ui(&webview)?;
+    let e = |e: tauri::Error| e.to_string();
+    let groups = app.state::<State>().store.lock_ok().groups.clone();
+    let mut menu = MenuBuilder::new(&app).item(
+        &CheckMenuItemBuilder::with_id("group-show:", "Все аккаунты")
+            .checked(groups.current.is_empty())
+            .build(&app)
+            .map_err(e)?,
+    );
+    for g in &groups.list {
+        menu = menu.item(
+            &CheckMenuItemBuilder::with_id(format!("group-show:{}", g.id), menu_text(&g.name))
+                .checked(g.id == groups.current)
+                .build(&app)
+                .map_err(e)?,
+        );
+    }
+    let menu = menu
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("groupset:", "Настроить группы…")
+                .build(&app)
+                .map_err(e)?,
+        )
+        .build()
+        .map_err(e)?;
+    if let Some(window) = app.get_window("main") {
+        window.popup_menu(&menu).map_err(e)?;
+    }
+    Ok(())
+}
+
+/// A name in a native menu: «&» would underline the next letter.
+fn menu_text(name: &str) -> String {
+    name.replace('&', "&&")
+}
+
 /// Native context menu for an account tile (a page menu could not draw over the WhatsApp webview).
 #[tauri::command(async)]
 fn account_menu<R: Runtime>(
@@ -4115,11 +4221,38 @@ fn account_menu<R: Runtime>(
             .checked(personal_only(&app, &id))
             .build(&app)
             .map_err(e)?;
+    // «Группа»: into which one the account goes
+    let groups = app.state::<State>().store.lock_ok().groups.clone();
+    let own = groups.of(&id).map_or(String::new(), |g| g.id.clone());
+    let mut group_menu = SubmenuBuilder::new(&app, "Группа");
+    for (gid, name) in std::iter::once((String::new(), "Без группы".to_string())).chain(
+        groups
+            .list
+            .iter()
+            .map(|g| (g.id.clone(), menu_text(&g.name))),
+    ) {
+        group_menu = group_menu.item(
+            &CheckMenuItemBuilder::with_id(format!("group-put:{id}/{gid}"), name)
+                .checked(gid == own)
+                .build(&app)
+                .map_err(e)?,
+        );
+    }
+    let group_menu = group_menu
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("groupset:", "Настроить группы…")
+                .build(&app)
+                .map_err(e)?,
+        )
+        .build()
+        .map_err(e)?;
     let mut menu = MenuBuilder::new(&app)
         .item(&item("edit", "Изменить…")?)
         .item(&item("reload", "Перезагрузить")?)
         .item(&keep_item)
-        .item(&personal_item);
+        .item(&personal_item)
+        .item(&group_menu);
     if !asleep {
         menu = menu.item(&item("sleep", "Усыпить сейчас")?);
     }
@@ -4429,13 +4562,8 @@ fn settings_set<R: Runtime>(
             }
         }
     }
-    let quiet = quiet_script(&new);
-    if quiet_script(&old) != quiet {
-        for (label, w) in app.webviews() {
-            if label.starts_with(ACCOUNT_PREFIX) {
-                let _ = w.eval(&quiet);
-            }
-        }
+    if (old.quiet, &old.quiet_from, &old.quiet_to) != (new.quiet, &new.quiet_from, &new.quiet_to) {
+        push_quiet(&app);
     }
     if old.autostart != new.autostart {
         set_autostart(new.autostart);
@@ -4890,6 +5018,30 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, raw: &str) {
             notify_changed(app);
         }
         "railset" => open_panel_for(app, None, Some("rail".into())),
+        "groupset" => open_panel_for(app, None, Some("groups".into())),
+        "group-show" => {
+            {
+                let state = app.state::<State>();
+                let mut store = state.store.lock_ok();
+                store.groups.current = id.to_string();
+                store.clean_groups();
+                save_store(app, &store);
+            }
+            notify_changed(app);
+        }
+        "group-put" => {
+            {
+                let state = app.state::<State>();
+                let mut store = state.store.lock_ok();
+                if let Some((account, group)) = id.split_once('/') {
+                    store.groups.put(account, group);
+                    store.clean_groups();
+                    save_store(app, &store);
+                }
+            }
+            push_quiet(app);
+            notify_changed(app);
+        }
         "reload" => reload(app, id),
         "ai-pause" => autoreply::set_paused(app, id, true),
         "ai-resume" => autoreply::set_paused(app, id, false),
@@ -5132,6 +5284,8 @@ pub fn main() {
             account_remove,
             account_menu,
             rail_button_menu,
+            groups_set,
+            groups_menu,
             panel_open,
             panel_close,
             broadcast_open,
@@ -5510,6 +5664,7 @@ mod tests {
             net: None,
             pool: Default::default(),
             templates: vec![],
+            groups: Groups::default(),
             sort: SortConfig::default(),
             meta: BTreeMap::new(),
             told: BTreeMap::new(),
