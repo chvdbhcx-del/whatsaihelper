@@ -50,6 +50,12 @@ function seed() {
     await p.locator("#bcImport").fill("+79120000077, Своё поле");
     await p.locator('[data-f="s:work"]').click();
     check("под статусом только его люди, @lid с номером тоже", (await p.locator(".bc-person b").allTextContents()).join() === "Алексей К.,Вера", await p.locator(".bc-person b").allTextContents());
+    await p.locator("#bcPplQ").click();
+    await p.keyboard.type("вер");
+    check("поиск по имени, поле держит фокус", (await p.locator(".bc-person b").allTextContents()).join() === "Вера" && (await p.evaluate(() => document.activeElement.id)) === "bcPplQ");
+    await p.locator("#bcPplQ").fill("0002");
+    check("поиск по номеру", (await p.locator(".bc-person b").allTextContents()).join() === "Алексей К.");
+    await p.locator("#bcPplQ").fill("");
     await p.locator(".bc-person input").first().check();
     check("счёт отмеченных", /\(1\)/.test(await p.locator('[data-bc="addpicked"]').innerText()));
     await p.locator('[data-bc="pickall"]').click();

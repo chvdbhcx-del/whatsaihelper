@@ -282,7 +282,7 @@
 
   // ---------- «По статусу» (как broadcast::chat_people в Windows) ----------
   var FIRST_STATUSES = [{ id: "new", name: "Новый", color: "#1e88e5" }, { id: "work", name: "В работе", color: "#f57c00" }, { id: "wait", name: "Ждёт клиента", color: "#8e24aa" }, { id: "done", name: "Готово", color: "#00a884" }];
-  var P = { f: "all", picked: {} }, ROWS = 200;
+  var P = { f: "all", q: "", picked: {} }, ROWS = 200;
   /** Люди из своих чатов со статусом или меткой: записи shared/labels.js всех аккаунтов. */
   function chatPeople() {
     var own = null, r = { statuses: FIRST_STATUSES, labels: {}, people: [], lost: 0 };
@@ -311,10 +311,15 @@
     return r;
   }
   function inFilter(p, f) { return f === "all" || (f.slice(0, 2) === "s:" ? !!p.st && p.st.id === f.slice(2) : p.labels.indexOf(f.slice(2)) >= 0); }
-  /** Номера, которые можно отметить под выбранной фишкой. */
+  /** Под выбранной фишкой и поиском: по имени или номеру, как в Windows. */
+  function found(p) {
+    var text = P.q.trim().toLowerCase(), digits = text.replace(/\D/g, "");
+    return inFilter(p, P.f) && (!text || p.name.toLowerCase().indexOf(text) >= 0 || (!!digits && p.phone.indexOf(digits) >= 0));
+  }
+  /** Из них те, кого можно отметить. */
   function freePhones(d) {
     var seen = {};
-    return d.people.filter(function (p) { return !p.why && inFilter(p, P.f) && !seen[p.phone] && (seen[p.phone] = 1); }).map(function (p) { return p.phone; });
+    return d.people.filter(function (p) { return !p.why && found(p) && !seen[p.phone] && (seen[p.phone] = 1); }).map(function (p) { return p.phone; });
   }
   function peopleCard() {
     var d = chatPeople();
@@ -331,28 +336,34 @@
     h += '<div class="bc-goes bc-sts" role="group" aria-label="Статусы и метки">' + chips.map(function (c) {
       return '<button class="chip' + (c[0] === P.f ? " on" : "") + '" data-bc="filter" data-f="' + esc(c[0]) + '" aria-pressed="' + (c[0] === P.f) + '">' + (c[2] ? '<i style="--c:' + esc(c[2]) + '"></i>' : "") + esc(c[1]) + " <span>" + d.people.filter(function (p) { return inFilter(p, c[0]); }).length + "</span></button>";
     }).join("") + "</div>";
-    var list = d.people.filter(function (p) { return inFilter(p, P.f); }), all = freePhones(d);
+    var list = d.people.filter(found), all = freePhones(d);
     var n = Object.keys(P.picked).length, off = all.length && all.every(function (k) { return P.picked[k]; });
+    h += '<input type="search" class="bc-q" id="bcPplQ" placeholder="Найти по имени или номеру" aria-label="Найти по имени или номеру" autocomplete="off" value="' + esc(P.q) + '">';
     h += '<div class="bc-sel"><span>' + (n ? "Выбрано " + n : "Отметьте, кому написать") + "</span>" + (all.length ? '<button class="lnk" data-bc="pickall">' + (off ? "Снять отметки" : "Отметить всех (" + all.length + ")") + "</button>" : "") + "</div>";
     h += '<div class="bc-people">' + (list.slice(0, ROWS).map(function (p) {
       return '<label class="bc-person' + (p.why ? " off" : "") + '"><input type="checkbox" data-bc-p="' + p.phone + '"' + (P.picked[p.phone] ? " checked" : "") + (p.why || live() ? " disabled" : "") + "><span><b>" + esc(p.name || "+" + p.phone) + "</b><small>" +
         [p.why, p.name ? "+" + p.phone : "", p.acc.name].filter(Boolean).map(esc).join(" · ") + "</small></span>" +
         (p.st ? '<em class="tag solid" style="--c:' + esc(p.st.color) + '">' + esc(p.st.name) + "</em>" : '<em class="tag" style="--c:' + esc(d.labels[p.labels[0]] || "#546e7a") + '">' + esc(p.labels[0]) + "</em>") + "</label>";
-    }).join("") || '<p class="note">С этим статусом чатов пока нет.</p>') + (list.length > ROWS ? '<p class="note">И ещё ' + (list.length - ROWS) + ". «Отметить всех» отметит и их.</p>" : "") + "</div>" + lost;
+    }).join("") || '<p class="note">' + (P.q.trim() ? "Никого не нашлось." : "С этим статусом чатов пока нет.") + "</p>") + (list.length > ROWS ? '<p class="note">И ещё ' + (list.length - ROWS) + ". «Отметить всех» отметит и их.</p>" : "") + "</div>" + lost;
     return h + '<div class="btns"><button class="pill" data-bc="addpicked"' + (n && !live() ? "" : " disabled") + ">Добавить в очередь" + (n ? " (" + n + ")" : "") + "</button></div></div>";
   }
   function said(r) {
     return "Добавлено: " + r.added + (r.dup ? " · повторы: " + r.dup : "") + (r.sent ? " · уже писали: " + r.sent : "") + (r.many ? " · не влезло: " + r.many : "") + (r.bad.length ? " · не номер: " + esc(r.bad.slice(0, 3).join(", ")) + (r.bad.length > 3 ? "…" : "") : "");
   }
-  /** Перерисовка списка людей на месте: поле номеров и прокрутка остаются. */
+  /** Перерисовка списка людей на месте: поле номеров, поиск с клавиатурой и прокрутка остаются. */
   function redrawPeople(top) {
     var box = document.getElementById("bcPeople");
     if (!box) return;
-    var was = box.querySelector(".bc-people"), at = was && !top ? was.scrollTop : 0;
-    box.innerHTML = peopleCard();
+    var was = box.querySelector(".bc-people"), at = was && !top ? was.scrollTop : 0, next = document.createElement("div");
+    next.innerHTML = peopleCard();
+    [".bc-sts", ".bc-sel", ".bc-people", ".btns"].forEach(function (q) {
+      var a = box.querySelector(q), b = next.querySelector(q);
+      if (a && b) a.replaceWith(b);
+    });
     var now = box.querySelector(".bc-people");
     if (now) now.scrollTop = at;
   }
+  document.addEventListener("input", function (e) { if (e.target.id === "bcPplQ") { P.q = e.target.value; redrawPeople(true); } });
 
   // ---------- отрисовка ----------
   var tab = "main", importNote = "";
