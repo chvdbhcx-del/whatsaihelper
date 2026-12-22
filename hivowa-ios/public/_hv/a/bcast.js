@@ -281,7 +281,7 @@
   setInterval(tick, 5000);
 
   // ---------- «По статусу» (как broadcast::chat_people в Windows) ----------
-  var FIRST_STATUSES = [{ id: "new", name: "Новый", color: "#1e88e5" }, { id: "work", name: "В работе", color: "#f57c00" }, { id: "wait", name: "Ждёт клиента", color: "#8e24aa" }, { id: "done", name: "Готово", color: "#00a884" }];
+  var FIRST_STATUSES = [{ id: "urgent", name: "Срочно", color: "#e53935" }, { id: "new", name: "Открыт", color: "#1e88e5" }, { id: "work", name: "В работе", color: "#f57c00" }, { id: "wait", name: "Ждёт клиента", color: "#8e24aa" }, { id: "done", name: "Готово", color: "#00a884" }];
   var P = { f: "all", q: "", picked: {} }, ROWS = 200;
   /** Люди из своих чатов со статусом или меткой: записи shared/labels.js всех аккаунтов. */
   function chatPeople() {

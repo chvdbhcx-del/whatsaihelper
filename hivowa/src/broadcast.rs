@@ -512,7 +512,8 @@ fn chat_phone(key: &str, record: &serde_json::Value) -> Option<String> {
 /// The statuses of a new install (labels.js `FIRST_STATUSES`).
 fn first_statuses() -> serde_json::Value {
     serde_json::json!([
-        {"id": "new", "name": "Новый", "color": "#1e88e5"},
+        {"id": "urgent", "name": "Срочно", "color": "#e53935"},
+        {"id": "new", "name": "Открыт", "color": "#1e88e5"},
         {"id": "work", "name": "В работе", "color": "#f57c00"},
         {"id": "wait", "name": "Ждёт клиента", "color": "#8e24aa"},
         {"id": "done", "name": "Готово", "color": "#00a884"},
