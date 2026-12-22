@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/labels.js (HEAD, d92ed3a) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/labels.js (HEAD, 6065781) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Метки, статусы и заметки in a WhatsApp page (ported from Hivogram's chat folders/notes).
 // A strip under the open chat's header: the dialog's status (Новый / В работе / Ждёт клиента /
 // Готово), its labels and a private note. The chat list shows the status and labels next to each
@@ -35,7 +35,7 @@
       setTimeout(() => { if (document.title.startsWith('\u2063HVM:')) document.title = t; }, 30);
     }, 1200);
   };
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } report(); draw(); };
+  const save = () => { countsAt = 0; try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } report(); draw(); };
   if (!hadOwn && kept && kept.chats) { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } }
   else if (Object.keys(meta.chats).length && JSON.stringify(kept) !== JSON.stringify(meta)) report();
   // «Восстановить из файла»: the file's labels and notes replace these
@@ -594,18 +594,135 @@
     svg.append(path);
     return svg;
   };
+  // ---- Вкладки над списком чатов, as in Hivo Space (shared/folders.js) and Hivogram: «Все», «Личные», then a tab for
+  // every status some chat has; a tab shows only its chats. The chats of a
+  // tab are our own list over WhatsApp's (drawSort): WhatsApp's own list stays as it is.
+  const TAB_KEY = 'hv-tab-v1';
+  let tab = 'all';
+  try { tab = localStorage.getItem(TAB_KEY) || 'all'; } catch (e) { /* no storage */ }
+  const usedStatuses = () => { const used = new Set(Object.values(meta.chats).map((r) => r.status)); return STATUSES.filter((s) => used.has(s.id) || tab === 's:' + s.id); };
+  // the tab in effect: '' = the whole list (also when its status is no longer known)
+  const tabOn = () => (tab === 'p2p' ? tab : tab.startsWith('s:') && STATUSES.some((s) => s.id === tab.slice(2)) ? tab : '');
+  let tabBar = null; let tabSig = ''; let tabMoved = ''; let tabFresh = false; let counts = {}; let countsAt = 0;
+  // chats with unread messages in each tab (chats without sound are not counted), once a second at most
+  const countTabs = () => {
+    if (Date.now() - countsAt < 1000) return counts;
+    const out = {}; const add = (k) => { out[k] = (out[k] || 0) + 1; };
+    const st = store();
+    const one = (group, m) => { add('all'); if (!group) add('p2p'); if (m && m.status) add('s:' + m.status); };
+    if (st) {
+      for (const chat of models(st.Chat)) {
+        if (!chat || !chat.id || !(chat.unreadCount > 0 || chat.markedUnread) || chat.archive || chat.isNewsletter || chat.isBroadcast || (chat.mute && chat.mute.expiration)) continue;
+        one(!!chat.isGroup, metaOf(String(chat.id._serialized || chat.id), titleOf(chat)));
+      }
+    } else allChats().forEach((c) => { if (c.unread) one(c.group, c.m); });
+    countsAt = Date.now(); counts = out;
+    return out;
+  };
+  const choose = (t) => {
+    if (t === tab) return;
+    tab = t; tabFresh = true; countsAt = 0;
+    try { localStorage.setItem(TAB_KEY, tab); } catch (e) { /* full */ }
+    draw();
+  };
+  // The mouse wheel and pressing and pulling scroll the row; a pull is not a click on the tab under it.
+  const tabScroll = (box) => {
+    let id = null; let x0 = 0; let left = 0; let moved = false;
+    box.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || box.scrollWidth <= box.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      box.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? box.clientWidth : 1);
+      e.preventDefault();
+    }, { passive: false });
+    box.addEventListener('pointerdown', (e) => { moved = false; id = e.pointerType === 'mouse' && e.button === 0 && box.scrollWidth > box.clientWidth ? e.pointerId : null; x0 = e.clientX; });
+    box.addEventListener('pointermove', (e) => {
+      if (id === null || e.pointerId !== id) return;
+      if (!(e.buttons & 1)) { id = null; return; }
+      if (!moved) {
+        if (Math.abs(e.clientX - x0) < 5) return;
+        moved = true; x0 = e.clientX; left = box.scrollLeft;
+        try { box.setPointerCapture(id); } catch (err) { /* the pointer is gone */ }
+      }
+      box.scrollLeft = left - (e.clientX - x0);
+    });
+    const end = () => { id = null; if (moved) setTimeout(() => { moved = false; }, 0); }; // after the click that ends the pull
+    box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+    box.addEventListener('click', (e) => { if (moved) { moved = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  };
+  // the list of a tab just chosen comes in softly
+  const fadeIn = (box) => {
+    if (!tabFresh) return;
+    tabFresh = false;
+    if (box && box.animate && !calm()) box.animate([{ opacity: 0.25, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
+  };
+  // the row stands right above WhatsApp's list, under its search and its own filters
+  const tabPlace = () => { const side = document.querySelector('#pane-side') || document.querySelector('#list'); return side && { before: side, width: side.getBoundingClientRect().width }; };
+  const moveMark = (anim) => {
+    const on = tabBar.querySelector('[aria-selected=true]'); const mark = tabBar.lastElementChild;
+    if (!on || !on.offsetWidth) return;
+    if (tabMoved !== tab) { tabMoved = tab; if (tabBar.scrollWidth > tabBar.clientWidth) on.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: anim && !calm() ? 'smooth' : 'auto' }); }
+    mark.style.transition = anim && !calm() ? `transform .3s ${EASE}, width .3s ${EASE}` : 'none';
+    mark.style.width = Math.max(0, on.offsetWidth - 20) + 'px';
+    mark.style.transform = `translateX(${on.offsetLeft + 10}px)`;
+  };
+  const drawTabs = (at) => {
+    const st = usedStatuses();
+    if (!at || at.width < 200 || searching()) { if (tabBar) { tabBar.remove(); tabBar = null; tabSig = ''; } return; }
+    const p = pal(); const accent = dark() ? '#00a884' : '#008069'; const now = tabOn() || 'all'; const n = countTabs();
+    const list = [['all', 'Все'], ['p2p', 'Личные']].concat(st.map((s) => ['s:' + s.id, s.name, s.color]));
+    const shape = JSON.stringify([list, dark()]);
+    const fresh = !tabBar || tabBar.dataset.shape !== shape;
+    if (!tabBar) { tabBar = el('div'); tabBar.id = 'hv-tabs'; tabBar.setAttribute('role', 'tablist'); tabBar.setAttribute('aria-label', 'Статусы чатов'); tabScroll(tabBar); }
+    const moved = tabBar.nextElementSibling !== at.before || !tabBar.isConnected;
+    if (moved) at.before.before(tabBar);
+    if (fresh) {
+      tabBar.dataset.shape = shape;
+      tabBar.setAttribute('style', `position:relative;flex:none;display:flex;gap:2px;box-sizing:border-box;width:100%;min-width:0;height:41px;padding:0 10px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;border-bottom:1px solid ${p.line};background:${p.bg};font:600 14px/20px Nunito,system-ui,-apple-system,"Segoe UI",sans-serif`);
+      tabBar.textContent = '';
+      list.forEach(([id, text, color]) => {
+        const b = el('button', 'all:unset;box-sizing:border-box;flex:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 10px;border-radius:10px 10px 0 0;white-space:nowrap;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;transition:color .15s,background-color .15s');
+        b.dataset.tab = id; b.setAttribute('role', 'tab');
+        if (color) { b.append(el('span', `flex:none;width:8px;height:8px;border-radius:50%;transform:translateY(-.6px);background:${color}`)); b.title = `Чаты со статусом «${text}»`; }
+        b.append(el('span', '', text), el('span'));
+        b.onmouseenter = () => { b.style.background = p.hov; }; b.onmouseleave = () => { b.style.background = ''; };
+        b.onfocus = () => { if (b.matches(':focus-visible')) b.style.boxShadow = `inset 0 0 0 2px ${accent}`; }; b.onblur = () => { b.style.boxShadow = ''; };
+        b.addEventListener('click', () => choose(id));
+        tabBar.append(b);
+      });
+      tabBar.onkeydown = (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const all = Array.from(tabBar.querySelectorAll('[role=tab]')); const i = all.findIndex((b) => b.dataset.tab === (tabOn() || 'all'));
+        const next = all[(i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
+        e.preventDefault(); e.stopPropagation(); choose(next.dataset.tab); next.focus();
+      };
+      tabBar.append(el('i', `position:absolute;left:0;bottom:0;width:0;height:3px;border-radius:3px 3px 0 0;background:${accent}`));
+    }
+    const sig = JSON.stringify([now, n, Math.round(at.width)]);
+    if (sig === tabSig && !fresh && !moved) return;
+    tabSig = sig;
+    tabBar.querySelectorAll('[role=tab]').forEach((b) => {
+      const on = b.dataset.tab === now; const k = n[b.dataset.tab] || 0; const c = b.lastElementChild;
+      b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
+      b.style.color = on ? accent : p.mut;
+      c.textContent = k ? (k > 99 ? '99+' : String(k)) : '';
+      c.setAttribute('style', k ? `box-sizing:border-box;min-width:20px;height:20px;padding:0 6px;border-radius:10px;font-size:12px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;background:${on ? accent : p.mut};color:${dark() ? '#111b21' : '#fff'}` : 'display:none');
+    });
+    moveMark(!fresh && !moved);
+  };
+
   const drawSort = () => {
     const side = document.querySelector('#pane-side') || document.querySelector('#list');
-    const rules = activeRules();
-    const want = side && rules.length && !nativeShown && !searching();
+    const only = tabOn();
+    const rules = nativeShown ? [] : activeRules();
+    const want = side && (rules.length || only) && !searching();
     if (!want) { if (sortBox) { sortBox.remove(); sortBox = null; } return false; }
     const p = pal(); const rc = side.getBoundingClientRect();
     // the list column is hidden (iPhone: a chat is open) — drop the old list, or it stays over the chat
     if (!rc.width || !rc.height) { if (sortBox) { sortBox.remove(); sortBox = null; } return false; }
-    const list = sortChats(allChats(), rules).slice(0, 300);
-    const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(rc.width), Math.round(rc.height), dark(), rules, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels]);
+    const mine = only ? allChats().filter((c) => (only === 'p2p' ? !c.group : !!c.m && c.m.status === only.slice(2))) : allChats();
+    const list = sortChats(mine, rules).slice(0, 300);
+    const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(rc.width), Math.round(rc.height), dark(), rules, only, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels]);
     if (sortBox && sortBox.dataset.sig === sig && sortBox.isConnected) return true;
-    const scroll = sortBox ? sortBox.querySelector('.hv-sl').scrollTop : 0;
+    const scroll = sortBox && !tabFresh ? sortBox.querySelector('.hv-sl').scrollTop : 0;
     if (!sortBox) { sortBox = el('div'); sortBox.id = 'hv-sort'; document.body.append(sortBox); }
     sortBox.dataset.sig = sig;
     sortBox.setAttribute('style', `position:fixed;z-index:40;left:${rc.left}px;top:${rc.top}px;width:${rc.width}px;height:${rc.height}px;display:flex;flex-direction:column;background:${p.bg};color:${p.fg};font:14px/1.35 Nunito,system-ui,-apple-system,"Segoe UI",sans-serif`);
@@ -617,7 +734,7 @@
     nat.title = 'Показать список WhatsApp как есть (до перезагрузки страницы). Отключить совсем: Настройки Hivo WA → Сортировка чатов';
     nat.addEventListener('click', () => { nativeShown = true; draw(); });
     bar.append(nat);
-    const sl = el('div', 'flex:1;overflow-y:auto;padding:0 8px'); sl.className = 'hv-sl';
+    const sl = el('div', `flex:1;overflow-y:auto;padding:${rules.length ? 0 : 6}px 8px 0`); sl.className = 'hv-sl';
     list.forEach((c) => {
       const m = c.m || {};
       const row = el('div', `display:flex;align-items:center;gap:13px;height:72px;padding:0 12px;border-radius:10px;cursor:pointer;${c.on ? `background:${p.hov2 || (dark() ? '#2a3942' : '#f0f2f5')}` : ''}`);
@@ -647,13 +764,16 @@
       if (m.note) { const nl = el('div', `font-size:13px;font-style:italic;color:${p.mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`, noteLine(m.note)); nl.title = m.note; mid.append(nl); row.style.height = '88px'; }
       row.append(av, mid); sl.append(row);
     });
-    sortBox.append(bar, sl);
+    if (!list.length) sl.append(el('div', `padding:48px 24px;text-align:center;color:${p.mut}`, only === 'p2p' ? 'Личных чатов нет' : 'Чатов с этим статусом нет'));
+    if (rules.length) sortBox.append(bar);
+    sortBox.append(sl);
     sl.scrollTop = scroll;
+    fadeIn(sl);
     return true;
   };
 
   let queued = false;
-  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { drawStrip(); if (drawSort()) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } } else drawList(); } catch (e) { /* the page is changing */ } }); };
+  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { drawStrip(); drawTabs(tabPlace()); if (drawSort()) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } } else drawList(); } catch (e) { /* the page is changing */ } }); };
   // the page changes many times a second while messages load: our marks follow eight times a second at most
   let soonTimer = 0;
   const soon = () => { if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = 0; draw(); }, 120); };
