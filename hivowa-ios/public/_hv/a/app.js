@@ -464,7 +464,36 @@
     return id;
   }
   /** Рассылка: сообщение по номеру телефона. Чат с этим номером открывать на экране не нужно. */
-  async function botSendTo(phone, text) {
+  /** Фото и файлы рассылки: каждый уходит через подготовку вложений самого WhatsApp Web, текст — подпись первого.
+   *  Чат на экране не открывается. Если первый ушёл, а следующий нет, это уже «проверить вручную». */
+  async function sendFiles(chat, text, files) {
+    var O = req("WAWebMediaOpaqueData"), P = req("WAWebPrepRawMedia");
+    O = O && (O.createFromData ? O : O.default);
+    if (!O || !P || !P.prepRawMedia) return { r: "failed", note: "WhatsApp Web изменился: вложения отсюда не отправить" };
+    var gone = 0;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i], prep;
+      try {
+        // файл создаётся здесь, в окне WhatsApp: чужой File его код не признаёт
+        var file = new File([f.data], f.name, { type: f.mime });
+        prep = P.prepRawMedia(await O.createFromData(file, f.mime), { asDocument: !f.media, isPtt: false });
+        await prep.waitForPrep();
+      } catch (e) {
+        return { r: gone ? "unknown" : "failed", note: "файл «" + f.name + "» не подготовился: " + String((e && e.message) || e).slice(0, 120) };
+      }
+      var opts = { caption: i ? undefined : text, addEvenWhilePreparing: false };
+      if (!f.media) opts.productMsgOptions = { filename: f.name, caption: i ? f.name : text, isCaptionByUser: !i };
+      try {
+        var res = await (prep.sendToChat.length === 1 ? prep.sendToChat({ chat: chat, options: opts }) : prep.sendToChat(chat, opts));
+        if (res && res.messageSendResult && res.messageSendResult !== "OK") throw new Error("WhatsApp ответил " + res.messageSendResult);
+        gone++;
+      } catch (e) {
+        return { r: "unknown", note: "файл «" + f.name + "»: " + String((e && e.message) || e).slice(0, 150) };
+      }
+    }
+    return { r: "sent" };
+  }
+  async function botSendTo(phone, text, files) {
     var digits = String(phone).replace(/\D/g, "");
     if (digits.length < 8) return { r: "not_found", note: "неверный номер" };
     var Wid = req("WAWebWidFactory");
@@ -485,6 +514,7 @@
       chat = res && (res.chat || res);
     } catch (e) { chat = null; }
     if (!chat || !chat.id) return { r: "failed", note: "не удалось открыть чат" };
+    if (files && files.length) return Object.assign(await sendFiles(chat, text, files), { chatId: chat.id._serialized });
     try {
       var id = await sendText(chat, text);
       return { r: id ? "sent" : "unknown", chatId: chat.id._serialized };
