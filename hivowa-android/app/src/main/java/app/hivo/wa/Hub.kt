@@ -188,7 +188,13 @@ class Hub(val app: HivoApp) {
         }
         val a = store.add(null)
         select(a.id)
+        keepAliveSync()
         return a
+    }
+
+    /** The first account starts «работать в фоне», the last one gone stops it, the notice shows how many there are. */
+    private fun keepAliveSync() {
+        if (visible && !demo) KeepAliveService.sync(app, this)
     }
 
     fun remove(id: String) {
@@ -214,6 +220,7 @@ class Hub(val app: HivoApp) {
         // the profile can be deleted only once no WebView uses it any more
         main.postDelayed(::purgeDeletedProfiles, 1500)
         reconcile()
+        keepAliveSync()
         changed()
     }
 
@@ -321,12 +328,14 @@ class Hub(val app: HivoApp) {
 
     fun save() = try {
         realStore.save()
+        Saves.ok("accounts.json")
     } catch (_: Exception) {
+        Saves.failed("accounts.json")
     }
 
     fun guardScript(a: Account) = guardTemplate
         .replace("__FILES_OFF__", if (store.settings.files == FilesMode.OFF) "true" else "false")
-        .replace("__MEDIA__", mediaJson(a)) + "\n;" + motionScript + "\n;" + phoneScript + "\n;" +
+        .replace("__MEDIA__", mediaJson(a)) + "\n;" + motionScript + "\n;" + fontScript + "\n;" + phoneScript + "\n;" +
         templatesScript.replace("__TPL__", templates.toString()) + "\n;" + labelsScript.replace("__SORT__", sort.toString()).replace("__META__", meta[a.id]?.toString() ?: "null") +
         "\n;" + personalScript.replace("__PERSONAL__", if (a.personalOnly) "true" else "false")
 
@@ -338,6 +347,14 @@ class Hub(val app: HivoApp) {
     private val labelsScript by lazy { asset("inject/labels.js") }
     /** «Только личные сообщения» (hivowa/src/personal.js, shared): the title counts private chats; top frame only. */
     private val personalScript by lazy { asset("inject/personal.js") }
+
+    /** Nunito for our own elements in the page (hivowa/src/font.js, shared), made from the bytes: no request; top frame only. */
+    private val fontScript by lazy {
+        val b64 = runCatching {
+            app.assets.open("ui/fonts/Nunito.woff2").use { android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP) }
+        }.getOrDefault("")
+        if (b64.isEmpty()) "" else asset("inject/font.js").replace("__FONT__", b64)
+    }
 
     private fun asset(name: String) = runCatching { app.assets.open(name).bufferedReader().use { it.readText() } }.getOrDefault("")
 
@@ -407,8 +424,10 @@ class Hub(val app: HivoApp) {
         try {
             out.write(JSONObject(told as Map<*, *>).toString().toByteArray())
             toldFile.finishWrite(out)
+            Saves.ok("told.json")
         } catch (_: Exception) {
             toldFile.failWrite(out)
+            Saves.failed("told.json")
         }
     }
 
@@ -441,8 +460,10 @@ class Hub(val app: HivoApp) {
         try {
             out.write(o.toString().toByteArray())
             metaFile.finishWrite(out)
+            Saves.ok("meta.json")
         } catch (_: Exception) {
             metaFile.failWrite(out)
+            Saves.failed("meta.json")
         }
     }
 
@@ -509,7 +530,7 @@ class Hub(val app: HivoApp) {
                 updated++
             } else {
                 if (!multiProfile && store.accounts.isNotEmpty()) break
-                if (store.accounts.size >= MAX_ACCOUNTS) break
+                if (store.accounts.size >= MAX_ACCOUNTS) continue // no room for a new one; the rest still get their data
                 val a = Account(
                     id = if (Store.validId(fid)) fid else Store.newId(),
                     name = name.ifEmpty { "Аккаунт ${store.accounts.size + 1}" },
@@ -1037,6 +1058,7 @@ class Hub(val app: HivoApp) {
             .put("build", BuildConfig.HIVOWA_BUILD)
             .put("multi_profile", multiProfile)
             .put("demo", demo)
+            .put("save_problem", Saves.problem)
             .put("android", perms)
             .put(
                 "update",

@@ -86,8 +86,10 @@ class RepeatEngine(private val hub: Hub) {
         try {
             out.write(book.toJson().toString(1).toByteArray())
             file.finishWrite(out)
+            Saves.ok(file.baseFile.name)
         } catch (_: Exception) {
             file.failWrite(out)
+            Saves.failed(file.baseFile.name)
         }
     }
 

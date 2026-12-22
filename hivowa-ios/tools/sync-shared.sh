@@ -2,9 +2,9 @@
 # Берёт общие скрипты страницы WhatsApp из Windows-версии (hivowa/src/*.js) и кладёт в public/_hv/a/shared/.
 # Отличия для iPhone: страница живёт во фрейме оболочки, поэтому проверка `window.top !== window` убрана,
 # а список шаблонов берётся у оболочки (window.parent.__hvHost.templates()).
-# Запуск из корня репозитория: sh hivowa-ios/tools/sync-shared.sh [ветка, по умолчанию origin/claude/project-thread-qclx9x]
+# Запуск из корня репозитория: sh hivowa-ios/tools/sync-shared.sh [ветка, по умолчанию HEAD]
 set -e
-REF="${1:-origin/claude/project-thread-qclx9x}"
+REF="${1:-HEAD}"
 OUT="hivowa-ios/public/_hv/a/shared"
 mkdir -p "$OUT"
 for f in templates labels personal; do

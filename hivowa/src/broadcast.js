@@ -31,8 +31,10 @@
   }
   const keep = () => { try { sessionStorage.setItem(SS, JSON.stringify(Object.assign({}, s, { oldTitle: '' }))); } catch (e) { /* private mode */ } };
   const report = (r) => {
+    const text = TAG + job.nonce + ':' + JSON.stringify(r);
+    if (window.__hvSay && window.__hvSay(text)) return; // too long for a title (guard.rs)
     if (!document.title.startsWith(TAG)) s.oldTitle = document.title;
-    document.title = TAG + job.nonce + ':' + JSON.stringify(r);
+    document.title = text;
   };
   if (s.done) { report(s.done); return; }
 

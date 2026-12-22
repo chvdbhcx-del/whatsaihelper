@@ -36,7 +36,7 @@
   // ---- hover / selected states: short colour transitions (zero specificity, WhatsApp's own win) ----
   const CSS = `@media (prefers-reduced-motion: no-preference) {
   :where(button, a, [role=button], [role=menuitem], [role=option], [role=tab], .cell, .item, .listItem, .dropdownItem,
-    .actionsMenuItem, .tabItem, .reaction, .emojiButton, .menuButton, .selection, .shareAction) {
+    [role=gridcell], [role=listitem], [data-animate-dropdown-item]) {
     transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
   }
 }`;
@@ -56,20 +56,17 @@
   // ---- what animates how ----
   const KINDS = {
     // menus, popovers, tooltips, pickers: grow from slightly smaller
-    pop: ['.dropdown', '.actionsMenu', '.contextMenu', '.menuContainer', '.more-menu', '.popover-content', '.playbackRateMenu',
-      '.playbackRatePopover', '.permissionTooltip', '.micTooltip', '.tooltip', '.tooltipText', '.stickersMenu', '.emojisMenu',
-      '.mobilePickerMenu', '.picker', '.timePicker', '[role=menu]', '[role=listbox]', '[role=tooltip]'],
+    pop: ['[role=menu]', '[role=listbox]', '[role=tooltip]', '[role=application] > ul', '[data-animate-dropdown]'],
     // dialogs, sheets, banners: rise a little
-    rise: ['.modal', '.confirmation', '.sheet', '.callsMobileSheet', '.callsSidebarDrawerContent', '.snackbar', '.alert',
-      '.selectionHeader', '.pinnedMessage', '.callPanel', '.streamPanel', '.composerBarContainer > *', '.replySwipeHint',
-      '.video-quality-panel', '[role=dialog]', '[role=alertdialog]'],
+    rise: ['[data-animate-modal-popup]', '[role=dialog]', '[role=alertdialog]', '[role=alert]', '[data-animate-status-v3-viewer]',
+      '#main footer [data-testid=quoted-message]', '.snackbar', '.modal'],
     // dimmed backgrounds and overlays: fade only
-    fade: ['.backdrop', '.modalBackground', '.callsMobileSheetOverlay', '.callsSidebarDrawerOverlay', '.hold-overlay',
-      '.stickyDateOverlay', '.confirm', '.emptySearch', '.searchResultsList'],
+    fade: ['[data-animate-modal-backdrop]', '[data-animate-media-viewer]', '.backdrop'],
     // small things inside an existing message: reactions, the selection checkbox
-    bit: ['.reaction', '.reactions', '.selector', '.selected-avatar'],
+    bit: ['[data-testid^=reaction]', 'button[aria-label^="реакц" i]', 'button[aria-label^="reaction" i]', '[role=checkbox]'],
   };
-  const MSG = '.messageWrapper';
+  // a message: WhatsApp's own .message-in / .message-out (they have been its classes for years)
+  const MSG = '.message-in, .message-out';
   const SEL = {};
   for (const k in KINDS) SEL[k] = KINDS[k].join(',');
   const ALL = [MSG, ...Object.values(SEL)].join(',');
@@ -121,7 +118,7 @@
   }
   addEventListener('pointerdown', snapshot, true);
   addEventListener('click', (e) => {
-    const t = e.target instanceof Element && e.target.closest('button, [role=button], [role=menuitem], .actionsMenuItem, .dropdownItem');
+    const t = e.target instanceof Element && e.target.closest('button, [role=button], [role=menuitem], [data-animate-dropdown-item]');
     if (t && /удалить|delete/i.test(t.textContent || t.getAttribute('aria-label') || '')) { deleteIntent = now(); snapshot(); }
   }, true);
 
@@ -131,13 +128,13 @@
     const fr = FRAMES[kind];
     if (!fr || el.getAnimations().some((x) => mine.has(x))) return; // already entering (e.g. <dialog> open + toggle)
     if (kind === 'msg' || kind === 'big') {
-      const out = el.matches('.messageWrapper--out, .messageWrapper--isOut') || !!el.querySelector('.message--isOut');
+      const out = el.matches('.message-out');
       el.style.transformOrigin = out ? '100% 100%' : '0 100%';
     }
     const a = run(el, fr.f, { duration: fr.d });
     if (!a) return;
     a.finished.then(() => { if (kind === 'msg' || kind === 'big') el.style.transformOrigin = ''; }, () => {});
-    // WhatsApp animates it itself (Svelte transition, its own keyframes): keep only WhatsApp's
+    // WhatsApp animates it itself (its own keyframes or transition): keep only WhatsApp's
     requestAnimationFrame(() => {
       const other = el.getAnimations().some((x) => !mine.has(x) && !(typeof CSSTransition !== 'undefined' && x instanceof CSSTransition));
       if (other) { a.cancel(); return; }
@@ -170,7 +167,7 @@
     s.margin = '0'; s.transform = 'none'; s.translate = 'none'; s.scale = 'none'; s.maxWidth = 'none'; s.maxHeight = 'none'; s.minWidth = '0'; s.minHeight = '0';
     s.pointerEvents = 'none'; s.animation = 'none'; s.transition = 'none'; s.display = getDisplay(el);
     if (inherited) { s.color = inherited.color; s.font = inherited.font; }
-    if (kind === 'msg') s.transformOrigin = el.matches('.messageWrapper--out, .messageWrapper--isOut') ? '100% 50%' : '0 50%';
+    if (kind === 'msg') s.transformOrigin = el.matches('.message-out') ? '100% 50%' : '0 50%';
     ghosts.append(g);
     const o = OUT[kind] || OUT.fade;
     const a = run(g, o.f, { duration: o.d, easing: EASE_OUT, fill: 'forwards' });
@@ -198,6 +195,7 @@
   // ---- the observer ----
   const observer = new MutationObserver((records) => {
     if (off()) { live.clear(); return; }
+    chatChanged();
     const added = [];
     let addedMsgs = 0, removedMsgs = [];
     for (const rec of records) {
@@ -232,7 +230,7 @@
         const r = el.getBoundingClientRect();
         if (r.bottom < 0 || r.top > innerHeight) continue;
         newMsgs.add(el);
-        const big = !!el.querySelector('.sticker, .bubble--hideBackground, .videoMessage, img[src*="gif" i], video') ;
+        const big = !!el.querySelector('[data-testid*=sticker], img[class*=sticker], video') ;
         enter(el, big ? 'big' : 'msg');
       } else if (k === 'bit') {
         // reactions / checkboxes on a message that was already there
@@ -282,24 +280,20 @@
   }, true);
 
   // ---- the opened chat: a short slide when switching chats ----
-  let lastPath = location.pathname + location.search;
+  // WhatsApp never changes its address, so the name in the chat's header tells that another one is open.
+  let lastChat = null;
+  const chatName = () => { const s = document.querySelector('#main header span[dir=auto], #main header span[title], #main header b'); return s ? (s.getAttribute('title') || s.textContent || '') : ''; };
   function chatChanged() {
-    const p = location.pathname + location.search;
-    if (p === lastPath) return;
-    lastPath = p;
+    const n = chatName();
+    if (n === lastChat) return;
+    const first = lastChat === null;
+    lastChat = n;
+    if (!n) return;
     lastBulk = now();
-    if (off()) return;
-    requestAnimationFrame(() => {
-      const chat = document.querySelector('.openedChat, .windowChatScrollListContent, .composerContainer');
-      const box = chat && (chat.closest('.openedChat') || chat.parentElement);
-      if (box) run(box, [{ opacity: 0.4, translate: '12px 0' }, { opacity: 1, translate: '0 0' }], { duration: 200 });
-    });
+    const box = document.querySelector('#main');
+    if (first || off() || !box) return;
+    run(box, [{ opacity: 0.4, translate: '12px 0' }, { opacity: 1, translate: '0 0' }], { duration: 200 });
   }
-  for (const m of ['pushState', 'replaceState']) {
-    const orig = history[m];
-    history[m] = function () { const r = orig.apply(this, arguments); queueMicrotask(chatChanged); return r; };
-  }
-  addEventListener('popstate', chatChanged);
 
   // ---- the whole page when Hivo WA shows this account (called by the app on switching) ----
   // Another account: its page comes in softly from the left, the rail's side, as on every Hivo desktop app.

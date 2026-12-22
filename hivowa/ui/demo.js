@@ -50,7 +50,7 @@ const msgs = document.getElementById('msgs');
 // Messages use web.whatsapp.com's class names (messageWrapper, sticker, actionsMenu, modal…), so the
 // motion layer (motion.js) animates this page exactly as it animates WhatsApp.
 function message(t, me, tm, sticker = false) {
-  const w = document.createElement('div'); w.className = 'messageWrapper' + (me ? ' messageWrapper--out' : '');
+  const w = document.createElement('div'); w.className = 'messageWrapper ' + (me ? 'message-out messageWrapper--out' : 'message-in');
   const prev = msgs.lastElementChild;
   if (!prev || !prev.classList.contains('messageWrapper') || prev.classList.contains('messageWrapper--out') !== !!me) w.classList.add('first');
   const b = document.createElement('div'); b.className = 'b' + (me ? ' me' : '');

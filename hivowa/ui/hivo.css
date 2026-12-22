@@ -5,7 +5,8 @@
   --color-primary-shade: #008069;  /* WhatsApp pressed */
   --color-primary-tint: #00a8841f;
   --color-primary-text: #008069;   /* blue text on light surfaces: 4.9:1 on #fff */
-  --color-primary-fill: var(--color-primary);
+  --color-primary-fill: #008069; /* under white text: 4.5:1 or more */
+  --color-error-fill: #d32f2f; /* the same for red */
   --color-background: #ffffff;
   --color-background-secondary: #f0f2f5; /* WhatsApp --background-surface */
   --color-text: #111b21;
@@ -17,6 +18,7 @@
   --color-focus: #008069; /* focus rings */
   --color-error: #e53935;
   --color-success: #00a884;
+  --color-success-text: #008069;  /* green words on light surfaces: 4.5:1 or more */
   --border-radius-default: var(--hv-radius-lg); /* family: cards 16 */
   --ease-slide: var(--hv-ease-slide);
   --ease-standard: var(--hv-ease-standard);
@@ -35,6 +37,7 @@
     --color-control-off: #6a6a6a;
     --color-primary-text: #00a884;
     --color-control-on: var(--color-primary);
+    --color-success-text: #00a884;
     --color-focus: #00a884;
     color-scheme: dark;
   }
@@ -89,8 +92,8 @@ html :is(.round, .ai-pp, .in-f, .ai-tab, .chip, .ai-link) { transition-property:
 .hv-pick-row input { flex: none; width: 1rem; height: 1rem; accent-color: var(--color-primary); margin: 0; }
 .hv-pick-row b { font-weight: 600; flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hv-pick-row small { flex: 1; min-width: 0; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hv-link { border: 0; background: none; padding: 0.25rem 0.375rem; color: var(--color-primary-text, var(--color-primary)); font: inherit; font-weight: 600; cursor: pointer; border-radius: 0.375rem; }
-.hv-dialog .btn.danger { background: var(--color-error); color: #fff; }
+.hv-link { border: 0; background: none; padding: 0.25rem 0.375rem; color: var(--color-primary-text, var(--color-primary)); font: inherit; font-weight: 600; cursor: pointer; border-radius: 0.5rem; }
+.hv-dialog .btn.danger { background: var(--color-error-fill); color: #fff; }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(0.75rem) scale(0.96); } to { opacity: 1; transform: none; } }
 @keyframes dialog-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.96); } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
