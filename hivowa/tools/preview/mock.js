@@ -166,7 +166,7 @@ var AI_MODELS = {
       g.fillStyle = 'rgba(255,255,255,0.9)'; g.font = '120px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(pal[2], 240, 180);
       return (await c.convertToBlob({ type: 'image/png' })).arrayBuffer();
     },
-    bc_chat_filters: () => [['label:VIP', 12], ['label:опт', 5], ['status:wait', 3]],
+    bc_chat_filters: () => [['label:VIP', 12, 'VIP'], ['label:опт', 5, 'опт'], ['status:wait', 3, 'Ждёт клиента']],
     bc_chats_list: () => '+79991234567;Анна Соколова\n+79991234568;Пётр Волков\n+79991234569;Ирина К.\n',
     bc_get: () => {
       const now = Math.floor(Date.now() / 1000);

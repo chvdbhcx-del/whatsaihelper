@@ -1,5 +1,6 @@
 package app.hivo.wa
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -11,6 +12,21 @@ import java.security.SecureRandom
 /** «Рассылка по базе»: the same cases as the Windows app's hivowa/src/broadcast.rs tests. */
 class BroadcastTest {
     private val B = Broadcast
+
+    @Test
+    fun ownChatsByLabelAndStatus() {
+        val meta = listOf(JSONObject("""{"chats":{
+            "79001234567@c.us":{"name":"Ирина; С.","status":"wait","labels":["VIP"]},
+            "79007654321@c.us":{"name":"Олег","status":"done","labels":[]},
+            "123@g.us":{"name":"Группа","status":"wait","labels":["VIP"]},
+            "n:Без номера":{"name":"Без номера","status":"wait","labels":[]}}}"""))
+        assertEquals("+79001234567;Ирина  С.\n", B.fromChats(meta, "label:VIP"))
+        assertEquals("+79007654321;Олег\n", B.fromChats(meta, "status:done"))
+        assertEquals("", B.fromChats(meta, "x"))
+        assertEquals("""[["label:VIP",1,"VIP"],["status:done",1,"Готово"],["status:wait",1,"Ждёт клиента"]]""", B.chatFilters(meta, null).toString())
+        val own = JSONArray("""[{"id":"wait","name":"Думает","color":"#8e24aa"}]""")
+        assertEquals("""[["label:VIP",1,"VIP"],["status:wait",1,"Думает"]]""", B.chatFilters(meta, own).toString())
+    }
 
     @Test
     fun notFoundLinesForTelegram() {

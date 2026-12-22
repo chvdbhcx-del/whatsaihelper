@@ -1,6 +1,6 @@
 // Метки, статусы и заметки in a WhatsApp page (ported from Hivogram's chat folders/notes).
 // A strip under the open chat's header: the dialog's status (Новый / В работе / Ждёт клиента /
-// Готово), its labels and a private note. The chat list shows the status and labels next to each
+// Готово, or the user's own), its labels and a private note. The chat list shows the status and labels next to each
 // chat. Everything stays in this account's own page storage: WhatsApp and the client never see it.
 // Injected into every account page at start (main.rs). The WhatsApp page is React's, so nothing
 // here edits its nodes: the strip and the chips are our own elements, redrawn when the page changes.
@@ -8,7 +8,8 @@
   if (window.top !== window || window.__hvLbOn) return;
   window.__hvLbOn = true;
   const KEY = 'hv-meta-v1';
-  const STATUSES = [
+  // the statuses a new install has; the user can rename, recolour, reorder, add and delete them (statusEdit)
+  const FIRST_STATUSES = [
     { id: 'new', name: 'Новый', color: '#1e88e5' },
     { id: 'work', name: 'В работе', color: '#f57c00' },
     { id: 'wait', name: 'Ждёт клиента', color: '#8e24aa' },
@@ -16,11 +17,25 @@
   ];
   const COLORS = ['#e53935', '#f57c00', '#fbc02d', '#00a884', '#1e88e5', '#8e24aa', '#6d4c41', '#546e7a'];
   const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const STATUS_MAX = 12;
+  const cleanStatuses = (list) => (Array.isArray(list) ? list : [])
+    .filter((x, i, a) => x && /^[a-z0-9]{1,16}$/.test(x.id) && norm(x.name) && /^#[0-9a-f]{6}$/i.test(x.color) && a.findIndex((y) => y && y.id === x.id) === i)
+    .slice(0, STATUS_MAX).map((x) => ({ id: x.id, name: norm(x.name).slice(0, 24), color: x.color }));
   const load = () => { try { const m = JSON.parse(localStorage.getItem(KEY)); if (m && m.chats) return m; } catch (e) { /* new */ } return { chats: {}, labels: [] }; };
   // Hivo WA keeps a copy (for the backup file and a fresh profile), given here at start
   const kept = __META__;
   const hadOwn = !!localStorage.getItem(KEY);
   let meta = hadOwn || !kept || !kept.chats ? load() : { chats: kept.chats, labels: kept.labels || [] };
+  // the statuses are one set for all accounts: the newest wins (statusesAt), the app gives it to every page
+  const statuses = () => (meta.statuses && meta.statuses.length ? meta.statuses : FIRST_STATUSES);
+  const statusOf = (id) => statuses().find((x) => x.id === id);
+  const takeStatuses = (list, at) => {
+    const c = cleanStatuses(list);
+    if (!c.length || !(at > (meta.statusesAt || 0))) return false;
+    meta.statuses = c; meta.statusesAt = at;
+    return true;
+  };
+  if (kept && takeStatuses(kept.statuses, kept.statusesAt)) { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } }
   // after every change the copy goes to Hivo WA through the title (main.rs puts nothing on screen)
   let reportTimer = 0;
   const report = () => {
@@ -38,7 +53,16 @@
   if (!hadOwn && kept && kept.chats) { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* full */ } }
   else if (Object.keys(meta.chats).length && JSON.stringify(kept) !== JSON.stringify(meta)) report();
   // «Восстановить из файла»: the file's labels and notes replace these
-  window.__hvMetaRestore = (m) => { if (m && m.chats) { meta = { chats: m.chats, labels: m.labels || [] }; save(); } };
+  window.__hvMetaRestore = (m) => {
+    if (!m || !m.chats) return;
+    // the statuses here stay, those only the file has are added: its chats may have them
+    const own = statuses(); const more = cleanStatuses(m.statuses).filter((x) => !own.some((y) => y.id === x.id));
+    const list = more.length ? cleanStatuses(own.concat(more)) : meta.statuses;
+    meta = { chats: m.chats, labels: m.labels || [], ...(list ? { statuses: list, statusesAt: more.length ? Date.now() : meta.statusesAt } : {}) };
+    save();
+  };
+  // another account changed the statuses
+  window.__hvStatusesSet = (list, at) => { if (takeStatuses(list, at)) save(); };
   window.__hvMeta = () => meta; // «Входящие» and tests read it
   // Сортировка чатов (Hivo WA settings): rules top to bottom, then time; off = WhatsApp's own list
   let sortCfg = __SORT__;
@@ -102,6 +126,8 @@
     bell: ['M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16z', 'M12 9v4.5l2.8 1.8', 'M4 5.5 6.5 3.5', 'M20 5.5 17.5 3.5'],
     pin: ['M9 4h6l-1 6 3 3v2H7v-2l3-3z', 'M12 15v5'],
     check: ['M5 12.5l4.5 4.5L19 7.5'],
+    up: ['M7 14l5-5 5 5'],
+    close: ['M7 7l10 10', 'M17 7 7 17'],
     down: ['M7 10l5 5 5-5'],
     sort: ['M8 5v14', 'M4.5 15.5 8 19l3.5-3.5', 'M16 19V5', 'M12.5 8.5 16 5l3.5 3.5'],
   };
@@ -142,10 +168,15 @@
   const popup = (anchor, build, label) => {
     // the same menu again after a choice in it (labels): stays where it is, without coming in anew
     const again = !!pop && pop.dataset.label === label;
-    const at = again ? { left: pop.style.left, top: pop.style.top, bottom: pop.style.bottom } : null;
     const focused = again ? popItems().indexOf(document.activeElement) : -1;
-    if (again) { pop.remove(); pop = null; } else { closePop(); popFrom = anchor; popBack = document.activeElement; }
     const p = pal();
+    if (again) {
+      pop.textContent = ''; build(pop, p);
+      pop.style.top = Math.max(8, Math.min(parseFloat(pop.style.top), innerHeight - pop.offsetHeight - 8)) + 'px'; // it may have grown
+      if (focused >= 0) (popItems()[focused] || pop).focus();
+      return;
+    }
+    closePop(); popFrom = anchor; popBack = document.activeElement;
     pop = el('div', `position:fixed;z-index:2147483000;min-width:220px;max-width:340px;box-sizing:border-box;padding:6px;border-radius:12px;background:${p.pop};color:${p.fg};box-shadow:0 8px 28px rgba(11,20,26,.26);font:14px/1.35 Nunito,system-ui,-apple-system,'Segoe UI',sans-serif`);
     pop.dataset.label = label;
     pop.setAttribute('aria-label', label);
@@ -154,7 +185,6 @@
     pop.setAttribute('role', pop.querySelector('input, textarea') ? 'dialog' : 'menu');
     anchor.setAttribute('aria-expanded', 'true');
     document.body.append(pop);
-    if (again) { Object.assign(pop.style, at); if (focused >= 0) (popItems()[focused] || pop).focus(); return; }
     const r = anchor.getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px';
     pop.style.top = Math.max(8, Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 8)) + 'px';
@@ -251,9 +281,56 @@
   // ---- the strip under the header
   const statusMenu = (a, c) => popup(a, (box, p) => {
     const r = rec(c);
-    STATUSES.forEach((s) => box.append(item(p, s.name, s.color, r.status === s.id, () => { r.status = r.status === s.id ? '' : s.id; put(c, r); closePop(); })));
+    statuses().forEach((s) => box.append(item(p, s.name, s.color, r.status === s.id, () => { r.status = r.status === s.id ? '' : s.id; put(c, r); closePop(); })));
     if (r.status) box.append(item(p, 'Убрать статус', '', null, () => { r.status = ''; put(c, r); closePop(); }));
+    const edit = item(p, 'Изменить статусы…', '', null, () => statusEdit(a, statuses().map((x) => ({ ...x }))));
+    edit.style.color = p.mut; box.append(edit);
   }, 'Статус диалога');
+  // «Изменить статусы»: name, colour, order, add and delete; one set for all accounts
+  const statusEdit = (a, list) => popup(a, (box, p) => {
+    box.style.width = '320px'; box.style.maxHeight = 'calc(100vh - 16px)'; box.style.overflowY = 'auto';
+    box.append(el('div', `padding:4px 6px 6px;font-size:12px;color:${p.mut}`, 'Одни и те же статусы во всех аккаунтах. Чаты с последним, «Готово», уходят из «Входящих».'));
+    const again = () => statusEdit(a, list);
+    const small = (label, content, act, off) => {
+      const b = el('button', `flex:none;width:28px;height:30px;border:0;border-radius:8px;padding:0;background:none;color:${p.mut};font:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;${off ? 'visibility:hidden' : ''}`);
+      b.append(content); b.title = label; b.setAttribute('aria-label', label);
+      b.onmouseenter = () => { b.style.background = p.hov; }; b.onmouseleave = () => { b.style.background = 'none'; };
+      return press(b, act);
+    };
+    list.forEach((s, i) => {
+      const row = el('div', 'display:flex;align-items:center;gap:2px;padding:2px 0');
+      const dot = el('span', `width:14px;height:14px;border-radius:50%;background:${s.color}`);
+      row.append(small('Сменить цвет', dot, () => { s.color = COLORS[(COLORS.indexOf(s.color) + 1) % COLORS.length]; dot.style.background = s.color; }));
+      const inp = el('input', `flex:1;min-width:0;height:30px;box-sizing:border-box;border:1px solid ${p.line};border-radius:8px;padding:0 9px;background:transparent;color:${p.fg};font:inherit;outline:0`);
+      inp.value = s.name; inp.maxLength = 24; inp.placeholder = 'Название статуса'; inp.setAttribute('aria-label', 'Название статуса');
+      inp.addEventListener('input', () => { s.name = inp.value; });
+      inp.addEventListener('keydown', (e) => { if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); keep(); } });
+      row.append(inp);
+      row.append(small('Выше', icon('up', 16), () => { list.splice(i - 1, 2, s, list[i - 1]); again(); }, !i || s.id === 'done'));
+      row.append(small('Удалить', icon('close', 16), () => { list.splice(i, 1); again(); }, s.id === 'done'));
+      box.append(row);
+    });
+    const keep = () => {
+      const next = cleanStatuses(list); if (!next.length) return;
+      meta.statuses = next; meta.statusesAt = Math.max(Date.now(), (meta.statusesAt || 0) + 1);
+      closePop(); save();
+      // the iPhone shell gives them to the other accounts itself
+      try { const h = window.parent !== window && window.parent.__hvHost; if (h && h.statuses) h.statuses(next, meta.statusesAt); } catch (e) { /* not ours */ }
+    };
+    const row = el('div', 'display:flex;justify-content:space-between;gap:6px;padding-top:6px');
+    const add = el('button', `border:0;border-radius:8px;padding:7px 10px;background:none;color:${p.fg};font:inherit;font-weight:500;cursor:pointer;${list.length < STATUS_MAX ? '' : 'visibility:hidden'}`, '+ Статус');
+    press(add, () => {
+      const used = list.map((x) => x.color);
+      const end = list.findIndex((x) => x.id === 'done');
+      const at = end < 0 ? list.length : end;
+      list.splice(at, 0, { id: 's' + Date.now().toString(36), name: '', color: COLORS.find((x) => !used.includes(x)) || COLORS[0] });
+      again();
+      setTimeout(() => { const f = pop && pop.querySelectorAll('input')[at]; if (f) f.focus(); }, 0);
+    });
+    const ok = el('button', 'border:0;border-radius:8px;padding:7px 14px;background:#008069;color:#fff;font:inherit;font-weight:500;cursor:pointer', 'Сохранить');
+    press(ok, keep);
+    row.append(add, ok); box.append(row);
+  }, 'Статусы');
   const labelMenu = (a, c) => popup(a, (box, p) => {
     const r = rec(c);
     box.append(el('div', `padding:4px 10px 6px;font-size:12px;color:${p.mut}`, 'Метки этого чата'));
@@ -343,7 +420,7 @@
     const p = pal(); const r = rec(c);
     // a very narrow chat: one line of chips to scroll, they must not push the messages out
     const slim = head.clientWidth < 320;
-    const sig = JSON.stringify([c.key, r, meta.labels, dark(), slim]);
+    const sig = JSON.stringify([c.key, r, meta.labels, meta.statusesAt, dark(), slim]);
     if (bar && bar.dataset.sig === sig && bar.previousElementSibling === head) return;
     if (!bar) { bar = el('div'); bar.id = 'hv-lb'; }
     if (bar.previousElementSibling !== head) head.after(bar);
@@ -354,7 +431,7 @@
     bar.setAttribute('style', `flex:none;width:0;min-width:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:6px 16px;background:${p.bar};border-bottom:1px solid ${p.line};font:13px/1.35 Nunito,system-ui,-apple-system,"Segoe UI",sans-serif;color:${p.fg};position:relative;z-index:2`);
     bar.textContent = '';
     const row = el('div', `display:flex;align-items:center;gap:6px;${slim ? 'overflow-x:auto;scrollbar-width:none' : 'flex-wrap:wrap'}`);
-    const st = STATUSES.find((s) => s.id === r.status);
+    const st = statusOf(r.status);
     const sb = st ? chip(st.name, st.color, true) : btn(p, 'Статус');
     sb.append(icon('down', 14));
     sb.title = 'Статус диалога';
@@ -435,7 +512,7 @@
       if (!clip || b.bottom < clip.top || b.top > clip.bottom || !b.height) return;
       want.push({ r, b, row });
     });
-    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, w.r.note, w.r.remind && w.r.remind.at, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width), rowBg(w.row), hasBadge(w.row)]).concat(meta.labels.length));
+    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, w.r.note, w.r.remind && w.r.remind.at, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width), rowBg(w.row), hasBadge(w.row)]).concat(meta.labels.length, meta.statusesAt || 0));
     if (layer.dataset.sig === sig) return;
     layer.dataset.sig = sig; layer.textContent = '';
     want.forEach(({ r, b, row }) => {
@@ -443,7 +520,7 @@
       const bg = rowBg(row);
       const line = lastLine(row) || { top: b.top + b.height / 2 + 1, height: 20 };
       const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:4px;justify-content:flex-end;height:${Math.round(line.height + 2)}px;max-width:${Math.round(b.width * 0.46)}px;overflow:hidden;padding-left:18px;background:linear-gradient(90deg, transparent, ${bg} 16px);right:${Math.round(innerWidth - b.right + (hasBadge(row) ? 44 : 14))}px;top:${Math.round(line.top - 1)}px`);
-      const st = STATUSES.find((s) => s.id === r.status);
+      const st = statusOf(r.status);
       const tiny = tinyOn(bg);
       if (st) box.append(tiny(st.name, st.color, true));
       // one label and a count: the last message stays readable next to them
@@ -468,13 +545,16 @@
   };
   const models = (c) => (c && (c.getModelsArray ? c.getModelsArray() : c._models || c.models)) || [];
   const MEDIA = { image: 'Фото', video: 'Видео', document: 'Файл', ptt: 'Голосовое', audio: 'Аудио', sticker: 'Стикер', location: 'Место', vcard: 'Контакт' };
-  const OPEN = new Set(['new', 'work', 'wait']);
+  // every status but «Готово» waits for something
+  const isOpen = (id) => id !== 'done' && !!statusOf(id);
   const metaOf = (key, name) => (!key.startsWith('n:') && meta.chats[key]) || (!twins().has(name) && meta.chats['n:' + name]) || null;
+  // the status with its name, colour and place in the order, for the lists of the app
+  const statusRow = (id) => { const i = statuses().findIndex((x) => x.id === id); return i < 0 ? { status: '' } : { status: id, sn: statuses()[i].name, sc: statuses()[i].color, si: i }; };
   const row = (key, name, unread, last, t, m) => ({
     key, name: name.slice(0, 80), unread, last: norm(last).slice(0, 90), t,
-    status: (m && m.status) || '', labels: ((m && m.labels) || []).map((n) => ({ name: n, color: labelColor(n) })), note: !!(m && m.note),
+    ...statusRow(m && m.status), labels: ((m && m.labels) || []).map((n) => ({ name: n, color: labelColor(n) })), note: !!(m && m.note),
     nt: m && m.note ? noteLine(m.note) : '', rem: (m && m.remind && m.remind.at) || 0,
-    w: !!unread || !!(m && (OPEN.has(m.status) || m.labels.length)),
+    w: !!unread || !!(m && (isOpen(m.status) || m.labels.length)),
   });
   // «Входящие» get the chats that wait (w), «Все чаты» every chat: up to 60 of each kind
   const cap = (out) => { out.sort((a, b) => b.t - a.t); return out.filter((r) => r.w).slice(0, 60).concat(out.filter((r) => !r.w).slice(0, 60)); };
@@ -520,7 +600,8 @@
   // virtual and React's, so it is not reordered: ours covers it and opens chats through WhatsApp.
   // Searching (text in WhatsApp's search) or «Как в WhatsApp» shows WhatsApp's list again.
   const SORT_NAMES = { pinned: 'закреплённые', unread: 'непрочитанные', status: 'статус', labels: 'метки', done: '«Готово» в конце' };
-  const STATUS_RANK = { new: 0, work: 1, wait: 2, '': 3, done: 4 };
+  // in the statuses' own order, then chats without one, then «Готово»
+  const statusRank = (id) => { const i = statuses().findIndex((x) => x.id === id); return id === 'done' ? STATUS_MAX + 1 : i < 0 ? STATUS_MAX : i; };
   const activeRules = () => (sortCfg && sortCfg.enabled ? (sortCfg.rules || []).filter((r) => r.on).map((r) => r.id) : []);
   const allChats = () => {
     const st = store(); const out = [];
@@ -553,7 +634,7 @@
       const m = c.m || {};
       if (r === 'pinned') return c.pin ? 0 : 1;
       if (r === 'unread') return c.unread ? 0 : 1;
-      if (r === 'status') return STATUS_RANK[m.status || ''] ?? 3;
+      if (r === 'status') return statusRank(m.status);
       if (r === 'labels') return m.labels && m.labels.length ? 0 : 1;
       if (r === 'done') return m.status === 'done' ? 1 : 0;
       return 0;
@@ -599,9 +680,9 @@
   const TAB_KEY = 'hv-tab-v1';
   let tab = 'all';
   try { tab = localStorage.getItem(TAB_KEY) || 'all'; } catch (e) { /* no storage */ }
-  const usedStatuses = () => { const used = new Set(Object.values(meta.chats).map((r) => r.status)); return STATUSES.filter((s) => used.has(s.id) || tab === 's:' + s.id); };
+  const usedStatuses = () => { const used = new Set(Object.values(meta.chats).map((r) => r.status)); return statuses().filter((s) => used.has(s.id) || tab === 's:' + s.id); };
   // the tab in effect: '' = the whole list (also when its status is no longer known)
-  const tabOn = () => (tab === 'p2p' ? tab : tab.startsWith('s:') && STATUSES.some((s) => s.id === tab.slice(2)) ? tab : '');
+  const tabOn = () => (tab === 'p2p' ? tab : tab.startsWith('s:') && !!statusOf(tab.slice(2)) ? tab : '');
   let tabBar = null; let tabSig = ''; let tabMoved = ''; let tabFresh = false; let counts = {}; let countsAt = 0;
   // chats with unread messages in each tab (chats without sound are not counted), once a second at most
   const countTabs = () => {
@@ -719,7 +800,7 @@
     if (!rc.width || !rc.height) { if (sortBox) { sortBox.remove(); sortBox = null; } return false; }
     const mine = only ? allChats().filter((c) => (only === 'p2p' ? !c.group : !!c.m && c.m.status === only.slice(2))) : allChats();
     const list = sortChats(mine, rules).slice(0, 300);
-    const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(rc.width), Math.round(rc.height), dark(), rules, only, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels]);
+    const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(rc.width), Math.round(rc.height), dark(), rules, only, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels, meta.statusesAt]);
     if (sortBox && sortBox.dataset.sig === sig && sortBox.isConnected) return true;
     const scroll = sortBox && !tabFresh ? sortBox.querySelector('.hv-sl').scrollTop : 0;
     if (!sortBox) { sortBox = el('div'); sortBox.id = 'hv-sort'; document.body.append(sortBox); }
@@ -750,7 +831,7 @@
       if (c.mine) pv.append(readTicks());
       pv.append(document.createTextNode(c.last || ''));
       bot.append(pv);
-      const st = STATUSES.find((x) => x.id === m.status);
+      const st = statusOf(m.status);
       const tiny = tinyOn(p.bg);
       if (st) bot.append(tiny(st.name, st.color, true));
       (m.labels || []).slice(0, 2).forEach((n) => bot.append(tiny(n, labelColor(n))));

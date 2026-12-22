@@ -522,10 +522,31 @@ pub fn from_chats(
     out
 }
 
-/// What «Из своих чатов» offers: each label and status with how many numbered chats have it.
+/// The statuses of a new install (labels.js `FIRST_STATUSES`).
+const FIRST_STATUSES: &[(&str, &str)] = &[
+    ("new", "Новый"),
+    ("work", "В работе"),
+    ("wait", "Ждёт клиента"),
+    ("done", "Готово"),
+];
+
+/// What «Из своих чатов» offers: each label and status with how many numbered chats have it, and its name.
+/// `statuses`: the user's own ones (labels.js), None = those of a new install. A deleted status is not offered.
 pub fn chat_filters(
     meta: &std::collections::BTreeMap<String, serde_json::Value>,
-) -> Vec<(String, usize)> {
+    statuses: Option<&serde_json::Value>,
+) -> Vec<(String, usize, String)> {
+    let name_of = |id: &str| match statuses.and_then(|l| l.as_array()) {
+        Some(list) => list
+            .iter()
+            .find(|s| s["id"] == id)
+            .and_then(|s| s["name"].as_str())
+            .map(str::to_string),
+        None => FIRST_STATUSES
+            .iter()
+            .find(|(x, _)| *x == id)
+            .map(|(_, n)| n.to_string()),
+    };
     let mut count: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for m in meta.values() {
         let Some(chats) = m.get("chats").and_then(|c| c.as_object()) else {
@@ -554,7 +575,16 @@ pub fn chat_filters(
             }
         }
     }
-    count.into_iter().collect()
+    count
+        .into_iter()
+        .filter_map(|(f, n)| {
+            let name = match f.split_once(':')? {
+                ("status", id) => name_of(id)?,
+                (_, label) => label.to_string(),
+            };
+            Some((f, n, name))
+        })
+        .collect()
 }
 
 /// The user's variants: separated by a line of three or more dashes.
@@ -2114,9 +2144,14 @@ mod tests {
         assert_eq!(from_chats(&meta, "label:VIP"), "+79001234567;Ирина  С.\n");
         assert_eq!(from_chats(&meta, "status:done"), "+79007654321;Олег\n");
         assert_eq!(from_chats(&meta, "x"), "");
-        let f = chat_filters(&meta);
-        assert!(f.contains(&("label:VIP".to_string(), 1)));
-        assert!(f.contains(&("status:wait".to_string(), 1)));
+        let f = chat_filters(&meta, None);
+        assert!(f.contains(&("label:VIP".to_string(), 1, "VIP".to_string())));
+        assert!(f.contains(&("status:wait".to_string(), 1, "Ждёт клиента".to_string())));
+        // the user's own statuses: renamed ones by their name, deleted ones not at all
+        let own = serde_json::json!([{"id": "wait", "name": "Думает", "color": "#8e24aa"}]);
+        let f = chat_filters(&meta, Some(&own));
+        assert!(f.contains(&("status:wait".to_string(), 1, "Думает".to_string())));
+        assert!(!f.iter().any(|x| x.0 == "status:done"));
         let (list, info) = parse_list(&from_chats(&meta, "label:VIP"), &[], &BTreeSet::new());
         assert_eq!(
             (list.len(), info.added, list[0].name.as_str()),
