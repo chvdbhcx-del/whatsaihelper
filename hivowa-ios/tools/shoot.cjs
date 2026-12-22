@@ -6,6 +6,13 @@ const OUT = path.join(__dirname, "out");
 const PORT = 8790;
 const H = 3600000;
 
+// «Функции» в нижней капсуле → пункт меню
+const feature = async (p, act) => {
+  await p.click("#tabs [data-act=features]");
+  await p.click(`#fmenu [data-k=${act}]`);
+  await p.waitForTimeout(350);
+};
+
 (async () => {
   const srv = spawn(process.execPath, [path.join(__dirname, "serve.cjs"), String(PORT)], { stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 500));
@@ -44,7 +51,7 @@ const H = 3600000;
       await p.waitForTimeout(300);
       await p.screenshot({ path: `${OUT}/2-chat-${sfx}.png` });
       await fr.click(".hv-back");
-      await p.click("[data-act=repeat]");
+      await feature(p, "repeat");
       await p.waitForTimeout(300);
       await p.screenshot({ path: `${OUT}/3-repeat-settings-${sfx}.png` });
       await p.click("[data-tab=waiting]");

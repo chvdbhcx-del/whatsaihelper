@@ -11,6 +11,7 @@
   --color-background-secondary: #f0f2f5; /* WhatsApp --background-surface */
   --color-text: #111b21;
   --color-text-secondary: #667781;
+  --color-bubble: #d9fdd3; /* an outgoing message in WhatsApp, for the previews */
   --color-badge-muted: #707579;
   --color-borders: #d1d7db;
   --color-control-off: #80868b; /* off track/border: 3.7:1 on #fff, 3.35:1 on #f4f4f5 */
@@ -35,6 +36,7 @@
     --color-text-secondary: #8696a0;
     --color-borders: #2a3942;
     --color-control-off: #6a6a6a;
+    --color-bubble: #005c4b;
     --color-primary-text: #00a884;
     --color-control-on: var(--color-primary);
     --color-success-text: #00a884;
@@ -88,7 +90,7 @@ html :is(.round, .ai-pp, .in-f, .ai-tab, .chip, .ai-link) { transition-property:
 .hv-pick-bar { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8125rem; color: var(--color-text-secondary); padding: 0.25rem 0; }
 .hv-pick-bar span { flex: 1; }
 .hv-pick-row { display: flex; align-items: center; gap: 0.625rem; padding: 0.5rem; border: 0; border-radius: 0.5rem; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.hv-pick-row:hover { background: var(--color-hover, rgba(0,0,0,.05)); }
+.hv-pick-row:hover { background: var(--color-background-secondary); }
 .hv-pick-row input { flex: none; width: 1rem; height: 1rem; accent-color: var(--color-primary); margin: 0; }
 .hv-pick-row b { font-weight: 600; flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hv-pick-row small { flex: 1; min-width: 0; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
