@@ -55,7 +55,8 @@ function seed() {
     await p.waitForTimeout(400);
     await shot("strip");
     await p.evaluate(() => window.__hvShell.openSheet("inbox"));
-    check("«Входящие» считают только группу", !(await p.evaluate(() => window.__hvShell.ext.inbox.tile())).badge, await p.evaluate(() => window.__hvShell.ext.inbox.tile()));
+    const n = await p.evaluate(() => { const H = window.__hvShell, u = H.S.unread; return { badge: Number(H.ext.inbox.tile().badge) || 0, group: (u.a1 || 0) + (u.a3 || 0), rest: u.a2 || 0 }; });
+    check("«Входящие» считают только группу", n.badge === n.group && n.rest > 0, n);
     await p.evaluate(() => { window.__hvShell.closeSheet(); window.__hvShell.show("a2"); });
     check("открытый вне группы аккаунт возвращает «Все»", (await strip()) === "a1,a2,a3", await strip());
     // уведомления
