@@ -46,7 +46,8 @@ class StripDragTest {
         pass(100)
     }
 
-    private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+    /** Frame by frame: in one jump the press itself is noticed only at the end of it. */
+    private fun pass(ms: Long) = repeat((ms / 16 + 1).toInt()) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
 
     /** The finger at the middle of tile [at] (they are 56 dp wide after 4 dp of padding). */
     private fun touch(action: Int, at: Float) {
@@ -59,9 +60,7 @@ class StripDragTest {
 
     private fun pull(from: Int, to: Int, hold: Long) {
         touch(MotionEvent.ACTION_DOWN, from.toFloat())
-        val t0 = SystemClock.uptimeMillis()
         pass(hold)
-        said += "DBG held=${SystemClock.uptimeMillis() - t0} h=${bar.height} w=${bar.width} dp=$dp lp=${android.view.ViewConfiguration.getLongPressTimeout()} tap=${android.view.ViewConfiguration.getTapTimeout()} slop=${android.view.ViewConfiguration.get(bar.context).scaledTouchSlop}"
         for (i in 1..10) {
             touch(MotionEvent.ACTION_MOVE, from + (to - from) * i / 10f)
             pass(16)
