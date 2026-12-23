@@ -181,10 +181,10 @@
           <button type="button" role="tab" data-src="nums" aria-selected="true" aria-controls="bcNums">По номерам</button>
         </div>
         <div id="bcPeople" role="tabpanel" aria-label="По статусу" hidden>
+          <div class="bc-fchips" id="bcPplChips" role="group" aria-label="Статусы и метки"></div>
           <div class="bc-pnone" id="bcPplNone" hidden><b>Пока ни у одного чата нет статуса</b>
             <ol class="bc-how"><li>Откройте чат в аккаунте.</li><li>Под именем нажмите «Статус» и выберите нужный. Свои, например «Знакомство» или «Отказ», добавляются там же: «Изменить статусы…».</li><li>Вернитесь сюда: люди с этим статусом появятся в списке.</li></ol></div>
           <div id="bcPplBox" hidden>
-            <div class="bc-fchips" id="bcPplChips" role="group" aria-label="Статусы и метки"></div>
             <input type="search" class="bc-q" id="bcPplQ" placeholder="Найти по имени или номеру" aria-label="Найти по имени или номеру" autocomplete="off" spellcheck="false">
             <div class="bc-sel"><span id="bcPplN" aria-live="polite"></span><button type="button" class="bc-link" id="bcPplAll"></button></div>
             <div class="bc-people" id="bcPplList" role="group" aria-label="Люди"></div>

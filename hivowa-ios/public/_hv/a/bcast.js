@@ -325,7 +325,6 @@
     var d = chatPeople();
     var h = '<div class="sec">По статусу</div><div class="card pad">';
     var lost = d.lost ? '<p class="note">Без номера телефона: ' + d.lost + ". Откройте " + (d.lost === 1 ? "этот чат" : "эти чаты") + " в аккаунте, и номер появится здесь.</p>" : "";
-    if (!d.people.length) return h + '<p class="note">Пока ни у одного чата нет статуса. Откройте чат, нажмите «Статус» под именем и выберите нужный. Свои, например «Знакомство» или «Отказ», добавляются там же: «Изменить статусы…».</p>' + lost + "</div>";
     var free = {};
     d.people.forEach(function (p) { if (!p.why) free[p.phone] = 1; });
     Object.keys(P.picked).forEach(function (k) { if (!free[k]) delete P.picked[k]; });
@@ -336,6 +335,8 @@
     h += '<div class="bc-goes bc-sts" role="group" aria-label="Статусы и метки">' + chips.map(function (c) {
       return '<button class="chip' + (c[0] === P.f ? " on" : "") + '" data-bc="filter" data-f="' + esc(c[0]) + '" aria-pressed="' + (c[0] === P.f) + '">' + (c[2] ? '<i style="--c:' + esc(c[2]) + '"></i>' : "") + esc(c[1]) + " <span>" + d.people.filter(function (p) { return inFilter(p, c[0]); }).length + "</span></button>";
     }).join("") + "</div>";
+    // фишки видны и без отмеченных чатов: сразу понятно, какие статусы есть
+    if (!d.people.length) return h + (d.lost ? "" : '<p class="note">Пока ни у одного чата нет статуса. Откройте чат, нажмите «Статус» под именем и выберите нужный. Свои, например «Знакомство» или «Отказ», добавляются там же: «Изменить статусы…».</p>') + lost + "</div>";
     var list = d.people.filter(found), all = freePhones(d);
     var n = Object.keys(P.picked).length, off = all.length && all.every(function (k) { return P.picked[k]; });
     h += '<input type="search" class="bc-q" id="bcPplQ" placeholder="Найти по имени или номеру" aria-label="Найти по имени или номеру" autocomplete="off" value="' + esc(P.q) + '">';

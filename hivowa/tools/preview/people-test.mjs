@@ -36,9 +36,10 @@ const open = async (s) => {
 }
 {
   const [, f] = await open('bcpage-bcempty-bcnostatus');
-  check('no statuses: opens on numbers', await f.locator('#bcList').isVisible());
-  await f.locator('[data-src=people]').click();
-  check('and «По статусу» says how to set one', await f.locator('#bcPplNone').isVisible());
+  check('no statuses yet: still opens on «По статусу» and says how to set one', await f.locator('#bcPplNone').isVisible() && !(await f.locator('#bcPplBox').isVisible()));
+  check('and shows which statuses there are', (await f.locator('.bc-fchip').count()) > 4 && (await f.locator('.bc-fchip:visible').count()) > 4, await f.locator('.bc-fchip').allTextContents());
+  await f.locator('[data-src=nums]').click();
+  check('«По номерам» is one click away', await f.locator('#bcList').isVisible());
 }
 {
   const [, f] = await open('bcpage');
