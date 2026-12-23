@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/labels.js (HEAD, 7907400) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/labels.js (HEAD, 578d958) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Метки, статусы и заметки in a WhatsApp page (ported from Hivogram's chat folders/notes).
 // A strip under the open chat's header: the dialog's status (Срочно / Открыт / В работе / Ждёт клиента /
 // Готово, or the user's own), its labels and a private note. The chat list shows the status and labels next to each
@@ -57,10 +57,10 @@
     let added = false;
     for (const [key, r] of Object.entries(meta.chats)) {
       if (r.tel || !key.endsWith('@lid')) continue;
-      try {
-        const pn = window.require('WAWebApiContact').getPhoneNumber(window.require('WAWebWidFactory').createWid(key));
-        if (pn && /^\d{8,15}$/.test(pn.user)) { r.tel = pn.user; added = true; }
-      } catch (e) { return added; } // WhatsApp is still loading
+      let pn = null;
+      try { pn = window.require('WAWebApiContact').getPhoneNumber(window.require('WAWebWidFactory').createWid(key)); } catch (e) { pn = null; } // still loading, or moved
+      if (!pn) { try { pn = store().Chat.get(key).contact.phoneNumber; } catch (e) { pn = null; } }
+      if (pn && /^\d{8,15}$/.test(pn.user)) { r.tel = pn.user; added = true; }
     }
     return added;
   };
@@ -112,8 +112,10 @@
     return two;
   };
   const titleOf = (chat) => norm(chat.formattedTitle || chat.name || (chat.contact && (chat.contact.name || chat.contact.pushname)) || '') || ('+' + (chat.id.user || ''));
+  // the name from WhatsApp's own data: its header changes with the site, the strip must not go with it
+  const activeName = () => { const st = store(); try { const a = st && st.Chat.getActive && st.Chat.getActive(); return a && a.id ? titleOf(a) : ''; } catch (e) { return ''; } };
   const current = () => {
-    const name = headerName();
+    const name = headerName() || activeName();
     if (!name) return null;
     const id = activeId();
     let key = id || 'n:' + name;
@@ -1037,8 +1039,10 @@
     return true;
   };
 
+  // each on its own: what one cannot find on a changed page must not take the others away
+  const part = (f) => { try { f(); } catch (e) { /* the page is changing */ } };
   let queued = false;
-  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { drawStrip(); drawTabs(tabPlace()); if (drawSort()) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } } else drawList(); } catch (e) { /* the page is changing */ } }); };
+  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; part(drawStrip); part(() => drawTabs(tabPlace())); part(() => { if (drawSort()) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } } else drawList(); }); }); };
   // the page changes many times a second while messages load: our marks follow eight times a second at most
   let soonTimer = 0;
   const soon = () => { if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = 0; draw(); }, 120); };
