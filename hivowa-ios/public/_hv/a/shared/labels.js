@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/labels.js (HEAD, 1309743) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/labels.js (HEAD, 69272ed) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Метки, статусы и заметки in a WhatsApp page (ported from Hivogram's chat folders/notes).
 // A strip under the open chat's header: the dialog's status (Срочно / Открыт / В работе / Ждёт клиента /
 // Готово, or the user's own), its labels and a private note. The chat list shows the status and labels next to each
@@ -125,7 +125,7 @@
     return same.length === 1 ? same[0] : key;
   };
   const current = () => {
-    const name = headerName() || activeName();
+    const name = activeName() || headerName();
     if (!name) return null;
     const id = activeId();
     return { key: markKey(id || 'n:' + name, name), name };
@@ -619,9 +619,28 @@
   };
 
   // ---- chips in the chat list: our own layer over each row, never inside WhatsApp's nodes
-  const rows = () => Array.from(document.querySelectorAll('#pane-side [role="listitem"], #pane-side [role="row"], #list .chat'));
+  const rows = () => {
+    const all = Array.from(document.querySelectorAll('#pane-side [role="listitem"], #pane-side [role="row"], #list .chat'));
+    if (all.length) return all.filter((r) => !all.some((x) => x !== r && x.contains(r)));
+    // WhatsApp has renamed its rows: a chat is what is as wide as the list and holds one name
+    const side = document.querySelector('#pane-side'); const out = new Set();
+    if (side) side.querySelectorAll('span[title]').forEach((s) => {
+      for (let e = s; e && e !== side; e = e.parentElement) if (e.offsetWidth >= side.clientWidth * 0.9) { if (e.offsetHeight >= 48 && e.offsetHeight <= 130) out.add(e); if (e.offsetHeight >= 48) break; }
+    });
+    return Array.from(out);
+  };
+  const listRows = rows;
   const rowName = (r) => { const s = r.querySelector('span[title]'); return norm(s ? s.getAttribute('title') : (r.querySelector('.nm') || {}).textContent); };
-  const byName = () => { const m = {}; const two = twins(); Object.values(meta.chats).forEach((r) => { if (r.name && !two.has(r.name)) m[r.name] = r; }); return m; };
+  // whose marks a row shows, by the name in it. WhatsApp's own data name the chat: the name kept with the marks may
+  // be another one (renamed since, or read from the header without its emoji)
+  const byName = () => {
+    const m = {}; const two = twins(); const st = store();
+    const add = (n, r) => { if (n && !two.has(n) && !m[n]) m[n] = r; };
+    const all = Object.entries(meta.chats);
+    if (st) all.forEach(([k, r]) => { let c = null; try { c = !k.startsWith('n:') && st.Chat.get && st.Chat.get(k); } catch (e) { c = null; } if (c && c.id) add(titleOf(c), r); });
+    all.forEach(([, r]) => add(r.name, r));
+    return m;
+  };
   const rowBg = (row) => {
     // the row itself (a selected or hovered chat), else what is behind it; never its avatar
     for (let e = row, i = 0; e && i < 2; e = e.firstElementChild && !e.firstElementChild.querySelector('img, [style*="background-image"]') && e.firstElementChild.offsetWidth > row.offsetWidth * 0.9 ? e.firstElementChild : null, i++) {
@@ -646,6 +665,30 @@
     }
     return best;
   };
+  // the status stands right after the contact's name, before the time; a long name gives way to it
+  const byTheName = (row, name, chipEl, bg, into) => {
+    const text = (e) => norm(e.getAttribute('title') || e.textContent);
+    const all = Array.from(row.querySelectorAll('span, div, p, b, small, time'));
+    const nm = all.filter((e) => text(e) === name && e.getBoundingClientRect().height < 34).pop();
+    if (!nm) return false;
+    const own = nm.getBoundingClientRect(); const rg = document.createRange(); rg.selectNodeContents(nm);
+    const end = Math.min(own.right, rg.getBoundingClientRect().right); const mid = own.top + own.height / 2;
+    if (!own.width || end <= own.left) return false;
+    let limit = row.getBoundingClientRect().right - 14;
+    all.forEach((e) => {
+      if (e === nm || nm.contains(e) || e.contains(nm) || !norm(e.textContent)) return;
+      const r = e.getBoundingClientRect();
+      if (r.width && r.left >= own.left + 20 && r.top < mid && r.bottom > mid && r.height < 34) limit = Math.min(limit, r.left - 6);
+    });
+    const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;height:22px;top:${Math.round(mid - 11)}px;max-width:${Math.round(row.offsetWidth * 0.4)}px;overflow:hidden`);
+    chipEl.style.flex = '0 1 auto'; chipEl.style.minWidth = '0'; chipEl.style.overflow = 'hidden';
+    box.append(chipEl); into.append(box);
+    if (end + 8 + box.offsetWidth > limit) {
+      Object.assign(box.style, { paddingLeft: '18px', background: `linear-gradient(90deg, transparent, ${bg} 16px)` });
+      box.style.left = Math.round(limit - box.offsetWidth) + 'px';
+    } else box.style.left = Math.round(end + 8) + 'px';
+    return true;
+  };
   // only whole chips: first the note keeps just its icon, then the last ones go, the status stays
   const fit = (box) => {
     const over = () => box.scrollWidth > box.clientWidth + 1 || (box.firstElementChild && box.firstElementChild.getBoundingClientRect().left < box.getBoundingClientRect().left);
@@ -653,12 +696,37 @@
     if (note && note.offsetWidth < 70) { note.lastElementChild.remove(); note.style.minWidth = '0'; note.style.flex = 'none'; }
     while (over() && box.children.length > 1) (box.children.length > 2 && box.lastElementChild === note ? note.previousElementSibling : box.lastElementChild).remove();
   };
+  // Our marks and our own list stand in the same column of the page as its chat list, not over the whole page: the
+  // page draws itself in layers of its own, and what lies on the body may be under them. A point without a size
+  // before the list holds them; its layer is just above the rows'.
+  let host = null;
+  const overList = (before, side) => {
+    if (!host) { host = el('div'); host.id = 'hv-over'; }
+    const next = tabBar && tabBar.isConnected && tabBar.nextElementSibling === before ? tabBar : before;
+    if (next ? host.nextElementSibling !== next : host.parentElement !== document.body) { if (next) next.before(host); else document.body.append(host); }
+    const z = (e) => parseInt(getComputedStyle(e).zIndex, 10) || 0;
+    const top = 1 + Math.max(1, z(side), before ? z(before) : 0, ...listRows().slice(0, 60).map((r) => Math.max(z(r), r.parentElement === side ? 0 : z(r.parentElement))));
+    // a drawer or a big menu of the page over the list: ours steps aside
+    const b = side.getBoundingClientRect();
+    const over = document.elementsFromPoint(b.left + b.width / 2, b.top + b.height / 2).find((e) => !host.contains(e) && !(pop && pop.contains(e)));
+    const away = !!over && !side.contains(over) && !over.contains(side);
+    const css = `position:absolute;width:0;height:0;margin:0;padding:0;z-index:${top}${away ? ';visibility:hidden' : ''}`;
+    if (host.getAttribute('style') !== css) host.setAttribute('style', css);
+    const at = host.getBoundingClientRect();
+    return { x: at.left, y: at.top };
+  };
   let layer = null;
   const drawList = () => {
     const names = byName();
-    if (!layer) { layer = el('div', 'position:fixed;inset:0;pointer-events:none;z-index:50'); layer.id = 'hv-lb-list'; document.body.append(layer); }
-    const side = document.querySelector('#pane-side') || document.querySelector('#list');
+    const side = listSide();
     const clip = side ? side.getBoundingClientRect() : null;
+    if (!side) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } return; }
+    const o = overList(side, side);
+    if (!layer) { layer = el('div'); layer.id = 'hv-lb-list'; }
+    if (layer.parentElement !== host) host.append(layer);
+    // the whole window in size, cut to the list: a mark of a row half scrolled away does not lie on the search
+    const place = `position:absolute;left:${-o.x}px;top:${-o.y}px;width:${innerWidth}px;height:${innerHeight}px;pointer-events:none;clip-path:inset(${clip.top}px ${innerWidth - clip.right}px ${Math.max(0, innerHeight - clip.bottom)}px ${clip.left}px)`;
+    if (layer.dataset.place !== place) { layer.dataset.place = place; layer.setAttribute('style', place); }
     const want = [];
     rows().forEach((row) => {
       const r = names[rowName(row)];
@@ -667,24 +735,26 @@
       if (!clip || b.bottom < clip.top || b.top > clip.bottom || !b.height) return;
       want.push({ r, b, row });
     });
-    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, w.r.note, w.r.remind && w.r.remind.at, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width), rowBg(w.row), hasBadge(w.row)]).concat(meta.labels.length, meta.statusesAt || 0));
+    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, w.r.note, w.r.remind && w.r.remind.at, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width), norm(w.row.textContent), rowBg(w.row), hasBadge(w.row)]).concat(meta.labels.length, meta.statusesAt || 0));
     if (layer.dataset.sig === sig) return;
     layer.dataset.sig = sig; layer.textContent = '';
     want.forEach(({ r, b, row }) => {
       // on the preview line, left of the unread counter, over the end of the preview text (with the row's own background)
       const bg = rowBg(row);
       const line = lastLine(row) || { top: b.top + b.height / 2 + 1, height: 20 };
-      const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:4px;justify-content:flex-end;height:${Math.round(line.height + 2)}px;max-width:${Math.round(b.width * 0.46)}px;overflow:hidden;padding-left:18px;background:linear-gradient(90deg, transparent, ${bg} 16px);right:${Math.round(innerWidth - b.right + (hasBadge(row) ? 44 : 14))}px;top:${Math.round(line.top - 1)}px`);
+      const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:4px;justify-content:flex-end;height:${Math.round(line.height + 2)}px;max-width:${Math.round(b.width * (r.note ? 0.62 : 0.46))}px;overflow:hidden;padding-left:18px;background:linear-gradient(90deg, transparent, ${bg} 16px);right:${Math.round(innerWidth - b.right + (hasBadge(row) ? 44 : 14))}px;top:${Math.round(line.top - 1)}px`);
       const st = statusOf(r.status);
       const tiny = tinyOn(bg);
-      if (st) box.append(tiny(st.name, st.color, true));
+      const marks = el('div'); layer.append(marks);
+      const nameChip = st && tiny(st.name, st.color, true);
+      if (nameChip && !byTheName(row, rowName(row), nameChip, bg, marks)) { nameChip.style.flex = 'none'; box.append(nameChip); }
       // one label and a count: the last message stays readable next to them
       r.labels.slice(0, 1).forEach((n) => box.append(tiny(n, labelColor(n))));
       if (r.labels.length > 1) box.append(tiny('+' + (r.labels.length - 1), pal().mut));
       // the note's first words and the reminder's time, read without opening the chat
       if (r.remind) box.append(tiny(remindShort(r.remind.at), r.remind.at <= Date.now() ? '#e53935' : '#1e88e5', r.remind.at <= Date.now(), 'bell'));
-      if (r.note) box.append(noteChip(tiny, r.note, pal().mut, 150));
-      layer.append(box); fit(box);
+      if (r.note) box.append(noteChip(tiny, r.note, pal().mut, 220));
+      if (box.children.length) { marks.append(box); fit(box); }
     });
   };
 
@@ -814,7 +884,7 @@
         const lm = models(chat.msgs).filter((x) => x && x.id && !x.isNotification).pop();
         const last = lm ? (lm.type === 'chat' ? lm.body : (MEDIA[lm.type] || 'Вложение') + (lm.caption ? ': ' + lm.caption : '')) : '';
         let pic = '';
-        try { const p = chat.contact && chat.contact.profilePicThumb; pic = (p && (p.eurl || p.img || (p.attributes && p.attributes.eurl))) || ''; } catch (e) { pic = ''; }
+        try { const p = chat.contact && chat.contact.profilePicThumb; pic = (p && [p.eurl, p.img, p.attributes && p.attributes.eurl].find((x) => typeof x === 'string')) || ''; } catch (e) { pic = ''; }
         out.push({ key, name, unread: Math.max(0, chat.unreadCount || 0), last: norm(last), mine: !!(lm && lm.id.fromMe), t: chat.t || 0, pin: !!chat.pin, group: !!chat.isGroup, muted: !!(chat.mute && chat.mute.expiration), pic, on: key === act, m: metaOf(key, name) });
       }
     } else {
@@ -998,14 +1068,16 @@
     const p = pal(); const rc = side.getBoundingClientRect();
     // the list column is hidden (iPhone: a chat is open) — drop the old list, or it stays over the chat
     if (!rc.width || !rc.height) { if (sortBox) { sortBox.remove(); sortBox = null; } return false; }
+    const o = overList(side, side);
     const mine = only ? allChats().filter((c) => (only === 'p2p' ? !c.group : !!c.m && c.m.status === only.slice(2))) : allChats();
     const list = sortChats(mine, rules).slice(0, 300);
-    const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(rc.width), Math.round(rc.height), dark(), rules, only, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels, meta.statusesAt]);
+    const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(o.x), Math.round(o.y), Math.round(rc.width), Math.round(rc.height), dark(), rules, only, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels, meta.statusesAt]);
     if (sortBox && sortBox.dataset.sig === sig && sortBox.isConnected) return true;
     const scroll = sortBox && !tabFresh ? sortBox.querySelector('.hv-sl').scrollTop : 0;
-    if (!sortBox) { sortBox = el('div'); sortBox.id = 'hv-sort'; document.body.append(sortBox); }
+    if (!sortBox) { sortBox = el('div'); sortBox.id = 'hv-sort'; }
+    if (sortBox.parentElement !== host) host.append(sortBox);
     sortBox.dataset.sig = sig;
-    sortBox.setAttribute('style', `position:fixed;z-index:40;left:${rc.left}px;top:${rc.top}px;width:${rc.width}px;height:${rc.height}px;display:flex;flex-direction:column;background:${p.bg};color:${p.fg};font:14px/1.35 Nunito,system-ui,-apple-system,"Segoe UI",sans-serif`);
+    sortBox.setAttribute('style', `position:absolute;left:${rc.left - o.x}px;top:${rc.top - o.y}px;width:${rc.width}px;height:${rc.height}px;display:flex;flex-direction:column;background:${p.bg};color:${p.fg};font:14px/1.35 Nunito,system-ui,-apple-system,"Segoe UI",sans-serif`);
     sortBox.textContent = '';
     const bar = el('div', `flex:none;display:flex;align-items:center;gap:8px;padding:6px 20px 8px;font-size:12px;color:${p.mut}`);
     bar.append(el('span', 'flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', 'Сортировка: ' + rules.map((r) => SORT_NAMES[r]).join(', ')));
@@ -1025,16 +1097,15 @@
       const av = el('div', `flex:none;width:49px;height:49px;border-radius:50%;background:${dark() ? '#6a7175' : '#dfe5e7'} url("${c.pic || (c.group ? AV_GROUP : AV_PERSON)}") center/cover no-repeat`);
       const mid = el('div', `flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:2px;border-bottom:1px solid ${c.on ? 'transparent' : p.line}`);
       const top = el('div', 'display:flex;align-items:center;gap:8px');
-      top.append(el('span', 'flex:1;min-width:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', c.name));
-      top.append(el('span', `flex:none;font-size:12px;color:${c.unread ? (dark() ? '#00a884' : '#1fa855') : p.mut}`, c.time || ago(c.t)));
+      const st = statusOf(m.status); const tiny = tinyOn(p.bg);
+      top.append(el('span', 'flex:0 1 auto;min-width:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', c.name));
+      if (st) top.append(tiny(st.name, st.color, true));
+      top.append(el('span', `flex:none;margin-left:auto;font-size:12px;color:${c.unread ? (dark() ? '#00a884' : '#1fa855') : p.mut}`, c.time || ago(c.t)));
       const bot = el('div', 'display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden');
       const pv = el('span', `flex:1;min-width:0;font-size:14px;color:${p.mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`);
       if (c.mine) pv.append(readTicks());
       pv.append(document.createTextNode(c.last || ''));
       bot.append(pv);
-      const st = statusOf(m.status);
-      const tiny = tinyOn(p.bg);
-      if (st) bot.append(tiny(st.name, st.color, true));
       (m.labels || []).slice(0, 2).forEach((n) => bot.append(tiny(n, labelColor(n))));
       if (m.remind) bot.append(tiny(remindShort(m.remind.at), m.remind.at <= Date.now() ? '#e53935' : '#1e88e5', m.remind.at <= Date.now(), 'bell'));
 
@@ -1139,7 +1210,7 @@
   // each on its own: what one cannot find on a changed page must not take the others away
   const part = (f) => { try { f(); } catch (e) { /* the page is changing */ } };
   let queued = false;
-  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; part(drawStrip); part(() => drawTabs(tabPlace())); part(() => { if (drawSort()) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } } else drawList(); }); }); };
+  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; part(drawStrip); part(() => drawTabs(tabPlace())); part(() => { let own = false; try { own = drawSort(); } catch (e) { if (sortBox) { sortBox.remove(); sortBox = null; } } if (own) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } } else drawList(); }); }); };
   // the page changes many times a second while messages load: our marks follow eight times a second at most
   let soonTimer = 0;
   const soon = () => { if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = 0; draw(); }, 120); };
