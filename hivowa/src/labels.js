@@ -113,15 +113,21 @@
   const titleOf = (chat) => norm(chat.formattedTitle || chat.name || (chat.contact && (chat.contact.name || chat.contact.pushname)) || '') || ('+' + (chat.id.user || ''));
   // the name from WhatsApp's own data: its header changes with the site, the strip must not go with it
   const activeName = () => { const st = store(); try { const a = st && st.Chat.getActive && st.Chat.getActive(); return a && a.id ? titleOf(a) : ''; } catch (e) { return ''; } };
+  // where the marks of a chat are kept; one first marked by name keeps its data once its id is known
+  const markKey = (key, name) => {
+    if (twins().has(name)) return key;
+    if (!key.startsWith('n:')) {
+      if (!meta.chats[key] && meta.chats['n:' + name]) { meta.chats[key] = meta.chats['n:' + name]; delete meta.chats['n:' + name]; }
+      return key;
+    }
+    const same = Object.keys(meta.chats).filter((k) => meta.chats[k].name === name);
+    return same.length === 1 ? same[0] : key;
+  };
   const current = () => {
     const name = headerName() || activeName();
     if (!name) return null;
     const id = activeId();
-    let key = id || 'n:' + name;
-    // a chat first marked by name keeps its data once its id is known
-    if (id && !meta.chats[id] && meta.chats['n:' + name] && !twins().has(name)) { meta.chats[id] = meta.chats['n:' + name]; delete meta.chats['n:' + name]; }
-    if (!id) { const same = Object.keys(meta.chats).filter((k) => meta.chats[k].name === name); if (same.length === 1 && !twins().has(name)) key = same[0]; }
-    return { key, name };
+    return { key: markKey(id || 'n:' + name, name), name };
   };
   const rec = (c) => meta.chats[c.key] || { name: c.name, status: '', labels: [], note: '' };
   const put = (c, r) => {
@@ -210,6 +216,8 @@
   document.addEventListener('mousedown', (e) => { if (pop && !pop.contains(e.target)) closePop(); }, true);
   document.addEventListener('keydown', (e) => {
     if (!pop) return;
+    // next to the messenger's own menu the keys are its own, until ours is entered
+    if (pop.dataset.row && !pop.contains(document.activeElement)) { if (e.key === 'Escape') closePop(); return; }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePop(); return; }
     const inside = pop.contains(document.activeElement);
     if (e.key === 'Tab' && !inside) { closePop(); return; }
@@ -295,15 +303,16 @@
   };
 
   // ---- the strip under the header
-  const statusMenu = (a, c) => popup(a, (box, p) => {
+  const statusItems = (box, p, a, c, then = (f) => f) => {
     const r = rec(c);
-    statuses().forEach((s) => box.append(item(p, s.name, s.color, r.status === s.id, () => { r.status = r.status === s.id ? '' : s.id; put(c, r); closePop(); })));
-    if (r.status) box.append(item(p, 'Убрать статус', '', null, () => { r.status = ''; put(c, r); closePop(); }));
+    statuses().forEach((s) => box.append(item(p, s.name, s.color, r.status === s.id, then(() => { r.status = r.status === s.id ? '' : s.id; put(c, r); closePop(); }))));
+    if (r.status) box.append(item(p, 'Убрать статус', '', null, then(() => { r.status = ''; put(c, r); closePop(); })));
     const own = () => statuses().map((x) => ({ ...x }));
-    if (statuses().length < STATUS_MAX) box.append(item(p, '+ Свой статус', '', null, () => { const list = own(); const i = statusAdd(list); statusEdit(a, list); focusStatus(i); }));
-    const edit = item(p, 'Изменить статусы…', '', null, () => statusEdit(a, own()));
+    if (statuses().length < STATUS_MAX) box.append(item(p, '+ Свой статус', '', null, then(() => { const list = own(); const i = statusAdd(list); statusEdit(a, list); focusStatus(i); })));
+    const edit = item(p, 'Изменить статусы…', '', null, then(() => statusEdit(a, own())));
     edit.style.color = p.mut; box.append(edit);
-  }, 'Статус диалога');
+  };
+  const statusMenu = (a, c) => popup(a, (box, p) => statusItems(box, p, a, c), 'Статус диалога');
   // a new status without a name yet, before «Готово»; its place in the list
   const statusAdd = (list) => {
     const used = list.map((x) => x.color);
@@ -770,6 +779,10 @@
       if (!key) return;
       const c = { key: keptKey(key, name || ''), name: name || '' };
       const r = rec(c);
+      if (act.startsWith('status:') && (act === 'status:' || statusOf(act.slice(7)))) {
+        r.status = act.slice(7); r.name = r.name || c.name; r.at = Date.now(); changed = true;
+        if (!r.status && !r.labels.length && !r.note && !r.remind) delete meta.chats[c.key]; else meta.chats[c.key] = r;
+      }
       if (act === 'later') { r.remind = { at: Date.now() + 36e5, text: (r.remind && r.remind.text) || '', z: 1 }; r.name = r.name || c.name; r.at = Date.now(); meta.chats[c.key] = r; changed = true; }
       if ((act === 'back' && r.remind && r.remind.z) || (act === 'read' && backNow(r))) {
         delete r.remind; changed = true;
@@ -1006,6 +1019,7 @@
       const row = el('div', `display:flex;align-items:center;gap:13px;height:72px;padding:0 12px;border-radius:10px;cursor:pointer;${c.on ? `background:${p.hov2 || (dark() ? '#2a3942' : '#f0f2f5')}` : ''}`);
       row.onmouseenter = () => { if (!c.on) row.style.background = dark() ? '#202c33' : '#f5f6f6'; };
       row.onmouseleave = () => { if (!c.on) row.style.background = ''; };
+      row.dataset.hvk = c.key; row.dataset.hvn = c.name;
       row.addEventListener('click', () => { window.__hvOpenChat(c.key); });
       const av = el('div', `flex:none;width:49px;height:49px;border-radius:50%;background:${dark() ? '#6a7175' : '#dfe5e7'} url("${c.pic || (c.group ? AV_GROUP : AV_PERSON)}") center/cover no-repeat`);
       const mid = el('div', `flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:2px;border-bottom:1px solid ${c.on ? 'transparent' : p.line}`);
@@ -1037,6 +1051,89 @@
     fadeIn(sl);
     return true;
   };
+
+  const listSide = () => document.querySelector('#pane-side') || document.querySelector('#list');
+  // the chat of a list row: a row has only a name, WhatsApp's own data say whose it is; no key = several people
+  const rowChat = (t) => {
+    const r = rows().find((x) => x.contains(t)); const name = r && rowName(r);
+    if (!name) return null;
+    const st = store();
+    if (!st) return { key: twins().has(name) ? '' : 'n:' + name, name };
+    const same = models(st.Chat).filter((x) => x && x.id && !x.isNewsletter && !x.isBroadcast && titleOf(x) === name);
+    return same.length ? { key: same.length === 1 ? String(same[0].id._serialized || same[0].id) : '', name } : null; // none: not a chat («Архив», a found contact)
+  };
+
+  // ---- a right click (a long press on a phone) on a chat in the list: its status, labels, reminder and note
+  // without opening it. The messenger's own menu opens as always, ours stands next to it.
+  let spot = null; // the menus of the row open at this point
+  const spotAt = (x, y) => {
+    if (!spot || !spot.isConnected) { spot = el('div', 'position:fixed;width:0;height:0;pointer-events:none'); spot.id = 'hv-lb-spot'; document.body.append(spot); }
+    spot.style.left = x + 'px'; spot.style.top = y + 'px';
+    return spot;
+  };
+  // the messenger's menu is known by its place: what came over the list at the cursor
+  const nativeMenu = (x, y, side) => {
+    for (const [dx, dy] of [[12, 12], [-12, 12], [12, -12], [-12, -12]]) {
+      let e = document.elementFromPoint(x + dx, y + dy);
+      if (side && x + dx > side.getBoundingClientRect().right) continue; // past the list: the open chat, not a menu
+      if (!e || (pop && pop.contains(e)) || (side && (side.contains(e) || e.contains(side)))) continue;
+      let r = null;
+      for (; e && e !== document.body; e = e.parentElement) {
+        const q = e.getBoundingClientRect();
+        if (q.width > 420 || q.height > innerHeight * 0.95) break;
+        if (q.width >= 100 && q.height >= 60) r = q;
+      }
+      if (r) return r;
+    }
+    return null;
+  };
+  const rowMenu = (c, x, y, side) => {
+    const a = spotAt(x, y); const small = innerWidth < 600;
+    closePop();
+    // the messenger's menu goes when one of ours is chosen: it closes by a press outside of it
+    const then = (f) => () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window })); f(); };
+    popup(a, (box, p) => {
+      box.dataset.row = '1'; box.style.maxHeight = 'calc(100vh - 16px)'; box.style.overflowY = 'auto';
+      box.append(el('div', `padding:4px 10px 6px;font-size:12px;color:${p.mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`, c.name));
+      if (!c.key) { box.append(el('div', 'padding:2px 10px 8px', 'Есть несколько чатов с таким именем. Откройте нужный и поставьте статус под именем.')); return; }
+      const r = rec(c); const st = statusOf(r.status);
+      if (small) box.append(item(p, st ? 'Статус: ' + st.name : 'Статус', st ? st.color : '', null, then(() => statusMenu(a, c))));
+      else statusItems(box, p, a, c, then);
+      const line = el('div', `height:1px;margin:5px 10px;background:${p.line}`);
+      if (!small) box.append(line);
+      box.append(item(p, r.labels.length ? 'Метки: ' + r.labels.join(', ').slice(0, 40) : 'Метки', '', null, then(() => labelMenu(a, c))));
+      box.append(item(p, r.remind ? 'Напоминание: ' + whenText(r.remind.at) : 'Напомнить', '', null, then(() => remindEdit(a, c))));
+      box.append(item(p, r.note ? 'Изменить заметку' : 'Заметка', '', null, then(() => noteEdit(a, c))));
+    }, 'Чат в списке');
+    const box = pop;
+    const put2 = (n) => {
+      const w = box.offsetWidth; const h = box.offsetHeight; const s = side && side.getBoundingClientRect();
+      let left = x; let top = y;
+      if (small) {
+        left = 8;
+        if (n) top = n.top - h - 6 >= 8 ? n.top - h - 6 : n.bottom + 6 + h <= innerHeight - 8 ? n.bottom + 6 : 8;
+      } else if (n) {
+        left = n.right + 6 + w <= innerWidth - 8 ? n.right + 6 : n.left - 6 - w; top = n.top;
+      } else if (s && !c.own) left = s.right + 6;
+      box.style.left = Math.max(8, Math.min(left, innerWidth - w - 8)) + 'px';
+      box.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px';
+      spotAt(parseFloat(box.style.left), parseFloat(box.style.top) - 6);
+    };
+    put2(null);
+    // it opens a moment later, some of them with an animation
+    if (!c.own) [40, 120, 260].forEach((ms) => setTimeout(() => { if (pop !== box) return; const n = nativeMenu(x, y, side); if (n) put2(n); }, ms));
+  };
+  document.addEventListener('contextmenu', (e) => {
+    if (window.__hvReadMenu || !e.target.closest || (pop && pop.contains(e.target))) return; // our own «Прочитано» opens that menu too
+    const mine = e.target.closest('[data-hvk]');
+    const c = mine ? { key: mine.dataset.hvk, name: mine.dataset.hvn, own: true } : rowChat(e.target);
+    if (!c) { closePop(); return; }
+    if (c.key) c.key = markKey(c.key, c.name);
+    if (mine) e.preventDefault();
+    let x = e.clientX; let y = e.clientY;
+    if (!x && !y) { const b = e.target.getBoundingClientRect(); x = b.left + 40; y = b.top + b.height / 2; } // the keyboard's menu key
+    rowMenu(c, x, y, mine ? mine.parentElement : listSide());
+  }, true);
 
   // each on its own: what one cannot find on a changed page must not take the others away
   const part = (f) => { try { f(); } catch (e) { /* the page is changing */ } };

@@ -340,3 +340,4 @@ input.bc-q{width:100%;height:44px;box-sizing:border-box;margin:12px 0 0;padding:
 .bc-person>span{flex:1;min-width:0}.bc-person b,.bc-person small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bc-person b{font-size:16px;font-weight:600}.bc-person small{font-size:13px;color:var(--t2)}.bc-person.off b{color:var(--t2)}
 .bc-person .tag{flex:none;max-width:42%;margin:0;font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.in-sts button i{width:9px;height:9px;border-radius:50%;background:var(--c)}.in-sts button.on{background:color-mix(in srgb,var(--c) 74%,#000);color:#fff}.in-sts button.on i{background:#fff}.in-row{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}

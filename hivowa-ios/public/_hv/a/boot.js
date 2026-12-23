@@ -316,7 +316,7 @@
   // Долгое нажатие на чате или сообщении = правый клик WhatsApp (его меню: закрепить, архив, ответить…):
   // Safari на iPhone сам такого события не присылает.
   var lp = 0, lpX = 0, lpY = 0, lpFired = false;
-  var LP_SEL = '#pane-side [role="listitem"], #pane-side [role="row"], #main [role="row"], #main [data-id]';
+  var LP_SEL = '#pane-side [role="listitem"], #pane-side [role="row"], #main [role="row"], #main [data-id], [data-hvk]';
   document.addEventListener("touchstart", function (e) {
     lpFired = false;
     var row = e.target.closest && e.target.closest(LP_SEL);
