@@ -475,6 +475,8 @@ class MainActivity : Activity(), AccountBar.Listener {
         ) + if (hub.lock.on) listOf(FeatureMenu.Item("fam.lock", "Заблокировать", "вход по паролю", 0) { lockNow() }) else emptyList()
     }
 
+    override fun onMove(id: String, target: String) = hub.move(id, hub.store.accounts.indexOfFirst { it.id == target })
+
     override fun onMenu(id: String, anchor: View) {
         val a = hub.store.account(id) ?: return
         val p = hub.pages[id]
