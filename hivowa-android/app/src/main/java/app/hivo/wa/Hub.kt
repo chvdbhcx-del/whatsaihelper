@@ -500,6 +500,9 @@ class Hub(val app: HivoApp) {
     private fun newestStatuses(): Pair<JSONArray, Long>? =
         meta.values.mapNotNull { m -> m.optJSONArray("statuses")?.let { it to m.optLong("statusesAt") } }.maxByOrNull { it.second }
 
+    /** The user's own statuses for «Входящие», null = those of a new install (ui/inbox.js knows them). */
+    fun ownStatuses(): JSONArray? = newestStatuses()?.first
+
     /** «По статусу» of the broadcast: the people of the own chats with a status or a label. */
     fun chatPeople(done: Set<String>): JSONObject = Broadcast.chatPeople(meta, newestStatuses()?.first, done)
 
