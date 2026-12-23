@@ -46,6 +46,10 @@ function seed() {
     await p.locator('[data-bc-tab="list"]').click();
     const chips = await p.locator("#bcPeople .chip").allTextContents();
     check("фишки: все свои статусы и метки", chips.join("|") === "Все 3|Лид 0|Считаем 2|Думает 1|Готово 0|# Опт 1", chips);
+    const meta = await p.evaluate(() => ["a1", "a2"].map((i) => { const k = "hv:" + i + ":hv-meta-v1", v = localStorage.getItem(k); localStorage.removeItem(k); return v; }));
+    const empty = await p.evaluate(() => window.__hvShell.ext.bcast.render());
+    check("без отмеченных чатов: фишки статусов и подсказка", /Лид/.test(empty) && /bc-sts/.test(empty) && /Пока ни у одного чата нет статуса/.test(empty));
+    await p.evaluate((m) => ["a1", "a2"].forEach((i, n) => { if (m[n]) localStorage.setItem("hv:" + i + ":hv-meta-v1", m[n]); }), meta);
     check("чат без номера назван", /Без номера телефона: 1/.test(await p.locator("#bcPeople").innerText()));
     await p.locator("#bcImport").fill("+79120000077, Своё поле");
     await p.locator('[data-f="s:work"]').click();

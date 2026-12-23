@@ -105,6 +105,14 @@ await f.evaluate((c) => { const m = window.__hvMeta(); const k = Object.keys(m.c
 check('its hour is over: back in «Входящие»', (await rowIs(chat.key)).w === true && (await rowIs(chat.key)).z === false, await rowIs(chat.key));
 await f.evaluate((c) => window.__hvChatsAct([c], 'read'), chat); await page.waitForTimeout(500);
 check('read: no counter, no reminder left', await f.evaluate((k) => { const r = window.__hvInboxScan().find((x) => x.key === k); return !r || (!r.unread && !r.rem); }, chat.key), await rowIs(chat.key));
+// WhatsApp changed its page: no name in the chat's header, and a list our tabs cannot read; the strip stays
+await f.evaluate(() => {
+  document.querySelectorAll('#main header span[title], #main header span[dir="auto"], #main header b').forEach((x) => { x.replaceWith(document.createElement('i')); });
+  const chat = { id: { _serialized: '79005554433@c.us', user: '79005554433' }, formattedTitle: 'Новый Клиент', msgs: [] };
+  window.__hvrStore = { Chat: { getActive: () => chat, get: () => chat, get _models() { throw new Error('changed'); } } };
+});
+await page.waitForTimeout(1900);
+check('no name in the header: «Статус» is still there', (await f.locator('#hv-lb [role=button], #hv-lb button').first().textContent()).includes('Статус'), await f.evaluate(() => (document.getElementById('hv-lb') || {}).textContent));
 check('no errors on the page', !errs.length, errs);
 
 await browser.close(); srv.close();
