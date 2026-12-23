@@ -59,7 +59,9 @@ class StripDragTest {
 
     private fun pull(from: Int, to: Int, hold: Long) {
         touch(MotionEvent.ACTION_DOWN, from.toFloat())
+        val t0 = SystemClock.uptimeMillis()
         pass(hold)
+        said += "DBG held=${SystemClock.uptimeMillis() - t0} h=${bar.height} w=${bar.width} dp=$dp lp=${android.view.ViewConfiguration.getLongPressTimeout()} tap=${android.view.ViewConfiguration.getTapTimeout()} slop=${android.view.ViewConfiguration.get(bar.context).scaledTouchSlop}"
         for (i in 1..10) {
             touch(MotionEvent.ACTION_MOVE, from + (to - from) * i / 10f)
             pass(16)
