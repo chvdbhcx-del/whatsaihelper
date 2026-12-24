@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/labels.js (HEAD, db5b191) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/labels.js (HEAD, 6d56be5) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Метки, статусы и заметки in a WhatsApp page (ported from Hivogram's chat folders/notes).
 // A strip under the open chat's header: the dialog's status (Срочно / Открыт / В работе / Ждёт клиента /
 // Готово, or the user's own), its labels and a private note. The chat list shows the status and labels next to each
@@ -981,7 +981,7 @@
         const lm = models(chat.msgs).filter((x) => x && x.id && !x.isNotification).pop();
         const last = lm ? (lm.type === 'chat' ? lm.body : (MEDIA[lm.type] || 'Вложение') + (lm.caption ? ': ' + lm.caption : '')) : '';
         const pic = picOf(chat) || (!twins().has(name) && rowPics.get(name)) || '';
-        out.push({ key, name, unread: Math.max(0, chat.unreadCount || 0), last: norm(last), mine: !!(lm && lm.id.fromMe), t: chat.t || 0, pin: !!chat.pin, group: !!chat.isGroup, muted: !!(chat.mute && chat.mute.expiration), pic, on: key === act, m: metaOf(key, name) });
+        out.push({ key, name, unread: Math.max(0, chat.unreadCount || 0), last: norm(last), ack: lm && lm.id.fromMe ? ackOf(lm) : null, t: chat.t || 0, pin: !!chat.pin, group: !!chat.isGroup, muted: !!(chat.mute && chat.mute.expiration), pic, on: key === act, m: metaOf(key, name) });
       }
     } else {
       // the preview page: its list
@@ -989,7 +989,7 @@
       rows().forEach((r, i) => {
         const name = rowName(r);
         const msg = r.querySelector('.msg');
-        out.push({ key: 'n:' + name, name, unread: Number((r.querySelector('.cnt') || {}).textContent) || 0, last: norm(msg && msg.textContent).replace(/^✓✓\s*/, ''), mine: !!(msg && msg.querySelector('.tk')),
+        out.push({ key: 'n:' + name, name, unread: Number((r.querySelector('.cnt') || {}).textContent) || 0, last: norm(msg && msg.textContent).replace(/^✓✓\s*/, ''), ack: msg && msg.querySelector('.tk') ? 3 : null,
           t: 2e9 - i, time: norm((r.querySelector('.tm') || {}).textContent), pin: false, group: /участник/.test(r.dataset.sub || ''), muted: false, pic: '', on: name === cur, m: metaOf('n:' + name, name) });
       });
     }
@@ -1025,19 +1025,38 @@
     const f = document.querySelector('#side [contenteditable="true"], #side input[type="text"], aside input');
     return !!(f && norm(f.value || f.textContent));
   };
-  // Blue double tick as in WhatsApp, built with createElementNS (the page may
+  // How far our last message got, as WhatsApp counts it: -1 and below not sent, 0 waiting, 1 sent, 2 delivered, 3 read,
+  // 4 played. Not known = null: then nothing is drawn, a tick must never say more than WhatsApp knows.
+  const ackOf = (msg) => {
+    const G = mod('WAWebMsgGetters');
+    for (const get of [() => msg.ack, () => msg.attributes && msg.attributes.ack, () => G && G.getAck && G.getAck(msg)]) {
+      try { const n = get(); if (typeof n === 'number' && !Number.isNaN(n)) return n; } catch (e) { /* not there in this version */ }
+    }
+    return null;
+  };
+  const ACK = [
+    ['Ожидает отправки', 'M5.5 0a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm0 1.1a4.4 4.4 0 1 1 0 8.8 4.4 4.4 0 0 1 0-8.8zM5 2.6v3.2l2.3 1.4.5-.85L6 5.25V2.6z', 11],
+    ['Отправлено', 'M11.07.65 10.4.13a.48.48 0 0 0-.67.08L4.55 6.86 2.15 4.6a.48.48 0 0 0-.68.02l-.56.6a.48.48 0 0 0 .02.68l3.17 2.96c.2.19.52.17.7-.05L11.15 1.3a.48.48 0 0 0-.08-.66z', 12],
+    ['Доставлено', 'M11.07.65 10.4.13a.48.48 0 0 0-.67.08L4.55 6.86 2.15 4.6a.48.48 0 0 0-.68.02l-.56.6a.48.48 0 0 0 .02.68l3.17 2.96c.2.19.52.17.7-.05L11.15 1.3a.48.48 0 0 0-.08-.66zM15.07.65 14.4.13a.48.48 0 0 0-.67.08L7.55 6.86l-.53-.5-.95 1.12 1.27 1.18c.2.19.52.17.7-.05L15.15 1.3a.48.48 0 0 0-.08-.66z', 16],
+  ];
+  const ACK_BAD = ['Не отправлено', 'M5.5 0a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM4.8 2.4h1.4v4H4.8zm0 5h1.4v1.4H4.8z', 11];
+  // The ticks before our message, as in WhatsApp: blue only when it is read. Built with createElementNS (the page may
   // refuse innerHTML under Trusted Types).
-  const readTicks = () => {
+  const ticks = (ack, mut) => {
+    const [name, d, w] = ack < 0 ? ACK_BAD : ACK[Math.min(ack, 2)];
+    const said = ack >= 3 ? 'Прочитано' : name;
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 16 11');
-    svg.setAttribute('width', '16');
+    svg.setAttribute('viewBox', `0 0 ${w} 11`);
+    svg.setAttribute('width', String(w));
     svg.setAttribute('height', '11');
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', said); svg.dataset.ack = String(ack);
     svg.style.cssText = 'display:inline-block;vertical-align:-1px;margin-right:4px';
+    const title = document.createElementNS(ns, 'title'); title.textContent = said;
     const path = document.createElementNS(ns, 'path');
-    path.setAttribute('fill', '#53bdeb');
-    path.setAttribute('d', 'M11.07.65 10.4.13a.48.48 0 0 0-.67.08L4.55 6.86 2.15 4.6a.48.48 0 0 0-.68.02l-.56.6a.48.48 0 0 0 .02.68l3.17 2.96c.2.19.52.17.7-.05L11.15 1.3a.48.48 0 0 0-.08-.66zM15.07.65 14.4.13a.48.48 0 0 0-.67.08L7.55 6.86l-.53-.5-.95 1.12 1.27 1.18c.2.19.52.17.7-.05L15.15 1.3a.48.48 0 0 0-.08-.66z');
-    svg.append(path);
+    path.setAttribute('fill', ack < 0 ? '#e53935' : ack >= 3 ? '#53bdeb' : mut);
+    path.setAttribute('d', d);
+    svg.append(title, path);
     return svg;
   };
   // ---- Вкладки над списком чатов, as in Hivo Space (shared/folders.js) and Hivogram: «Все», «Личные», then a tab for
@@ -1205,7 +1224,7 @@
     const o = overList(side, side);
     const mine = only ? allChats().filter((c) => (only === 'p2p' ? !c.group : !!c.m && c.m.status === only.slice(2))) : allChats();
     const list = sortChats(mine, rules).slice(0, 300);
-    const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(o.x), Math.round(o.y), Math.round(rc.width), Math.round(rc.height), dark(), rules, only, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels, meta.statusesAt]);
+    const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(o.x), Math.round(o.y), Math.round(rc.width), Math.round(rc.height), dark(), rules, only, list.map((c) => [c.key, c.unread, c.last, c.ack, c.t, c.on, c.m, c.pic]), meta.labels, meta.statusesAt]);
     if (sortBox && sortBox.dataset.sig === sig && sortBox.isConnected) { askPics(); return true; }
     if (!sortBox) { sortBox = el('div'); sortBox.id = 'hv-sort'; }
     if (sortBox.parentElement !== host) host.append(sortBox);
@@ -1242,7 +1261,7 @@
       top.append(el('span', `flex:none;margin-left:auto;font-size:12px;color:${c.unread ? (dark() ? '#00a884' : '#1fa855') : p.mut}`, c.time || ago(c.t)));
       const bot = el('div', 'display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden');
       const pv = el('span', `flex:1;min-width:0;font-size:14px;color:${p.mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`);
-      if (c.mine) pv.append(readTicks());
+      if (c.ack !== null) pv.append(ticks(c.ack, p.mut));
       pv.append(document.createTextNode(c.last || ''));
       bot.append(pv);
       bot.append(lineChips(tiny, m, p));
