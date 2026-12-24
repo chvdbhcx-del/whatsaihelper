@@ -66,7 +66,7 @@ for (const [name, text] of Object.entries(LAYOUTS)) {
 // a drawer of the page over the list
 await f.evaluate(() => { const d = document.createElement('div'); d.id = 'drawer'; const r = document.querySelector('aside').getBoundingClientRect(); d.setAttribute('style', `position:fixed;z-index:200;background:#fff;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`); document.body.append(d); });
 await css(''); await settle();
-check('a drawer over the list is not drawn over', await f.evaluate(() => { const h = document.querySelector('#hv-lb-list'); return !h || !h.children.length || getComputedStyle(h).visibility === 'hidden'; }));
+check('a drawer over the list is not drawn over', (await hidden()).length > 0);
 await f.evaluate(() => document.getElementById('drawer').remove()); await settle();
 check('it closes: the marks are back', !(await hidden()).length && await f.evaluate(() => getComputedStyle(document.querySelector('#hv-lb-list')).visibility) === 'visible', await hidden());
 
