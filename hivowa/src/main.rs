@@ -162,6 +162,10 @@ const TEMPLATES_SCRIPT: &str = include_str!("templates.js");
 /// Метки, статусы и заметки: kept in each account page's own storage.
 /// Smooth transitions for what WhatsApp shows without one (ui/motion.js); top frame only.
 const MOTION_SCRIPT: &str = include_str!("../ui/motion.js");
+/// The account's own number and its name in WhatsApp, as other people see it (src/own.js).
+const OWN_SCRIPT: &str = include_str!("own.js");
+const NUMBER_TAG: &str = "\u{2063}HVN:";
+const PROFILE_TAG: &str = "\u{2063}HVU:";
 const LABELS_SCRIPT: &str = include_str!("labels.js");
 /// «Только личные сообщения» of one account.
 const PERSONAL_SCRIPT: &str = include_str!("personal.js");
@@ -192,6 +196,13 @@ struct Account {
     /// «Только личные сообщения»: the counter and notifications count private chats only.
     #[serde(default)]
     personal_only: bool,
+    /// Its own phone number, digits only, as its page told (src/own.js); empty = not known yet.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    phone: String,
+    /// The name in its WhatsApp profile, as other people see it (src/own.js); empty = not known yet.
+    /// `name` is the user's own caption and is never sent to WhatsApp.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    whatsapp_name: String,
     /// Microphone, camera and screen sharing for calls.
     #[serde(default)]
     media: Media,
@@ -526,6 +537,67 @@ fn meta_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> bool {
     true
 }
 
+/// The digits of a phone number in own.js's report, `None` = something else.
+fn number_of(title: &str) -> Option<&str> {
+    title
+        .strip_prefix(NUMBER_TAG)
+        .filter(|d| (8..=15).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// own.js tells the account's own number: kept for the list in the settings.
+fn number_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> bool {
+    if !title.starts_with(NUMBER_TAG) {
+        return false;
+    }
+    if let Some(digits) = number_of(title) {
+        {
+            let state = app.state::<State>();
+            let mut store = state.store.lock().unwrap();
+            let Some(a) = store.accounts.iter_mut().find(|a| a.id == id) else {
+                return true;
+            };
+            if a.phone == digits {
+                return true;
+            }
+            a.phone = digits.to_string();
+            save_store(app, &store);
+        }
+        notify_changed(app);
+    }
+    true
+}
+
+/// The profile name in own.js's report, `None` = something else.
+fn profile_name_of(title: &str) -> Option<&str> {
+    title
+        .strip_prefix(PROFILE_TAG)
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && n.chars().count() <= 64 && !n.chars().any(char::is_control))
+}
+
+/// own.js tells the name the account has in WhatsApp: shown next to the user's own caption.
+fn profile_title<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> bool {
+    if !title.starts_with(PROFILE_TAG) {
+        return false;
+    }
+    if let Some(name) = profile_name_of(title) {
+        {
+            let state = app.state::<State>();
+            let mut store = state.store.lock().unwrap();
+            let Some(a) = store.accounts.iter_mut().find(|a| a.id == id) else {
+                return true;
+            };
+            if a.whatsapp_name == name {
+                return true;
+            }
+            a.whatsapp_name = name.to_string();
+            save_store(app, &store);
+        }
+        notify_changed(app);
+    }
+    true
+}
+
 // ---------- Резервная копия ----------
 
 /// The backup file: accounts (without their sign-in: WhatsApp asks for the QR code again), their
@@ -645,6 +717,8 @@ fn restore_into(store: &mut Store, b: Backup) -> Result<(usize, usize), String> 
                 color,
                 keep_awake: a.keep_awake,
                 personal_only: a.personal_only,
+                phone: String::new(),
+                whatsapp_name: String::new(),
                 media: a.media,
                 net,
                 own_home: false,
@@ -949,6 +1023,8 @@ struct AccountView {
     unread: u32,
     keep_awake: bool,
     personal_only: bool,
+    phone: String,
+    whatsapp_name: String,
     asleep: bool,
     checking: bool,
     checked_at: Option<u64>,
@@ -1973,6 +2049,7 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
         // Smooth transitions for what WhatsApp shows without one (ui/motion.js); top frame only.
         .initialization_script(MOTION_SCRIPT)
         .initialization_script(FONT_SCRIPT.as_str())
+        .initialization_script(OWN_SCRIPT)
         .initialization_script(templates_script(app))
         .initialization_script(labels_script(app, id))
         .initialization_script(quiet_script(app, id))
@@ -2113,6 +2190,8 @@ fn page_report<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> bool {
         || inbox::on_title(app, id, title)
         || hotkey_title(app, title)
         || meta_title(app, id, title)
+        || number_title(app, id, title)
+        || profile_title(app, id, title)
 }
 
 /// Our microphone / camera handler and the «sound is playing» flag for an account page.
@@ -3124,6 +3203,8 @@ fn snapshot<R: Runtime>(app: &AppHandle<R>) -> Snapshot {
                     unread: unread.get(&a.id).copied().unwrap_or(0),
                     keep_awake: a.keep_awake,
                     personal_only: a.personal_only,
+                    phone: a.phone.clone(),
+                    whatsapp_name: a.whatsapp_name.clone(),
                     asleep: l.is_some_and(|l| l.asleep),
                     checking: l.is_some_and(|l| l.wake_until.is_some_and(|t| t > now)),
                     checked_at: l.and_then(|l| l.checked_at),
@@ -3294,6 +3375,8 @@ fn account_add<R: Runtime>(
             color: COLORS[n % COLORS.len()].to_string(),
             keep_awake: false,
             personal_only: false,
+            phone: String::new(),
+            whatsapp_name: String::new(),
             media: Media::default(),
             net,
             own_home: false,
@@ -5343,6 +5426,8 @@ mod tests {
             color: COLORS[0].into(),
             keep_awake: false,
             personal_only: false,
+            phone: String::new(),
+            whatsapp_name: String::new(),
             media: Media::default(),
             net: None,
             own_home: false,
@@ -5525,6 +5610,8 @@ mod tests {
             color: "#000000".into(),
             keep_awake: keep,
             personal_only: false,
+            phone: String::new(),
+            whatsapp_name: String::new(),
             media: Media::default(),
             net: None,
             own_home: false,
@@ -5702,6 +5789,8 @@ mod tests {
             inbox::TITLE_TAG,
             "\u{2063}HVK:",
             "\u{2063}HVM:",
+            NUMBER_TAG,
+            PROFILE_TAG,
         ];
         for (i, a) in tags.iter().enumerate() {
             for b in &tags[i + 1..] {
@@ -5714,6 +5803,36 @@ mod tests {
         assert!(include_str!("autoreply.js").contains("HVA:"));
         assert!(include_str!("repeat.js").contains("HVR:"));
         assert!(include_str!("labels.js").contains("HVQ:"));
+        assert!(OWN_SCRIPT.contains("HVN:"));
+        assert!(OWN_SCRIPT.contains("HVU:"));
+    }
+
+    #[test]
+    fn the_name_in_whatsapp_is_taken_from_its_report() {
+        assert_eq!(profile_name_of("\u{2063}HVU:Нина К."), Some("Нина К."));
+        for bad in ["", "  ", "a\nb", &"я".repeat(65)] {
+            assert_eq!(
+                profile_name_of(&format!("{PROFILE_TAG}{bad}")),
+                None,
+                "{bad}"
+            );
+        }
+        assert_eq!(profile_name_of("Нина"), None);
+    }
+
+    #[test]
+    fn only_a_phone_number_is_taken_as_one() {
+        assert_eq!(number_of("\u{2063}HVN:79990001001"), Some("79990001001"));
+        for bad in [
+            "",
+            "7999",
+            "+79990001001",
+            "7999000100<b>",
+            "1234567890123456",
+        ] {
+            assert_eq!(number_of(&format!("{NUMBER_TAG}{bad}")), None, "{bad}");
+        }
+        assert_eq!(number_of("79990001001"), None);
     }
 
     #[test]

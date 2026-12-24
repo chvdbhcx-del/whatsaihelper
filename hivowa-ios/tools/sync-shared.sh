@@ -7,7 +7,7 @@ set -e
 REF="${1:-HEAD}"
 OUT="hivowa-ios/public/_hv/a/shared"
 mkdir -p "$OUT"
-for f in templates labels personal; do
+for f in own templates labels personal; do
   {
     echo "// Скопировано из hivowa/src/$f.js ($REF, $(git rev-parse --short "$REF")) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь."
     git show "$REF:hivowa/src/$f.js" \

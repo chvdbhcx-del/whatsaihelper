@@ -362,12 +362,14 @@ class Hub(val app: HivoApp) {
 
     fun guardScript(a: Account) = guardTemplate
         .replace("__FILES_OFF__", if (store.settings.files == FilesMode.OFF) "true" else "false")
-        .replace("__MEDIA__", mediaJson(a)) + "\n;" + motionScript + "\n;" + fontScript + "\n;" + phoneScript + "\n;" +
+        .replace("__MEDIA__", mediaJson(a)) + "\n;" + motionScript + "\n;" + fontScript + "\n;" + phoneScript + "\n;" + ownScript + "\n;" +
         templatesScript.replace("__TPL__", templates.toString()) + "\n;" + labelsScript.replace("__SORT__", sort.toString()).replace("__META__", metaForPage(a.id)?.toString() ?: "null") +
         "\n;" + personalScript.replace("__PERSONAL__", if (a.personalOnly) "true" else "false")
 
     /** One pane at a time on a phone screen (assets/phone.js); top frame only. */
     private val phoneScript by lazy { asset("phone.js") }
+    /** The account's own number and its name in WhatsApp (hivowa/src/own.js, shared); top frame only. */
+    private val ownScript by lazy { asset("inject/own.js") }
     /** «/» templates in the message field (hivowa/src/templates.js, shared); top frame only. */
     private val templatesScript by lazy { asset("inject/templates.js") }
     /** Метки, статусы и заметки (hivowa/src/labels.js, shared): kept in the page's own storage; top frame only. */
@@ -512,6 +514,25 @@ class Hub(val app: HivoApp) {
         val (list, at) = newestStatuses() ?: return own
         val m = JSONObject((own ?: JSONObject().put("chats", JSONObject()).put("labels", JSONArray())).toString())
         return m.put("statuses", list).put("statusesAt", at)
+    }
+
+    /** A page told the account's own number (hivowa/src/own.js): shown in the list of the settings. */
+    private fun onNumber(p: Page, digits: String) {
+        val a = store.account(p.account.id) ?: return
+        if (demo || !Account.isPhone(digits) || a.phone == digits) return
+        a.phone = digits
+        save()
+        changed()
+    }
+
+    /** A page told the name the account has in WhatsApp (hivowa/src/own.js): shown next to the user's own caption. */
+    private fun onProfileName(p: Page, text: String) {
+        val a = store.account(p.account.id) ?: return
+        val name = Account.profileName(text)
+        if (demo || name.isEmpty() || a.whatsappName == name) return
+        a.whatsappName = name
+        save()
+        changed()
     }
 
     /** A page reported its labels and notes (title «\u2063HVM:<json>»): kept, nothing shown. */
@@ -877,6 +898,8 @@ class Hub(val app: HivoApp) {
     fun onReport(p: Page, text: String): Boolean {
         when {
             text.startsWith("\u2063HVM:") -> onMetaTitle(p, text.substring(5))
+            text.startsWith("\u2063HVN:") -> onNumber(p, text.substring(5))
+            text.startsWith("\u2063HVU:") -> onProfileName(p, text.substring(5))
             text.startsWith(AiHelp.TITLE_TAG) -> ai.help(p.account.id, text.substring(AiHelp.TITLE_TAG.length))
             else -> return false
         }
