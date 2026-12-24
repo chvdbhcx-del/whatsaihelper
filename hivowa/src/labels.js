@@ -872,9 +872,55 @@
   // in the statuses' own order, then chats without one, then «Готово»
   const statusRank = (id) => { const i = statuses().findIndex((x) => x.id === id); return id === 'done' ? STATUS_MAX + 1 : i < 0 ? STATUS_MAX : i; };
   const activeRules = () => (sortCfg && sortCfg.enabled ? (sortCfg.rules || []).filter((r) => r.on).map((r) => r.id) : []);
+  // ---- the chats' pictures for our own list. WhatsApp moves them about in its data from version to version, so every
+  // known place is looked at, then the picture its own row shows; for a row on screen that has none yet WhatsApp is
+  // asked the way its own list asks: once for each chat, one after another
+  const mod = (name) => { try { return (window.require && window.require(name)) || null; } catch (e) { return null; } };
+  const picStore = () => { const a = mod('WAWebCollections'); const b = mod('WAWebProfilePicThumbCollection'); return (a && a.ProfilePicThumb) || (b && (b.ProfilePicThumbCollection || b.default)) || null; };
+  const picUrl = (x) => (typeof x === 'string' && /^(https:|blob:|data:image\/)/.test(x) && !/["\\\n]/.test(x) ? x : '');
+  const picFrom = (p) => {
+    if (!p) return '';
+    const G = mod('WAWebProfilePicThumbGetters');
+    for (const get of [() => G && G.getImg && G.getImg(p), () => p.img, () => p.previewEurl, () => p.eurl, () => p.attributes && p.attributes.eurl]) {
+      try { const u = picUrl(get()); if (u) return u; } catch (e) { /* not there in this version */ }
+    }
+    return '';
+  };
+  const picOf = (chat) => {
+    const c = chat.contact; const P = picStore();
+    for (const get of [() => P && P.get(chat.id), () => c && P && P.get(c.id), () => c && c.getProfilePicThumb && c.getProfilePicThumb(), () => c && c.profilePicThumb]) {
+      try { const u = picFrom(get()); if (u) return u; } catch (e) { /* not there in this version */ }
+    }
+    return '';
+  };
+  const rowPics = new Map(); // by the name in the row
+  const seeRowPics = () => rows().forEach((r) => {
+    const i = Array.from(r.querySelectorAll('img')).find((x) => x.offsetWidth >= 36 && x.offsetHeight >= 36); // not an emoji
+    const u = i && picUrl(i.currentSrc || i.src); const name = u && rowName(r);
+    if (name) rowPics.set(name, u);
+  });
+  const picAsked = new Set(); let picBusy = false;
+  const askPics = async () => {
+    if (picBusy || !sortBox) return;
+    const P = picStore(); const st = store();
+    if (!P || !P.find || !st || !st.Chat.get) return;
+    picBusy = true;
+    try {
+      for (;;) {
+        const sl = sortBox && sortBox.querySelector('.hv-sl'); if (!sl) break;
+        const v = sl.getBoundingClientRect();
+        const next = Array.from(sl.querySelectorAll('[data-nopic]')).find((r) => { const b = r.getBoundingClientRect(); return b.bottom > v.top && b.top < v.bottom && !picAsked.has(r.dataset.hvk); });
+        if (!next) break;
+        picAsked.add(next.dataset.hvk);
+        try { const chat = st.Chat.get(next.dataset.hvk); if (chat && picFrom(await P.find(chat.id))) draw(); } catch (e) { /* no picture, or hidden from us */ }
+        await new Promise((ok) => setTimeout(ok, 250));
+      }
+    } finally { picBusy = false; }
+  };
   const allChats = () => {
     const st = store(); const out = [];
     if (st) {
+      seeRowPics();
       const act = activeId();
       for (const chat of models(st.Chat)) {
         if (!chat || !chat.id || chat.archive || chat.isNewsletter || chat.isBroadcast) continue;
@@ -882,8 +928,7 @@
         const name = titleOf(chat);
         const lm = models(chat.msgs).filter((x) => x && x.id && !x.isNotification).pop();
         const last = lm ? (lm.type === 'chat' ? lm.body : (MEDIA[lm.type] || 'Вложение') + (lm.caption ? ': ' + lm.caption : '')) : '';
-        let pic = '';
-        try { const p = chat.contact && chat.contact.profilePicThumb; pic = (p && [p.eurl, p.img, p.attributes && p.attributes.eurl].find((x) => typeof x === 'string')) || ''; } catch (e) { pic = ''; }
+        const pic = picOf(chat) || (!twins().has(name) && rowPics.get(name)) || '';
         out.push({ key, name, unread: Math.max(0, chat.unreadCount || 0), last: norm(last), mine: !!(lm && lm.id.fromMe), t: chat.t || 0, pin: !!chat.pin, group: !!chat.isGroup, muted: !!(chat.mute && chat.mute.expiration), pic, on: key === act, m: metaOf(key, name) });
       }
     } else {
@@ -1071,7 +1116,7 @@
     const mine = only ? allChats().filter((c) => (only === 'p2p' ? !c.group : !!c.m && c.m.status === only.slice(2))) : allChats();
     const list = sortChats(mine, rules).slice(0, 300);
     const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(o.x), Math.round(o.y), Math.round(rc.width), Math.round(rc.height), dark(), rules, only, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels, meta.statusesAt]);
-    if (sortBox && sortBox.dataset.sig === sig && sortBox.isConnected) return true;
+    if (sortBox && sortBox.dataset.sig === sig && sortBox.isConnected) { askPics(); return true; }
     const scroll = sortBox && !tabFresh ? sortBox.querySelector('.hv-sl').scrollTop : 0;
     if (!sortBox) { sortBox = el('div'); sortBox.id = 'hv-sort'; }
     if (sortBox.parentElement !== host) host.append(sortBox);
@@ -1091,9 +1136,12 @@
       const row = el('div', `display:flex;align-items:center;gap:13px;height:72px;padding:0 12px;border-radius:10px;cursor:pointer;${c.on ? `background:${p.hov2 || (dark() ? '#2a3942' : '#f0f2f5')}` : ''}`);
       row.onmouseenter = () => { if (!c.on) row.style.background = dark() ? '#202c33' : '#f5f6f6'; };
       row.onmouseleave = () => { if (!c.on) row.style.background = ''; };
-      row.dataset.hvk = c.key; row.dataset.hvn = c.name;
+      row.dataset.hvk = c.key; row.dataset.hvn = c.name; if (!c.pic) row.dataset.nopic = '';
       row.addEventListener('click', () => { window.__hvOpenChat(c.key); });
-      const av = el('div', `flex:none;width:49px;height:49px;border-radius:50%;background:${dark() ? '#6a7175' : '#dfe5e7'} url("${c.pic || (c.group ? AV_GROUP : AV_PERSON)}") center/cover no-repeat`);
+      const av = el('div', `flex:none;width:49px;height:49px;border-radius:50%;background:${dark() ? '#6a7175' : '#dfe5e7'}`);
+      // under a picture that does not load the drawn person is seen
+      av.style.backgroundImage = (c.pic ? `url("${c.pic}"), ` : '') + `url("${c.group ? AV_GROUP : AV_PERSON}")`;
+      av.style.backgroundPosition = 'center'; av.style.backgroundSize = 'cover'; av.style.backgroundRepeat = 'no-repeat';
       const mid = el('div', `flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:2px;border-bottom:1px solid ${c.on ? 'transparent' : p.line}`);
       const top = el('div', 'display:flex;align-items:center;gap:8px');
       const st = statusOf(m.status); const tiny = tinyOn(p.bg);
@@ -1119,7 +1167,7 @@
     if (rules.length) sortBox.append(bar);
     sortBox.append(sl);
     sl.scrollTop = scroll;
-    fadeIn(sl);
+    fadeIn(sl); askPics();
     return true;
   };
 
@@ -1212,9 +1260,13 @@
   const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; part(drawStrip); part(() => drawTabs(tabPlace())); part(() => { let own = false; try { own = drawSort(); } catch (e) { if (sortBox) { sortBox.remove(); sortBox = null; } } if (own) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } } else drawList(); }); }); };
   // the page changes many times a second while messages load: our marks follow eight times a second at most
   let soonTimer = 0;
-  const soon = () => { if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = 0; draw(); }, 120); };
-  new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-  addEventListener('resize', draw); document.addEventListener('scroll', draw, true);
+  // while the list scrolls the page gives its rows to other chats: then the marks follow at every frame
+  let scrolledAt = 0;
+  const soon = () => { if (Date.now() - scrolledAt < 300) { draw(); return; } if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = 0; draw(); }, 120); };
+  // the document itself: this script runs before the page has its <html>, documentElement is null then
+  new MutationObserver(soon).observe(document, { childList: true, subtree: true, characterData: true });
+  addEventListener('resize', draw); document.addEventListener('scroll', () => { scrolledAt = Date.now(); draw(); }, true);
+  document.addEventListener('transitionend', soon, true); // rows slide to a new place
   addEventListener('storage', (e) => { if (e.key === KEY) { meta = load(); draw(); } });
   setInterval(draw, 1500);
   setInterval(() => { if (addTels()) save(); }, 10000);
