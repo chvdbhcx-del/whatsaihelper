@@ -117,6 +117,7 @@
     rep: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>',
     folder: '<svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>',
     gear: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>',
     moon: '<svg viewBox="0 0 24 24"><path d="M20 15.3A8.5 8.5 0 0 1 8.7 4a8.5 8.5 0 1 0 11.3 11.3z"/></svg>',
     edit: '<svg viewBox="0 0 24 24"><path d="M3 17.2V21h3.8l11-11-3.8-3.8zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8z"/></svg>',
@@ -439,6 +440,28 @@
     if (lk) out.push(["lock", lk]);
     return out;
   }
+  /** Свой номер аккаунта: страница прочла его сама (own.js); у спящего показываем прошлый. */
+  function ownNumber(a) {
+    var w = win(a.id), d = "";
+    try { d = (w && w.__hvOwnNumber) || ""; } catch (e) {}
+    if (d && /^\d{8,15}$/.test(d) && d !== a.phone) { a.phone = d; save(); }
+    return a.phone ? "+" + a.phone.replace(/^7(\d{3})(\d{3})(\d\d)(\d\d)$/, "7 $1 $2-$3-$4") : "";
+  }
+  /** Имя в профиле WhatsApp: его видят собеседники, а подпись аккаунта остаётся в Hivo WA (own.js). */
+  function whatsappName(a) {
+    var w = win(a.id), n = "";
+    try { n = String((w && w.__hvOwnName) || "").slice(0, 128); } catch (e) {}
+    if (n && n !== a.whatsappName) { a.whatsappName = n; save(); }
+    return a.whatsappName || "";
+  }
+  function copyText(text) {
+    var t = document.createElement("textarea");
+    t.value = text; t.readOnly = true; t.style.cssText = "position:fixed;top:0;opacity:0;font-size:16px";
+    document.body.appendChild(t);
+    t.select(); t.setSelectionRange(0, text.length);
+    try { document.execCommand("copy"); } catch (e) {}
+    t.remove();
+  }
   // Нижняя панель модулей, как вкладки iOS. Пока в аккаунте открыт чат, она прячется — чату нужна высота.
   function renderTabs() {
     var n = waitingCount(), cur = $("sheet").hidden ? "" : sheetKind;
@@ -676,12 +699,13 @@
       h = head(a ? "Изменить аккаунт" : "Новый аккаунт") + '<div class="sh-body"><div class="card" style="padding:14px 16px">' +
         (a ? "" : '<p class="note" style="margin-top:0">Откроется WhatsApp Web. На экране входа выберите «Войти по номеру телефона» и введите код в WhatsApp на телефоне: Настройки → Связанные устройства → Привязка устройства.</p>') +
         '<div class="lbl">Название</div><input type="text" id="accName" maxlength="40" placeholder="Например, Работа" value="' + esc(a ? a.name : "") + '">' +
+        '<p class="note">Подпись видна только вам. Собеседники видят имя из профиля WhatsApp' + (a && whatsappName(a) ? ": " + esc(whatsappName(a)) : "") + '.</p>' +
         '<div class="lbl">Цвет</div><div class="colors">' + COLORS.map(function (c) { return '<button data-color="' + c + '" class="' + (c === pickColor ? "on" : "") + '" style="background:' + c + '" aria-label="Цвет"></button>'; }).join("") + "</div></div>" +
         '<div style="padding:0 14px"><button class="btn" data-act="saveacc">' + (a ? "Сохранить" : "Добавить и войти") + '</button><button class="btn ghost" data-act="close">Отмена</button></div></div>';
     } else if (sheetKind === "settings") {
       h = head("Настройки", true) + '<div class="sh-body"><div class="sec">Аккаунты</div><div class="card">' + (S.accounts.map(function (a) {
         return '<div class="row" data-menu="' + a.id + '"><span class="av" style="background:' + esc(a.color) + '">' + esc(initials(a.name)) + "</span><div><b>" + esc(a.name) + "</b><small>" +
-          (live[a.id] && live[a.id].frame ? "загружен" : "спит") + (a.pinned ? " · не усыплять" : "") + '</small></div>' + GO + "</div>";
+          (live[a.id] && live[a.id].frame ? "загружен" : "спит") + (a.pinned ? " · не усыплять" : "") + "</small>" + (whatsappName(a) ? "<small>В WhatsApp: " + esc(whatsappName(a)) + "</small>" : "") + "<small>" + esc(ownNumber(a) || "Откройте, чтобы увидеть номер") + "</small></div>" + GO + "</div>";
       }).join("") || '<p class="note">Аккаунтов пока нет.</p>') + "</div>" +
         '<div class="sec">Чаты и ответы</div><div class="card">' + ["ai", "groups", "tpl", "sort", "lock"].map(function (k) {
           var x = EXT[k] && EXT[k].row && EXT[k].row();
@@ -799,6 +823,7 @@
     if (!a) return;
     var i = S.accounts.indexOf(a), up = live[id] && live[id].frame;
     var items = [
+      ownNumber(a) ? ["number", I.copy, "Скопировать " + esc(ownNumber(a))] : null,
       ["edit", I.edit, "Изменить"],
       ["reload", I.reload, "Перезагрузить"],
       up && id !== S.active ? ["sleep", I.moon, "Усыпить сейчас"] : null,
@@ -837,6 +862,7 @@
     if (!b || !a) return;
     var i = S.accounts.indexOf(a);
     switch (b.dataset.m) {
+      case "number": return copyText(ownNumber(a));
       case "edit": return openSheet("edit", id);
       case "group": return setTimeout(function () { openGroups(id); }, 0);
       case "reload": sleep(id); if (S.active === id) show(id); return;

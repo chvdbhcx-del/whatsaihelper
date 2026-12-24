@@ -103,12 +103,12 @@ dependencies {
 val hivoUi = tasks.register<Copy>("hivoUi") {
     into(layout.buildDirectory.dir("generated/hivo-ui"))
     from(rootProject.file("../hivowa/ui")) {
-        include("family.css", "fonts/*", "logo.png", "hivo.css", "icons.js", "family-icons.js", "motion.js", "autoreply.js", "autoreply.css", "repeat.js", "repeat.css",
+        include("family.css", "fonts/*", "logo.png", "hivo.css", "number.js", "icons.js", "family-icons.js", "motion.js", "autoreply.js", "autoreply.css", "repeat.js", "repeat.css",
             "templates.js", "night.js", "sort.js", "backup.js", "lockset.js", "groups.js", "groups.css", "broadcast.js", "broadcast.css", "net.css", "net.js", "inbox.js", "inbox.css", "motion.css")
         into("ui")
     }
     from(rootProject.file("../hivowa/src")) {
-        include("font.js", "autoreply.js", "broadcast.js", "repeat.js", "templates.js", "labels.js", "personal.js")
+        include("font.js", "autoreply.js", "broadcast.js", "repeat.js", "templates.js", "labels.js", "personal.js", "own.js")
         into("inject")
     }
 }

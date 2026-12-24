@@ -70,6 +70,14 @@ function seed() {
     check("второй раз их не отметить", (await p.locator(".bc-person.off input:disabled").count()) === 2);
     await p.evaluate(() => { const B = window.__hvBc.state(); B.list = []; B.done["79120000002"] = 1; window.__hvShell.renderSheet(); });
     check("кому уже писали, тех не отметить", /уже писали/.test(await p.locator(".bc-person.off").innerText()));
+    await p.evaluate(() => {
+      const w = document.querySelector('iframe[name="hv:a1"]').contentWindow;
+      w.__hvOwnNumber = "79990001001"; w.__hvOwnName = "Нина <b>";
+      window.__hvShell.openSheet("settings");
+    });
+    const own = await p.textContent("#sheet");
+    check("свой номер и имя из профиля WhatsApp под подписью", own.includes("+7 999 000-10-01") && own.includes("В WhatsApp: Нина <b>"), own.slice(0, 200));
+    if (process.env.SHOT_DIR) await p.waitForTimeout(600), await p.screenshot({ path: path.join(process.env.SHOT_DIR, "number.png") });
     check("нет ошибок на странице", !errs.length, errs);
   } finally { await b.close(); srv.kill(); }
   process.exit(failed ? 1 : 0);

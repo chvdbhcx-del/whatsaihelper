@@ -484,7 +484,7 @@ class MainActivity : Activity(), AccountBar.Listener {
             id == hub.store.active -> "Открыт"
             p == null || p.asleep -> "Спит"
             else -> "Загружен"
-        } + if (a.unread > 0) " · ${Hub.unreadText(a.unread)}" else ""
+        } + (if (a.unread > 0) " · ${Hub.unreadText(a.unread)}" else "") + if (a.whatsappName.isEmpty()) "" else "\nВ WhatsApp: ${a.whatsappName}"
         val sheet = Sheet(this).header(a.name, a.color, status)
             .item("edit", "Переименовать") { rename(a) }
             .item("reload", "Перезагрузить") { hub.reload(id) }
@@ -505,7 +505,7 @@ class MainActivity : Activity(), AccountBar.Listener {
     }
 
     private fun rename(a: Account) {
-        Sheet(this).header("Имя аккаунта", null, "Видно только вам, в полосе аккаунтов")
+        Sheet(this).header("Имя аккаунта", null, "Подпись видна только вам. Собеседники видят имя из профиля WhatsApp" + if (a.whatsappName.isEmpty()) "" else ": ${a.whatsappName}")
             .field(a.name, 40) { name -> hub.update(a.id, org.json.JSONObject().put("name", name)) }
             .buttons(Triple("Сохранить", "primary") {}, Triple("Отмена", "ghost") {})
             .show()
