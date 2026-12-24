@@ -587,6 +587,7 @@
     sb.append(icon('down', 14));
     sb.title = 'Статус диалога';
     press(sb, () => statusMenu(sb, c), true);
+    if (changed('bar ', c.key, r.status)) popIn(sb);
     row.append(sb);
     r.labels.forEach((n) => { const ch = chip('# ' + n, labelColor(n)); ch.title = 'Изменить метки'; press(ch, () => labelMenu(ch, c), true); row.append(ch); });
     const lb = btn(p, '+ Метка');
@@ -624,6 +625,7 @@
     // WhatsApp has renamed its rows: a chat is what is as wide as the list and holds one name
     const side = document.querySelector('#pane-side'); const out = new Set();
     if (side) side.querySelectorAll('span[title]').forEach((s) => {
+      if (s.closest('#hv-marks')) return;
       for (let e = s; e && e !== side; e = e.parentElement) if (e.offsetWidth >= side.clientWidth * 0.9) { if (e.offsetHeight >= 48 && e.offsetHeight <= 130) out.add(e); if (e.offsetHeight >= 48) break; }
     });
     return Array.from(out);
@@ -665,7 +667,7 @@
     return best;
   };
   // the status stands right after the contact's name, before the time; a long name gives way to it
-  const byTheName = (row, name, chipEl, bg, into) => {
+  const byTheName = (row, name, chipEl, bg, into, o) => {
     const text = (e) => norm(e.getAttribute('title') || e.textContent);
     const all = Array.from(row.querySelectorAll('span, div, p, b, small, time'));
     const nm = all.filter((e) => text(e) === name && e.getBoundingClientRect().height < 34).pop();
@@ -679,13 +681,13 @@
       const r = e.getBoundingClientRect();
       if (r.width && r.left >= own.left + 20 && r.top < mid && r.bottom > mid && r.height < 34) limit = Math.min(limit, r.left - 6);
     });
-    const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;height:22px;top:${Math.round(mid - 11)}px;max-width:${Math.round(row.offsetWidth * 0.4)}px;overflow:hidden`);
+    const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;height:22px;width:max-content;top:${Math.round(mid - 11 - o.y)}px;max-width:${Math.round(row.offsetWidth * 0.4)}px;overflow:hidden`);
     chipEl.style.flex = '0 1 auto'; chipEl.style.minWidth = '0'; chipEl.style.overflow = 'hidden';
     box.append(chipEl); into.append(box);
     if (end + 8 + box.offsetWidth > limit) {
       Object.assign(box.style, { paddingLeft: '18px', background: `linear-gradient(90deg, transparent, ${bg} 16px)` });
-      box.style.left = Math.round(limit - box.offsetWidth) + 'px';
-    } else box.style.left = Math.round(end + 8) + 'px';
+      box.style.left = Math.round(limit - box.offsetWidth - o.x) + 'px';
+    } else box.style.left = Math.round(end + 8 - o.x) + 'px';
     return true;
   };
   // only whole chips: first the note keeps just its icon, then the last ones go, the status stays
@@ -714,39 +716,84 @@
     const at = host.getBoundingClientRect();
     return { x: at.left, y: at.top };
   };
+  // The marks on the rows live inside the scrolling list itself, so they move with it as one: laid over it from
+  // outside they followed each scroll a frame later and seemed to float. A point without a size at its top.
+  let inner = null;
+  // The messenger moves its rows (a new message lifts a chat): the marks go with them in the same frame, and at every
+  // frame while a row slides to its new place.
+  let watched = null; let ownOn = false; let following = false; let movedAt = 0;
+  const follow = () => {
+    if (following || ownOn) return;
+    following = true;
+    requestAnimationFrame(() => {
+      following = false; if (ownOn) return;
+      try { drawList(); } catch (e) { return; /* the page is changing */ }
+      const slides = (e) => !!e.getAnimations && e.getAnimations().some((a) => a.playState === 'running');
+      if (Date.now() - movedAt < 1000 && Array.from(marked.keys()).some((r) => slides(r) || (r.parentElement !== watched && slides(r.parentElement)))) follow();
+    });
+  };
+  const listEye = new MutationObserver((l) => { if (l.every((m) => inner && inner.contains(m.target))) return; movedAt = Date.now(); follow(); });
+  const holdMarks = (side) => {
+    const rs = listRows().slice(0, 60);
+    let box = side;
+    for (let e = rs[0] && rs[0].parentElement; e && e !== document.body; e = e.parentElement) if (/(auto|scroll)/.test(getComputedStyle(e).overflowY)) { box = e; break; }
+    if (!inner) { inner = el('div'); inner.id = 'hv-marks'; }
+    // the last one in it: the page counts its rows from the start
+    if (inner.parentElement !== box) box.append(inner);
+    if (getComputedStyle(box).position === 'static') box.style.position = 'relative'; // else it would not scroll with the list
+    // just above the rows and what holds them
+    const seen = new Set(); let top = 1;
+    rs.forEach((r) => { for (let e = r; e && e !== box && !seen.has(e); e = e.parentElement) { seen.add(e); top = Math.max(top, parseInt(getComputedStyle(e).zIndex, 10) || 0); } });
+    const css = `position:absolute;left:0;top:0;width:0;height:0;margin:0;padding:0;pointer-events:none;z-index:${top + 1}`;
+    if (inner.getAttribute('style') !== css) inner.setAttribute('style', css);
+    if (watched !== box) { watched = box; listEye.disconnect(); listEye.observe(box, { childList: true, characterData: true, attributes: true, attributeFilter: ['style'], subtree: true }); }
+    const at = inner.getBoundingClientRect();
+    return { x: at.left, y: at.top };
+  };
+  // what was changed by hand just now comes in softly; a row given to another chat while it scrolls does not
+  const shown = {};
+  const changed = (place, key, st) => { const k = place + key; const was = shown[k]; shown[k] = st || ''; return was !== undefined && was !== shown[k]; };
+  const popIn = (e) => { if (e && e.animate && !calm()) e.animate([{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE }); };
   let layer = null;
+  let marked = new Map(); // row -> its marks
+  const clearList = () => { if (layer) layer.textContent = ''; marked = new Map(); };
   const drawList = () => {
     const names = byName();
     const side = listSide();
     const clip = side ? side.getBoundingClientRect() : null;
-    if (!side) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } return; }
-    const o = overList(side, side);
+    if (!side) { clearList(); return; }
+    const o = holdMarks(side);
     if (!layer) { layer = el('div'); layer.id = 'hv-lb-list'; }
-    if (layer.parentElement !== host) host.append(layer);
-    // the whole window in size, cut to the list: a mark of a row half scrolled away does not lie on the search
-    const place = `position:absolute;left:${-o.x}px;top:${-o.y}px;width:${innerWidth}px;height:${innerHeight}px;pointer-events:none;clip-path:inset(${clip.top}px ${innerWidth - clip.right}px ${Math.max(0, innerHeight - clip.bottom)}px ${clip.left}px)`;
-    if (layer.dataset.place !== place) { layer.dataset.place = place; layer.setAttribute('style', place); }
+    if (layer.parentElement !== inner) inner.append(layer);
     const want = [];
     rows().forEach((row) => {
       const r = names[rowName(row)];
-      if (!r || (!r.status && !r.labels.length && !r.note && !r.remind)) return;
+      if (!r || (!r.status && !r.labels.length && !r.note && !r.remind)) { changed('list ', rowName(row), ''); return; }
       const b = row.getBoundingClientRect();
-      if (!clip || b.bottom < clip.top || b.top > clip.bottom || !b.height) return;
+      // a screen above and below too: those rows come into view before the next drawing
+      if (!clip || b.bottom < clip.top - clip.height || b.top > clip.bottom + clip.height || !b.height) return;
       want.push({ r, b, row });
     });
-    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, w.r.note, w.r.remind && w.r.remind.at, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width), norm(w.row.textContent), rowBg(w.row), hasBadge(w.row)]).concat(meta.labels.length, meta.statusesAt || 0));
-    if (layer.dataset.sig === sig) return;
-    layer.dataset.sig = sig; layer.textContent = '';
+    // one node a row: a row that moves takes its marks along, only a row that shows something else is drawn again
+    const next = new Map(); const all = meta.labels.length + ' ' + (meta.statusesAt || 0);
     want.forEach(({ r, b, row }) => {
+      const at = `position:absolute;left:${Math.round(b.left - o.x)}px;top:${Math.round(b.top - o.y)}px;width:0;height:0`;
+      const sig = JSON.stringify([r.status, r.labels, r.note, r.remind && [r.remind.at, r.remind.at <= Date.now()], Math.round(b.width), Math.round(b.height), norm(row.textContent), rowBg(row), hasBadge(row), all]);
+      const old = marked.get(row); const m = old && old.node.isConnected ? old : { node: el('div'), sig: '', at: '' };
+      next.set(row, m);
+      if (m.at !== at) { m.at = at; m.node.setAttribute('style', at); }
+      if (m.node.parentElement !== layer) layer.append(m.node);
+      if (m.sig === sig) return;
+      m.sig = sig; const marks = m.node;
       // on the preview line, left of the unread counter, over the end of the preview text (with the row's own background)
       const bg = rowBg(row);
       const line = lastLine(row) || { top: b.top + b.height / 2 + 1, height: 20 };
-      const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:4px;justify-content:flex-end;height:${Math.round(line.height + 2)}px;max-width:${Math.round(b.width * (r.note ? 0.62 : 0.46))}px;overflow:hidden;padding-left:18px;background:linear-gradient(90deg, transparent, ${bg} 16px);right:${Math.round(innerWidth - b.right + (hasBadge(row) ? 44 : 14))}px;top:${Math.round(line.top - 1)}px`);
+      const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:4px;justify-content:flex-end;height:${Math.round(line.height + 2)}px;max-width:${Math.round(b.width * (r.note ? 0.62 : 0.46))}px;overflow:hidden;padding-left:18px;background:linear-gradient(90deg, transparent, ${bg} 16px);width:max-content;right:${Math.round(b.left - b.right + (hasBadge(row) ? 44 : 14))}px;top:${Math.round(line.top - 1 - b.top)}px`);
       const st = statusOf(r.status);
       const tiny = tinyOn(bg);
-      const marks = el('div'); layer.append(marks);
+      marks.textContent = '';
       const nameChip = st && tiny(st.name, st.color, true);
-      if (nameChip && !byTheName(row, rowName(row), nameChip, bg, marks)) { nameChip.style.flex = 'none'; box.append(nameChip); }
+      if (nameChip && !byTheName(row, rowName(row), nameChip, bg, marks, { x: b.left, y: b.top })) { nameChip.style.flex = 'none'; box.append(nameChip); }
       // one label and a count: the last message stays readable next to them
       r.labels.slice(0, 1).forEach((n) => box.append(tiny(n, labelColor(n))));
       if (r.labels.length > 1) box.append(tiny('+' + (r.labels.length - 1), pal().mut));
@@ -754,7 +801,10 @@
       if (r.remind) box.append(tiny(remindShort(r.remind.at), r.remind.at <= Date.now() ? '#e53935' : '#1e88e5', r.remind.at <= Date.now(), 'bell'));
       if (r.note) box.append(noteChip(tiny, r.note, pal().mut, 220));
       if (box.children.length) { marks.append(box); fit(box); }
+      if (changed('list ', rowName(row), r.status)) popIn(nameChip);
     });
+    marked.forEach((m, row) => { if (next.get(row) !== m) m.node.remove(); });
+    marked = next;
   };
 
   // ---- «Входящие»: Hivo WA asks every loaded account for its chats that need an answer
@@ -1042,6 +1092,34 @@
     box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
     box.addEventListener('click', (e) => { if (moved) { moved = false; e.stopPropagation(); e.preventDefault(); } }, true);
   };
+  // A list of our own drawn again: the rows that did not change stay as they are, those that moved slide to their new
+  // place, a new one fades in. The list keeps its scroll and what the mouse is on.
+  const keepRows = (box, list, make, sigOf) => {
+    const had = box.hvRows || new Map(); const soft = had.size > 0 && !tabFresh && !calm() && Date.now() - scrolledAt > 200;
+    const top = box.scrollTop; const h = box.clientHeight; const was = new Map(); const now = new Map();
+    const y = (n) => n.offsetTop - (n.offsetParent === box ? 0 : box.offsetTop);
+    if (soft) had.forEach((v, k) => was.set(k, y(v.node)));
+    list.forEach((c) => { const sig = sigOf(c); const old = had.get(c.key); now.set(c.key, old && old.sig === sig ? old : { node: make(c), sig }); });
+    const keep = new Set(Array.from(now.values(), (v) => v.node));
+    Array.from(box.children).forEach((n) => { if (!keep.has(n)) n.remove(); });
+    let at = box.firstElementChild;
+    now.forEach((v) => { if (v.node === at) at = at.nextElementSibling; else box.insertBefore(v.node, at); });
+    box.hvRows = now; if (box.scrollTop !== top) box.scrollTop = top;
+    if (!soft) return;
+    const seen = (v) => v !== undefined && v > top - 90 && v < top + h;
+    const moves = Array.from(now, ([k, v]) => [v.node, was.get(k), y(v.node)]).filter(([, a, b]) => a !== b && (seen(a) || seen(b)));
+    moves.forEach(([n, a, b]) => {
+      if (!n.animate) return;
+      if (a === undefined) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: EASE });
+      else n.animate([{ transform: `translateY(${Math.max(-h, Math.min(h, a - b))}px)` }, { transform: 'none' }], { duration: 280, easing: EASE });
+    });
+  };
+  // our list goes away: the messenger's own is seen under it at once
+  const leave = (box) => {
+    if (!box.isConnected || calm() || !box.animate) { box.remove(); return; }
+    box.style.pointerEvents = 'none';
+    const a = box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' }); a.onfinish = a.oncancel = () => box.remove();
+  };
   // the list of a tab just chosen comes in softly
   const fadeIn = (box) => {
     if (!tabFresh) return;
@@ -1108,7 +1186,7 @@
     const only = tabOn();
     const rules = nativeShown ? [] : activeRules();
     const want = side && (rules.length || only) && !searching();
-    if (!want) { if (sortBox) { sortBox.remove(); sortBox = null; } return false; }
+    if (!want) { if (sortBox) { leave(sortBox); sortBox = null; } return false; }
     const p = pal(); const rc = side.getBoundingClientRect();
     // the list column is hidden (iPhone: a chat is open) — drop the old list, or it stays over the chat
     if (!rc.width || !rc.height) { if (sortBox) { sortBox.remove(); sortBox = null; } return false; }
@@ -1117,12 +1195,11 @@
     const list = sortChats(mine, rules).slice(0, 300);
     const sig = JSON.stringify([Math.round(rc.left), Math.round(rc.top), Math.round(o.x), Math.round(o.y), Math.round(rc.width), Math.round(rc.height), dark(), rules, only, list.map((c) => [c.key, c.unread, c.last, c.t, c.on, c.m, c.pic]), meta.labels, meta.statusesAt]);
     if (sortBox && sortBox.dataset.sig === sig && sortBox.isConnected) { askPics(); return true; }
-    const scroll = sortBox && !tabFresh ? sortBox.querySelector('.hv-sl').scrollTop : 0;
     if (!sortBox) { sortBox = el('div'); sortBox.id = 'hv-sort'; }
     if (sortBox.parentElement !== host) host.append(sortBox);
     sortBox.dataset.sig = sig;
     sortBox.setAttribute('style', `position:absolute;left:${rc.left - o.x}px;top:${rc.top - o.y}px;width:${rc.width}px;height:${rc.height}px;display:flex;flex-direction:column;background:${p.bg};color:${p.fg};font:14px/1.35 Nunito,system-ui,-apple-system,"Segoe UI",sans-serif`);
-    sortBox.textContent = '';
+    if (sortBox.firstElementChild && sortBox.firstElementChild !== sortBox.querySelector('.hv-sl')) sortBox.firstElementChild.remove();
     const bar = el('div', `flex:none;display:flex;align-items:center;gap:8px;padding:6px 20px 8px;font-size:12px;color:${p.mut}`);
     bar.append(el('span', 'flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', 'Сортировка: ' + rules.map((r) => SORT_NAMES[r]).join(', ')));
     bar.prepend(icon('sort', 15));
@@ -1130,8 +1207,11 @@
     nat.title = 'Показать список WhatsApp как есть (до перезагрузки страницы). Отключить совсем: Настройки Hivo WA → Сортировка чатов';
     nat.addEventListener('click', () => { nativeShown = true; draw(); });
     bar.append(nat);
-    const sl = el('div', `flex:1;overflow-y:auto;padding:${rules.length ? 0 : 6}px 8px 0`); sl.className = 'hv-sl';
-    list.forEach((c) => {
+    let sl = sortBox.querySelector('.hv-sl');
+    if (!sl || tabFresh) { if (sl) sl.remove(); sl = el('div'); sl.className = 'hv-sl'; }
+    sl.setAttribute('style', `flex:1;overflow-y:auto;overflow-anchor:none;padding:${rules.length ? 0 : 6}px 8px 0`);
+    if (sl.parentElement !== sortBox) sortBox.append(sl);
+    keepRows(sl, list, (c) => {
       const m = c.m || {};
       const row = el('div', `display:flex;align-items:center;gap:13px;height:72px;padding:0 12px;border-radius:10px;cursor:pointer;${c.on ? `background:${p.hov2 || (dark() ? '#2a3942' : '#f0f2f5')}` : ''}`);
       row.onmouseenter = () => { if (!c.on) row.style.background = dark() ? '#202c33' : '#f5f6f6'; };
@@ -1146,7 +1226,7 @@
       const top = el('div', 'display:flex;align-items:center;gap:8px');
       const st = statusOf(m.status); const tiny = tinyOn(p.bg);
       top.append(el('span', 'flex:0 1 auto;min-width:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', c.name));
-      if (st) top.append(tiny(st.name, st.color, true));
+      if (st) { const chip = tiny(st.name, st.color, true); top.append(chip); if (changed('own ', c.key, m.status)) popIn(chip); } else changed('own ', c.key, '');
       top.append(el('span', `flex:none;margin-left:auto;font-size:12px;color:${c.unread ? (dark() ? '#00a884' : '#1fa855') : p.mut}`, c.time || ago(c.t)));
       const bot = el('div', 'display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden');
       const pv = el('span', `flex:1;min-width:0;font-size:14px;color:${p.mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`);
@@ -1161,12 +1241,11 @@
       mid.append(top, bot);
       // the note's first words on a line of their own, read without opening the chat
       if (m.note) { const nl = el('div', `font-size:13px;font-style:italic;color:${p.mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`, noteLine(m.note)); nl.title = m.note; mid.append(nl); row.style.height = '88px'; }
-      row.append(av, mid); sl.append(row);
-    });
+      row.append(av, mid);
+      return row;
+    }, (c) => JSON.stringify([c, c.t && ago(c.t), c.m && c.m.remind && c.m.remind.at <= Date.now(), dark(), meta.labels, meta.statusesAt]));
     if (!list.length) sl.append(el('div', `padding:48px 24px;text-align:center;color:${p.mut}`, only === 'p2p' ? 'Личных чатов нет' : 'Чатов с этим статусом нет'));
-    if (rules.length) sortBox.append(bar);
-    sortBox.append(sl);
-    sl.scrollTop = scroll;
+    if (rules.length) sortBox.prepend(bar);
     fadeIn(sl); askPics();
     return true;
   };
@@ -1257,14 +1336,18 @@
   // each on its own: what one cannot find on a changed page must not take the others away
   const part = (f) => { try { f(); } catch (e) { /* the page is changing */ } };
   let queued = false;
-  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; part(drawStrip); part(() => drawTabs(tabPlace())); part(() => { let own = false; try { own = drawSort(); } catch (e) { if (sortBox) { sortBox.remove(); sortBox = null; } } if (own) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } } else drawList(); }); }); };
+  const draw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; part(drawStrip); part(() => drawTabs(tabPlace())); part(() => { let own = false; try { own = drawSort(); } catch (e) { if (sortBox) { sortBox.remove(); sortBox = null; } } ownOn = own; if (own) clearList(); else drawList(); }); }); };
   // the page changes many times a second while messages load: our marks follow eight times a second at most
   let soonTimer = 0;
   // while the list scrolls the page gives its rows to other chats: then the marks follow at every frame
   let scrolledAt = 0;
   const soon = () => { if (Date.now() - scrolledAt < 300) { draw(); return; } if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = 0; draw(); }, 120); };
   // the document itself: this script runs before the page has its <html>, documentElement is null then
-  new MutationObserver(soon).observe(document, { childList: true, subtree: true, characterData: true });
+  // another chat was opened: its own status stands under its name at once, not the one of the chat before
+  let seenHead = '';
+  const headNow = () => { const h = document.querySelector('#main header'); return h ? h.textContent : ''; };
+  const seeing = () => { const h = headNow(); if (h !== seenHead) { seenHead = h; draw(); } soon(); };
+  new MutationObserver(seeing).observe(document, { childList: true, subtree: true, characterData: true });
   addEventListener('resize', draw); document.addEventListener('scroll', () => { scrolledAt = Date.now(); draw(); }, true);
   document.addEventListener('transitionend', soon, true); // rows slide to a new place
   addEventListener('storage', (e) => { if (e.key === KEY) { meta = load(); draw(); } });

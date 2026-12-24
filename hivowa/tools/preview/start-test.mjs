@@ -68,6 +68,14 @@ await page.evaluate(() => { window.off = 0; window.frames_ = 0; const pane = doc
 await page.waitForTimeout(2000);
 // a row given to another chat after the frame was drawn takes its mark along until the next one
 check('a slow scroll: the marks move with the rows at every frame', await page.evaluate(() => window.frames_ > 20 && window.off <= 3), await page.evaluate(() => [window.off, window.frames_]));
+// the page scrolls its list before any script runs: the marks must go with it by themselves, not at the next drawing
+await page.evaluate(() => { document.querySelector('#pane-side').scrollTop = 60; }); await page.waitForTimeout(400);
+check('they are fixed to their rows: no script is needed to move them', await page.evaluate(() => {
+  const pane = document.querySelector('#pane-side'); const y = () => [...document.querySelectorAll('#hv-lb-list > div > div')].map((x) => x.getBoundingClientRect().top);
+  const was = y(); const from = pane.scrollTop; pane.scrollTop = from > 40 ? from - 37 : from + 37; const by = from - pane.scrollTop;
+  return was.length > 0 && by !== 0 && y().every((v, i) => Math.abs(v - was[i] - by) < 0.01);
+}));
+check('they do not make the list longer', await page.evaluate(() => { const p = document.querySelector('#pane-side'); return p.scrollHeight === document.querySelector('#grid').offsetHeight && p.scrollWidth === p.clientWidth; }));
 await page.reload(); await page.waitForTimeout(1500);
 check('after a reload too', !(await wrong(page)).length && await page.evaluate(() => !!document.querySelector('#hv-lb-list > div')), await wrong(page));
 
