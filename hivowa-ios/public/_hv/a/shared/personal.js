@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/personal.js (HEAD, e977f10) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/personal.js (HEAD, c155b22) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // «Только личные сообщения» for one account (its menu in the rail): the account's counter and its
 // Windows notifications count only private chats, not groups, communities or channels. WhatsApp's
 // own page is not changed: its title «(N) WhatsApp» (which Hivo WA reads for the counter) gets the

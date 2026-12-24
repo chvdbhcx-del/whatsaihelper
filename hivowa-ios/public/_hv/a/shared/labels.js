@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/labels.js (HEAD, e977f10) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/labels.js (HEAD, c155b22) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Метки, статусы и заметки in a WhatsApp page (ported from Hivogram's chat folders/notes).
 // A strip under the open chat's header: the dialog's status (Срочно / Открыт / В работе / Ждёт клиента /
 // Готово, or the user's own), its labels and a private note. The chat list shows the status and labels next to each
@@ -625,6 +625,7 @@
     // WhatsApp has renamed its rows: a chat is what is as wide as the list and holds one name
     const side = document.querySelector('#pane-side'); const out = new Set();
     if (side) side.querySelectorAll('span[title]').forEach((s) => {
+      if (s.closest('#hv-marks')) return;
       for (let e = s; e && e !== side; e = e.parentElement) if (e.offsetWidth >= side.clientWidth * 0.9) { if (e.offsetHeight >= 48 && e.offsetHeight <= 130) out.add(e); if (e.offsetHeight >= 48) break; }
     });
     return Array.from(out);
@@ -666,7 +667,7 @@
     return best;
   };
   // the status stands right after the contact's name, before the time; a long name gives way to it
-  const byTheName = (row, name, chipEl, bg, into) => {
+  const byTheName = (row, name, chipEl, bg, into, o) => {
     const text = (e) => norm(e.getAttribute('title') || e.textContent);
     const all = Array.from(row.querySelectorAll('span, div, p, b, small, time'));
     const nm = all.filter((e) => text(e) === name && e.getBoundingClientRect().height < 34).pop();
@@ -680,13 +681,13 @@
       const r = e.getBoundingClientRect();
       if (r.width && r.left >= own.left + 20 && r.top < mid && r.bottom > mid && r.height < 34) limit = Math.min(limit, r.left - 6);
     });
-    const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;height:22px;top:${Math.round(mid - 11)}px;max-width:${Math.round(row.offsetWidth * 0.4)}px;overflow:hidden`);
+    const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;height:22px;width:max-content;top:${Math.round(mid - 11 - o.y)}px;max-width:${Math.round(row.offsetWidth * 0.4)}px;overflow:hidden`);
     chipEl.style.flex = '0 1 auto'; chipEl.style.minWidth = '0'; chipEl.style.overflow = 'hidden';
     box.append(chipEl); into.append(box);
     if (end + 8 + box.offsetWidth > limit) {
       Object.assign(box.style, { paddingLeft: '18px', background: `linear-gradient(90deg, transparent, ${bg} 16px)` });
-      box.style.left = Math.round(limit - box.offsetWidth) + 'px';
-    } else box.style.left = Math.round(end + 8) + 'px';
+      box.style.left = Math.round(limit - box.offsetWidth - o.x) + 'px';
+    } else box.style.left = Math.round(end + 8 - o.x) + 'px';
     return true;
   };
   // only whole chips: first the note keeps just its icon, then the last ones go, the status stays
@@ -715,39 +716,56 @@
     const at = host.getBoundingClientRect();
     return { x: at.left, y: at.top };
   };
+  // The marks on the rows live inside the scrolling list itself, so they move with it as one: laid over it from
+  // outside they followed each scroll a frame later and seemed to float. A point without a size at its top.
+  let inner = null;
+  const holdMarks = (side) => {
+    const rs = listRows().slice(0, 60);
+    let box = side;
+    for (let e = rs[0] && rs[0].parentElement; e && e !== document.body; e = e.parentElement) if (/(auto|scroll)/.test(getComputedStyle(e).overflowY)) { box = e; break; }
+    if (!inner) { inner = el('div'); inner.id = 'hv-marks'; }
+    // the last one in it: the page counts its rows from the start
+    if (inner.parentElement !== box) box.append(inner);
+    if (getComputedStyle(box).position === 'static') box.style.position = 'relative'; // else it would not scroll with the list
+    // just above the rows and what holds them
+    const seen = new Set(); let top = 1;
+    rs.forEach((r) => { for (let e = r; e && e !== box && !seen.has(e); e = e.parentElement) { seen.add(e); top = Math.max(top, parseInt(getComputedStyle(e).zIndex, 10) || 0); } });
+    const css = `position:absolute;left:0;top:0;width:0;height:0;margin:0;padding:0;pointer-events:none;z-index:${top + 1}`;
+    if (inner.getAttribute('style') !== css) inner.setAttribute('style', css);
+    const at = inner.getBoundingClientRect();
+    return { x: at.left, y: at.top };
+  };
   let layer = null;
   const drawList = () => {
     const names = byName();
     const side = listSide();
     const clip = side ? side.getBoundingClientRect() : null;
     if (!side) { if (layer) { layer.textContent = ''; layer.dataset.sig = ''; } return; }
-    const o = overList(side, side);
+    const o = holdMarks(side);
     if (!layer) { layer = el('div'); layer.id = 'hv-lb-list'; }
-    if (layer.parentElement !== host) host.append(layer);
-    // the whole window in size, cut to the list: a mark of a row half scrolled away does not lie on the search
-    const place = `position:absolute;left:${-o.x}px;top:${-o.y}px;width:${innerWidth}px;height:${innerHeight}px;pointer-events:none;clip-path:inset(${clip.top}px ${innerWidth - clip.right}px ${Math.max(0, innerHeight - clip.bottom)}px ${clip.left}px)`;
-    if (layer.dataset.place !== place) { layer.dataset.place = place; layer.setAttribute('style', place); }
+    if (layer.parentElement !== inner) inner.append(layer);
     const want = [];
     rows().forEach((row) => {
       const r = names[rowName(row)];
       if (!r || (!r.status && !r.labels.length && !r.note && !r.remind)) return;
       const b = row.getBoundingClientRect();
-      if (!clip || b.bottom < clip.top || b.top > clip.bottom || !b.height) return;
+      // a screen above and below too: those rows come into view before the next drawing
+      if (!clip || b.bottom < clip.top - clip.height || b.top > clip.bottom + clip.height || !b.height) return;
       want.push({ r, b, row });
     });
-    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, w.r.note, w.r.remind && w.r.remind.at, Math.round(w.b.left), Math.round(w.b.top), Math.round(w.b.width), norm(w.row.textContent), rowBg(w.row), hasBadge(w.row)]).concat(meta.labels.length, meta.statusesAt || 0));
+    const sig = JSON.stringify(want.map((w) => [w.r.status, w.r.labels, w.r.note, w.r.remind && w.r.remind.at, Math.round(w.b.left - o.x), Math.round(w.b.top - o.y), Math.round(w.b.width), norm(w.row.textContent), rowBg(w.row), hasBadge(w.row)]).concat(meta.labels.length, meta.statusesAt || 0));
     if (layer.dataset.sig === sig) return;
     layer.dataset.sig = sig; layer.textContent = '';
     want.forEach(({ r, b, row }) => {
       // on the preview line, left of the unread counter, over the end of the preview text (with the row's own background)
       const bg = rowBg(row);
       const line = lastLine(row) || { top: b.top + b.height / 2 + 1, height: 20 };
-      const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:4px;justify-content:flex-end;height:${Math.round(line.height + 2)}px;max-width:${Math.round(b.width * (r.note ? 0.62 : 0.46))}px;overflow:hidden;padding-left:18px;background:linear-gradient(90deg, transparent, ${bg} 16px);right:${Math.round(innerWidth - b.right + (hasBadge(row) ? 44 : 14))}px;top:${Math.round(line.top - 1)}px`);
+      const box = el('div', `position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:4px;justify-content:flex-end;height:${Math.round(line.height + 2)}px;max-width:${Math.round(b.width * (r.note ? 0.62 : 0.46))}px;overflow:hidden;padding-left:18px;background:linear-gradient(90deg, transparent, ${bg} 16px);width:max-content;right:${Math.round(o.x - b.right + (hasBadge(row) ? 44 : 14))}px;top:${Math.round(line.top - 1 - o.y)}px`);
       const st = statusOf(r.status);
       const tiny = tinyOn(bg);
       const marks = el('div'); layer.append(marks);
       const nameChip = st && tiny(st.name, st.color, true);
-      if (nameChip && !byTheName(row, rowName(row), nameChip, bg, marks)) { nameChip.style.flex = 'none'; box.append(nameChip); }
+      if (nameChip && !byTheName(row, rowName(row), nameChip, bg, marks, o)) { nameChip.style.flex = 'none'; box.append(nameChip); }
       // one label and a count: the last message stays readable next to them
       r.labels.slice(0, 1).forEach((n) => box.append(tiny(n, labelColor(n))));
       if (r.labels.length > 1) box.append(tiny('+' + (r.labels.length - 1), pal().mut));
