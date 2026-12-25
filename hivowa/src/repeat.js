@@ -36,6 +36,19 @@
   const fin = (r, extra) => { s.done = Object.assign({ r }, extra || {}); report(s.done); };
   const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim();
   const shown = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
+  // The field's text; an emoji may be a picture there, its alt is the emoji itself.
+  const said = (el) => {
+    if (!el || !el.querySelector('img')) return norm(el && el.innerText);
+    const c = el.cloneNode(true);
+    c.querySelectorAll('img').forEach((i) => i.replaceWith(i.getAttribute('data-plain-text') || i.alt || ''));
+    c.querySelectorAll('br').forEach((b) => b.replaceWith(' '));
+    c.querySelectorAll('p, div').forEach((b) => b.append(' '));
+    return norm(c.textContent);
+  };
+  // The field holds exactly this text. Emoji that WhatsApp draws as a background are not in the field's text.
+  const plain = (t) => norm(t.replace(/[\uFE0F\u200B]/g, ''));
+  const bare = (t) => norm(t.replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|[\u{1F1E6}-\u{1F1FF}\uFE0F\u200B\u200D]/gu, ''));
+  const same = (have, want) => plain(have) === plain(want) || (!!have && have === bare(have) && have === bare(want));
 
   // The last time the user touched this page with a real key or pointer (not our script).
   if (!window.__hvaIn) {
@@ -119,6 +132,25 @@
     const b = m.querySelector('footer button[aria-label="Отправить"], footer button[aria-label="Send"], footer [data-icon="send"], footer [data-icon="wds-ic-send-filled"]');
     return b ? (b.closest('button, [role=button]') || b) : null;
   };
+  const clear = (f) => {
+    f.focus();
+    document.execCommand('selectAll');
+    const ev = new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true });
+    f.dispatchEvent(ev);
+    if (!ev.defaultPrevented) document.execCommand('delete');
+  };
+  // WhatsApp's field (Lexical) takes a paste but shows it only after this script has ended: an empty field right
+  // after the paste does not mean it failed, and typing the text in as well would double it. A field that took the
+  // paste cancels the event; true = nobody took it.
+  const refused = (f, t) => {
+    try {
+      const dt = new DataTransfer(); dt.setData('text/plain', t);
+      return f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    } catch (e) { return true; }
+  };
+  // What an older version left behind: the text put in twice (or more) and never sent. Not a person's draft.
+  const copies = (have, one) => { const h = have.replace(/ /g, ''); const o = one.replace(/ /g, ''); return !!o && h.length % o.length === 0 && h === o.repeat(h.length / o.length) ? h.length / o.length : 0; };
+  const doubled = (have) => { const h = have.replace(/ /g, ''); return h.length >= 12 && h.length % 2 === 0 && h.slice(0, h.length / 2) === h.slice(h.length / 2); };
   const loggedOut = () => !!document.querySelector('[data-ref] canvas, canvas[aria-label*="QR"], canvas[aria-label*="Scan"]') && !document.querySelector('#pane-side');
   const LIMIT = /слишком много|слишком часто|попробуйте позже|заблокирован|ограничен|try again later|too many|banned|restricted/i;
   const limitNotice = () => Array.from(document.querySelectorAll('[role=dialog], [role=alert], [data-animate-modal-popup]')).filter(shown).map((e) => norm(e.innerText)).find((t) => LIMIT.test(t)) || '';
@@ -158,7 +190,7 @@
   const now = new Date();
   const clock = now.getHours() * 60 + now.getMinutes();
   const c = composer();
-  const draft = !!(c && norm(c.innerText));
+  const draft = !!said(c);
   const idle = Date.now() - window.__hvaIn;
 
   switch (job.mode) {
@@ -192,7 +224,7 @@
       if (s.phase === 'start') {
         const a = activeChat(st);
         if (a && keyOf(a) === job.key) return go('insert');
-        if (draft) return fin('draft_present');
+        if (draft && !doubled(said(c))) return fin('draft_present'); // WhatsApp keeps the left-over with its chat
         const cmd = st.Cmd;
         let ok = false;
         if (cmd && cmd.openChatBottom) {
@@ -213,29 +245,30 @@
         if (!a || keyOf(a) !== job.key) return fin('interrupted');
         const f = composer();
         if (!f) return age > 6000 ? fin('no_composer') : undefined;
-        if (norm(f.innerText)) return fin('draft_present');
-        f.focus();
-        // a paste keeps line breaks as WhatsApp's own; if it does not take, type it in
-        try {
-          const dt = new DataTransfer(); dt.setData('text/plain', job.text);
-          f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-        } catch (e) { /* below */ }
-        if (!norm(f.innerText)) document.execCommand('insertText', false, job.text);
+        const old = said(f);
+        if (old && !copies(old, norm(job.text))) return fin('draft_present');
+        if (old) clear(f); else f.focus();
+        // a paste keeps line breaks as WhatsApp's own; if nobody takes it, type it in
+        if (refused(f, job.text)) document.execCommand('insertText', false, job.text);
         s.out0 = i.out_n;
         return go('typed');
       }
       if (s.phase === 'typed') {
         const f = composer();
         if (!f) return fin('no_composer');
-        const have = norm(f.innerText); const want = norm(job.text);
+        const a = activeChat(st);
+        if (!a || keyOf(a) !== job.key) return fin('interrupted');
+        const have = said(f); const want = norm(job.text);
         if (!have) return age > 3000 ? fin('insert_failed') : undefined;
-        if (have !== want && !(want.startsWith(have) && age < 2000)) {
+        if (!same(have, want)) {
           if (age < 2000) return undefined;
-          f.focus(); document.execCommand('selectAll'); document.execCommand('delete');
+          // only our own text is taken out; what a person typed meanwhile stays
+          if (!want.startsWith(have) && !copies(have, want)) return fin('draft_present');
+          clear(f);
           return fin('insert_failed', { have: have.slice(0, 80) });
         }
         const b = sendButton();
-        if (!b) return age > 4000 ? fin('no_send_button') : undefined;
+        if (!b) { if (age <= 4000) return undefined; clear(f); return fin('no_send_button'); }
         b.click();
         return go('sent');
       }

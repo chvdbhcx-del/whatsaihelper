@@ -45,7 +45,20 @@
   const shown = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
   const all = (sel, root) => Array.from((root || document).querySelectorAll(sel)).filter(shown);
   const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim();
-  const text = (el) => norm(el && (el.innerText || el.textContent));
+  // The field's text; an emoji may be a picture there, its alt is the emoji itself.
+  const said = (el) => {
+    if (!el || !el.querySelector('img')) return norm(el && el.innerText);
+    const c = el.cloneNode(true);
+    c.querySelectorAll('img').forEach((i) => i.replaceWith(i.getAttribute('data-plain-text') || i.alt || ''));
+    c.querySelectorAll('br').forEach((b) => b.replaceWith(' '));
+    c.querySelectorAll('p, div').forEach((b) => b.append(' '));
+    return norm(c.textContent);
+  };
+  // The field holds exactly this text. Emoji that WhatsApp draws as a background are not in the field's text.
+  const plain = (t) => norm(t.replace(/[\uFE0F\u200B]/g, ''));
+  const bare = (t) => norm(t.replace(/\p{Extended_Pictographic}|\p{Emoji_Modifier}|[\u{1F1E6}-\u{1F1FF}\uFE0F\u200B\u200D]/gu, ''));
+  const same = (have, want) => plain(have) === plain(want) || (!!have && have === bare(have) && have === bare(want));
+  const text = (el) => (el && el.isContentEditable ? said(el) : norm(el && (el.innerText || el.textContent)));
 
   // WhatsApp telling the account to slow down or that it is restricted.
   const LIMIT = /слишком много|слишком часто|попробуйте позже|повторите попытку позже|ограничен|заблокирован|подозрительн|спам|превышен|лимит|too many|try again later|banned|restricted/i;
@@ -90,13 +103,18 @@
     c.dispatchEvent(ev);
     if (!ev.defaultPrevented) document.execCommand('delete');
   };
-  const put = (c, t) => {
-    c.focus();
+  // WhatsApp's field (Lexical) takes a paste but shows it only after this script has ended: an empty field right
+  // after the paste does not mean it failed, and typing the text in as well would double it. A field that took the
+  // paste cancels the event; true = nobody took it.
+  const refused = (f, t) => {
     try {
       const dt = new DataTransfer(); dt.setData('text/plain', t);
-      c.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-    } catch (e) { /* below */ }
-    if (!text(c)) document.execCommand('insertText', false, t);
+      return f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    } catch (e) { return true; }
+  };
+  const put = (c, t) => {
+    c.focus();
+    if (refused(c, t)) document.execCommand('insertText', false, t);
   };
   const files = job.files || [];
   const buildFiles = () => {
@@ -175,8 +193,8 @@
       const c = composer();
       if (!c) return fin('no_composer');
       if (chatKey() !== s.chatKey) return fin('interrupted');
-      if (text(c) === norm(want)) return go('send');
-      if (age > 1500 && !s.typed) { s.typed = true; s.t = Date.now(); if (text(c)) clear(c); document.execCommand('insertText', false, want); return; }
+      if (same(text(c), norm(want))) return go('send');
+      if (age > 1500 && !s.typed) { s.typed = true; s.t = Date.now(); if (text(c)) { clear(c); put(c, want); } else document.execCommand('insertText', false, want); return; }
       if (age > 5000) { if (text(c)) clear(c); return fin('insert_failed'); }
       return;
     }
@@ -199,8 +217,8 @@
       if (!p.btn) return age > 20000 ? fin('attach_failed', { text: 'WhatsApp не открыл окно с вложениями' }) : undefined;
       if (age < 800) return;
       if (want && p.cap) {
-        if (!text(p.cap)) put(p.cap, want);
-        if (text(p.cap) !== norm(want)) return age > 6000 ? fin('insert_failed') : undefined;
+        if (!text(p.cap) && (!s.put || Date.now() - s.put > 3000)) { s.put = Date.now(); put(p.cap, want); return undefined; }
+        if (!same(text(p.cap), norm(want))) return age > 6000 ? fin('insert_failed') : undefined;
       }
       p.btn.click();
       s.how = 'preview';
@@ -209,7 +227,7 @@
     case 'send': {
       const c = composer();
       if (!c) return fin('no_composer');
-      if (chatKey() !== s.chatKey || text(c) !== norm(want)) { if (chatKey() === s.chatKey && text(c)) clear(c); return fin('interrupted'); }
+      if (chatKey() !== s.chatKey || !same(text(c), norm(want))) { if (chatKey() === s.chatKey && text(c)) clear(c); return fin('interrupted'); }
       const m = main();
       const btn = sendIn(m && m.querySelector('footer'));
       if (btn) btn.click();
