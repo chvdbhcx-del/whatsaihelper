@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/templates.js (HEAD, dd36e61) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/templates.js (HEAD, 45b22dd) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Шаблоны in a WhatsApp page: «/» at the start of the message field opens the list of the
 // user's templates above the field (filtered by what follows the «/»); ↑/↓ choose, Enter or Tab or
 // a click puts the template in, Esc closes. {имя} becomes the chat's first name, {дата} and
@@ -26,15 +26,25 @@
     return t.replace(/\{имя(?:\|([^}]*))?\}/g, (_, def) => name || def || '').replace(/\{дата\}/g, d.toLocaleDateString('ru-RU'))
       .replace(/\{время\}/g, d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })).replace(/ {2,}/g, ' ');
   };
-  const put = (f, t) => {
+  const clear = (f) => {
     f.focus();
     document.execCommand('selectAll');
-    document.execCommand('delete');
+    const ev = new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true });
+    f.dispatchEvent(ev);
+    if (!ev.defaultPrevented) document.execCommand('delete');
+  };
+  // WhatsApp's field (Lexical) takes a paste but shows it only after this script has ended: an empty field right
+  // after the paste does not mean it failed, and typing the text in as well would double it. A field that took the
+  // paste cancels the event; true = nobody took it.
+  const refused = (f, t) => {
     try {
       const dt = new DataTransfer(); dt.setData('text/plain', t);
-      f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-    } catch (e) { /* below */ }
-    if (!norm(f.innerText)) document.execCommand('insertText', false, t);
+      return f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    } catch (e) { return true; }
+  };
+  const put = (f, t) => {
+    clear(f);
+    if (refused(f, t)) document.execCommand('insertText', false, t);
   };
   window.__hvPut = put; // labels.js: a draft of the AI
   const choose = (i) => { const it = items[i]; const f = field; close(); if (it && f) put(f, fill(it.text)); };

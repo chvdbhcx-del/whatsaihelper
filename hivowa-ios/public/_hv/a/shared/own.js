@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/own.js (HEAD, dd36e61) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/own.js (HEAD, 45b22dd) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // The account's own number and its name in WhatsApp, for the list in Hivo WA's settings. The own number sits in
 // the page's storage («last-wid-md»: "79990001001:12@c.us"), the name in WhatsApp's own connection model; both are
 // only read. Other people see this name, not the caption of the account in Hivo WA.
