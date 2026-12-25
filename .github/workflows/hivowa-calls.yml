@@ -1,4 +1,4 @@
-# Can WhatsApp Web make calls inside Hivo WA? Runs the released app on a clean Windows next to plain Edge
+# Can WhatsApp Web make calls inside Hivo WA? Runs the newest build of the app on a clean Windows next to plain Edge
 # and prints what WhatsApp checks before it offers calls (hivowa/tools/calls-probe.mjs). No sign-in.
 name: Hivo WA calls check
 
@@ -36,7 +36,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo $env:GITHUB_REPOSITORY --pattern HivoWA-setup.exe --dir $env:RUNNER_TEMP
+          # the newest build, pre-releases of branches too
+          $tag = gh release list --repo $env:GITHUB_REPOSITORY --limit 1 --json tagName --jq '.[0].tagName'
+          "tag: $tag"
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern HivoWA-setup.exe --dir $env:RUNNER_TEMP
           Start-Process "$env:RUNNER_TEMP\HivoWA-setup.exe" -ArgumentList '/S' -Wait
           $exe = Get-ChildItem "$env:LOCALAPPDATA" -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Hivo WA' -and $_.Name -notmatch 'unins' } | Select-Object -First 1
           "exe: $($exe.FullName)"

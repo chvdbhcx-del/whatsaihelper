@@ -1508,6 +1508,12 @@ fn is_web_max(url: &Url) -> bool {
     url.scheme() == "https" && url.host_str() == Some("web.whatsapp.com")
 }
 
+/// The separate window WhatsApp moves a running call to. It draws the call there through the window
+/// `window.open` gave it, so this must be a real popup of the page that has the call.
+fn is_call_window(url: &Url) -> bool {
+    is_web_max(url) && url.path().trim_end_matches('/') == "/call/popout"
+}
+
 /// A request from an account's page to open WhatsApp in a new window: switches to that account
 /// in the main window and, for a deep link (a chat), opens it there.
 fn open_in_app<R: Runtime>(app: &AppHandle<R>, id: &str, url: Url) {
@@ -2104,7 +2110,11 @@ fn create_account_webview<R: Runtime>(app: &AppHandle<R>, id: &str, visible: boo
             let app = app.clone();
             let id = id.to_string();
             move |url, _features| {
-                if is_web_max(&url) {
+                if is_call_window(&url) {
+                    // Same profile and browser, tied to the page. Loading it over the account's own
+                    // page (as below) would end the call.
+                    NewWindowResponse::Allow
+                } else if is_web_max(&url) {
                     // The WhatsApp page asks for another WhatsApp window (a click on its notification,
                     // «open in new tab»): show this account in the app instead of a second
                     // WhatsApp in a browser / popup window.
@@ -5416,6 +5426,16 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_call_window_opens_as_a_popup() {
+        use super::*;
+        let is = |u: &str| is_call_window(&u.parse().unwrap());
+        assert!(is("https://web.whatsapp.com/call/popout"));
+        assert!(!is("https://web.whatsapp.com/"));
+        assert!(!is("https://web.whatsapp.com/send?phone=1"));
+        assert!(!is("https://example.com/call/popout"));
+    }
+
     #[test]
     fn a_backup_comes_back_without_touching_the_network_of_accounts_here() {
         use super::*;
