@@ -37,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # the newest build, pre-releases of branches too
-          $tag = gh release list --repo $env:GITHUB_REPOSITORY --limit 1 --json tagName --jq '.[0].tagName'
+          $tag = gh release list --repo $env:GITHUB_REPOSITORY --limit 20 --json tagName,publishedAt --jq 'sort_by(.publishedAt) | last | .tagName'
           "tag: $tag"
           gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern HivoWA-setup.exe --dir $env:RUNNER_TEMP
           Start-Process "$env:RUNNER_TEMP\HivoWA-setup.exe" -ArgumentList '/S' -Wait
