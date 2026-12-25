@@ -1,0 +1,47 @@
+# Can WhatsApp Web make calls inside Hivo WA? Runs the released app on a clean Windows next to plain Edge
+# and prints what WhatsApp checks before it offers calls (hivowa/tools/calls-probe.mjs). No sign-in.
+name: Hivo WA calls check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/hivowa-calls.yml', 'hivowa/tools/calls-probe.mjs']
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Plain Edge
+        run: |
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          $p = Start-Process $edge -PassThru -ArgumentList '--remote-debugging-port=9331', "--user-data-dir=$env:RUNNER_TEMP\edge1", '--no-first-run', 'https://web.whatsapp.com/'
+          node hivowa/tools/calls-probe.mjs 9331 'Edge'
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      - name: Released Hivo WA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern HivoWA-setup.exe --dir $env:RUNNER_TEMP
+          Start-Process "$env:RUNNER_TEMP\HivoWA-setup.exe" -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA" -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Hivo WA' -and $_.Name -notmatch 'unins' } | Select-Object -First 1
+          "exe: $($exe.FullName)"
+          $data = "$env:APPDATA\app.hivowa.desktop"
+          New-Item -ItemType Directory -Force $data | Out-Null
+          $id = '0123456789abcdef0123456789abcdef'
+          [IO.File]::WriteAllText("$data\accounts.json", '{"accounts":[{"id":"' + $id + '","name":"Test","color":"#22b07d","keep_awake":true}],"active":"' + $id + '","media_v":1}')
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9332'
+          $p = Start-Process $exe.FullName -PassThru
+          node hivowa/tools/calls-probe.mjs 9332 'Hivo WA'
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { "browser: $($_.CommandLine)" }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
