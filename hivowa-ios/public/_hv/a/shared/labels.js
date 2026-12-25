@@ -1,4 +1,4 @@
-// Скопировано из hivowa/src/labels.js (HEAD, 6d56be5) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
+// Скопировано из hivowa/src/labels.js (HEAD, dd36e61) скриптом hivowa-ios/tools/sync-shared.sh. Не править здесь.
 // Метки, статусы и заметки in a WhatsApp page (ported from Hivogram's chat folders/notes).
 // A strip under the open chat's header: the dialog's status (Срочно / Открыт / В работе / Ждёт клиента /
 // Готово, or the user's own), its labels and a private note. The chat list shows the status and labels next to each
@@ -561,12 +561,25 @@
     aiVoices().forEach((v) => box.append(item(p, 'Голосовое в текст · ' + v.label, '', null, () => aiRun(a, c, '', 'Расшифровываю голосовое…', async () => ({ kind: 'voice', ...(await aiAudio(v)) }), (text) => aiShow(a, 'Голосовое · ' + v.label, text)))));
     box.append(el('div', `padding:6px 10px 4px;font-size:12px;color:${p.mut}`, 'Модель и ключ из «Автоответов». Сообщения уйдут в выбранный сервис ИИ.'));
   }, AI_LABEL);
+  // The strip comes down out of the header when a chat opens, and folds up when the chat has no use for it any more.
+  // It has no z-index: what the page lays over the open chat lies over the strip too.
+  let folding = null;
+  const stripIn = (bar) => { if (bar.animate && !calm()) bar.animate([{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE }); };
+  const stripOut = (bar, gone) => {
+    bar.removeAttribute('id');
+    const done = () => { bar.remove(); if (folding === bar) folding = null; if (gone) gone(); };
+    if (!bar.animate || calm() || !bar.getClientRects().length) { done(); return; }
+    folding = bar; bar.style.overflow = 'hidden'; bar.style.pointerEvents = 'none';
+    const h = bar.offsetHeight + 'px';
+    const a = bar.animate([{ height: h, opacity: 1 }, { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
+    a.onfinish = done; a.oncancel = done;
+  };
   const drawStrip = () => {
     const main = document.querySelector('#main');
     const head = main && main.querySelector('header');
     let bar = document.getElementById('hv-lb');
     const c = head && current();
-    if (!c) { if (bar) bar.remove(); return; }
+    if (!c) { if (bar) stripOut(bar); return; }
     const p = pal(); const r = rec(c);
     // a chat put off that is back and now open on screen: done (a minute later, so that its notification came first)
     if (backNow(r) && r.remind.at < Date.now() - 6e4 && document.hasFocus()) { delete r.remind; put(c, r); return; }
@@ -574,14 +587,16 @@
     const slim = head.clientWidth < 320;
     const sig = JSON.stringify([c.key, r, meta.labels, meta.statusesAt, dark(), slim]);
     if (bar && bar.dataset.sig === sig && bar.previousElementSibling === head) return;
-    if (!bar) { bar = el('div'); bar.id = 'hv-lb'; }
+    const fresh = !bar;
+    if (!bar) { if (folding) folding.remove(); bar = el('div'); bar.id = 'hv-lb'; }
     if (bar.previousElementSibling !== head) head.after(bar);
     // a redraw of the same chat leaves the row where it was scrolled
     const was = laneOf(); const left = was && bar.dataset.chat === c.key ? was.scrollLeft : 0;
     bar.dataset.sig = sig; bar.dataset.chat = c.key;
     // width 0, at least 100 %: as wide as the chat, never making the chat wider by its own chips
-    bar.setAttribute('style', `flex:none;width:0;min-width:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:6px 16px;background:${p.bar};border-bottom:1px solid ${p.line};font:13px/1.35 Nunito,system-ui,-apple-system,"Segoe UI",sans-serif;color:${p.fg};position:relative;z-index:2`);
+    bar.setAttribute('style', `flex:none;width:0;min-width:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:6px 16px;background:${p.bar};border-bottom:1px solid ${p.line};font:13px/1.35 Nunito,system-ui,-apple-system,"Segoe UI",sans-serif;color:${p.fg};position:relative`);
     bar.textContent = '';
+    if (fresh) stripIn(bar);
     const row = el('div', `display:flex;align-items:center;gap:6px;${slim ? 'overflow-x:auto;scrollbar-width:none' : 'flex-wrap:wrap'}`);
     const st = statusOf(r.status);
     const sb = st ? chip(st.name, st.color, true) : btn(p, 'Статус');
