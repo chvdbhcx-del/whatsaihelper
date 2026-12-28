@@ -116,6 +116,12 @@
     c.focus();
     if (refused(c, t)) document.execCommand('insertText', false, t);
   };
+  // What the Автоповтор of build 162 and older left in a chat: a whole message put in twice and never sent (WhatsApp
+  // keeps it with the chat). A person's draft is not that: long halves of several words, the same to the letter.
+  const leftover = (have) => {
+    const h = have.replace(/ /g, ''); const n = h.length / 2;
+    return n >= 12 && n % 1 === 0 && h.slice(0, n) === h.slice(n) && have.split(' ').length > 3;
+  };
   const files = job.files || [];
   const buildFiles = () => {
     const P = (window.__hvbParts || {})[job.nonce];
@@ -184,7 +190,12 @@
       if (!c) return fin('no_composer');
       if (job.here) s.chatKey = s.chatKey || chatKey();
       if (chatKey() !== s.chatKey) return fin('interrupted');
-      if (text(c)) return fin('draft_present');
+      if (text(c)) {
+        if (s.wiped || !leftover(text(c))) return fin('draft_present');
+        s.wiped = true;
+        clear(c); // the field shows it empty only after this script has ended: the text goes in on the next step
+        return go('insert');
+      }
       if (job.here && !s.seen) s.seen = notices();
       put(c, want);
       return go('verify');
@@ -201,7 +212,12 @@
     case 'attach': {
       const c = composer();
       if (!c) return fin('no_composer');
-      if (text(c)) return fin('draft_present');
+      if (text(c)) {
+        if (s.wiped || !leftover(text(c))) return fin('draft_present');
+        s.wiped = true;
+        clear(c);
+        return go('attach');
+      }
       const list = buildFiles();
       if (!list) return age > 20000 ? fin('attach_missing') : undefined;
       s.seen = notices();
