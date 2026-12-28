@@ -58,6 +58,14 @@ async function drive(page, file, tag, job, during) {
   return { r: 'no answer', left: await page.evaluate(() => value()) };
 }
 const type = (page, t) => page.locator('footer [contenteditable]').pressSequentially(t);
+const paste = async (page, t) => {
+  await page.evaluate((x) => {
+    const f = document.querySelector('footer [contenteditable]'); f.focus();
+    const dt = new DataTransfer(); dt.setData('text/plain', x);
+    f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, t);
+  await page.waitForTimeout(100);
+};
 const once = (g, t) => g.r === 'ok' && g.sent.length === 1 && norm(g.sent[0]) === norm(t) && !g.left;
 
 for (const rich of [false, true]) {
@@ -89,6 +97,24 @@ for (const rich of [false, true]) {
   p = await open(rich); await type(p, text + text);
   g = await drive(p, 'repeat.js', 'HVR:', { mode: 'send', key: 'b@c.us', out: 1, text: 'Напоминаю о себе' });
   check(`${n}: a doubled left-over in the open chat does not hold up another chat`, once(g, 'Напоминаю о себе'), g); await p.close();
+
+  // the client's screenshot of 28.12: the text stands in the field twice, one under the other
+  const ask = 'Здравствуйте! Подскажите, актуально обращение?';
+  for (const left of [ask + ask, ask + '\n' + ask]) {
+    for (const [file, tag, job] of [['repeat.js', 'HVR:', { mode: 'send', key: 'a@c.us', out: 1 }], ['broadcast.js', 'HVB:', { here: true }]]) {
+      for (const t of [ask, 'Напоминаю о себе']) {
+        if (file === 'repeat.js' && t !== ask) continue; // another chat's left-over is checked above
+        p = await open(rich); await paste(p, left);
+        g = await drive(p, file, tag, { ...job, text: t });
+        check(`${n}, ${file}: a doubled left-over (${left.includes('\n') ? 'two lines' : 'one line'}) gives way to «${t.slice(0, 12)}…»`, once(g, t), g); await p.close();
+      }
+    }
+  }
+  for (const own of ['мой черновик', ask, 'ахахахахахахахахахахахахахахах', 'да да да да']) {
+    p = await open(rich); await paste(p, own);
+    g = await drive(p, 'broadcast.js', 'HVB:', { here: true, text });
+    check(`${n}, broadcast.js: a person's draft «${own.slice(0, 12)}» is left alone`, g.r === 'draft_present' && !g.sent.length && g.left === own, g); await p.close();
+  }
 
   for (const key of ['a@c.us', 'b@c.us']) {
     p = await open(rich); await type(p, 'мой черновик');
